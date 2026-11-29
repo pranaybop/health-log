@@ -1,17 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { attachProgressPhotos } from "../_shared/progress_photos.ts";
 import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
+import { json } from "../_shared/respond.ts";
 
 // GET the caller's dashboard: a signed-in account (Bearer token), or the owner
 // (x-log-passcode / x-log-token).
 
 Deno.serve(async (req: Request) => {
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-    });
-
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
 
   const admin = adminClient();
