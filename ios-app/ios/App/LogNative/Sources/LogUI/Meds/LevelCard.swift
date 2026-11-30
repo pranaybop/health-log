@@ -114,11 +114,8 @@ struct MLLevelCard: View {
         let names = Analytics.compoundsInPlay(data)
         let halves = names.map { "\($0) \(Fmt.mg(Analytics.halfLifeDays($0, protocols: data.protocols))) days" }
         let model = halves.isEmpty ? "Half-life model." : "Half-life model: \(halves.joined(separator: ", "))."
-        let shot = (data.doses.last { $0.skipped != true }?.compound ?? LogTime.journeyName).lowercased()
-        let dashed = LogTime.switchStart.map {
-            " The dashed line adds the next planned \(shot) shot if it falls before the \(LogTime.switchName) switch on \(LogTime.shortDate($0))."
-        } ?? ""
-        let assumed = names.contains("retatrutide") ? " No retatrutide mg amount is assumed." : ""
+        let dashed = " The dashed line adds the shots still planned: your dose plan's, on its days at the time you usually take a shot (with no plan, one usual gap after your last shot)."
+        let assumed = names.contains("retatrutide") ? " Retatrutide uses only the mg in your dose plan." : ""
         return "\(model)\(dashed)\(assumed) An estimate, not a lab value."
     }
 }
