@@ -218,6 +218,13 @@ struct MLVialsCard: View {
 
 struct MLDoseHistoryCard: View {
     let data: Dashboard
+    @Environment(LogStore.self) private var store
+    @State private var editing: EditingDose?
+
+    private struct EditingDose: Identifiable {
+        let id: String
+        let dose: Dose
+    }
 
     var body: some View {
         LogCard("Dosing history") {
@@ -234,11 +241,18 @@ struct MLDoseHistoryCard: View {
                     .foregroundStyle(LogColor.ink2)
                     .padding(.bottom, 6)
                     ForEach(Array(data.doses.reversed().enumerated()), id: \.offset) { _, d in
-                        row(d)
+                        if let id = d.id {
+                            Button { editing = EditingDose(id: id, dose: d) } label: { row(d) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens this dose to edit or delete")
+                        } else {
+                            row(d)
+                        }
                     }
                 }
             }
         }
+        .sheet(item: $editing) { DoseEditSheet(dose: $0.dose).environment(store) }
     }
 
     private func row(_ d: Dose) -> some View {
