@@ -8,9 +8,8 @@ import type { Admin } from "./auth.ts";
 
 export const PROGRESS_BUCKET = "progress-photos";
 const SIGNED_SECONDS = 60 * 60 * 12;
-const PATH_RE =
+export const PATH_RE =
   /^[0-9]{4}\/[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
-
 
 export function isProgressPhotoAction(action: string): boolean {
   return action === "progress_photo_sign" ||
