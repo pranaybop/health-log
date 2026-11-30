@@ -14,6 +14,9 @@ public struct WeightJourney: Hashable, Sendable {
     public var current: WeightPoint
     public var startLb: Double
     public var goalLb: Double?
+    /// The first weigh-in on or after the tirzepatide start, else the first weigh-in.
+    /// Trends reads it for "change since tirzepatide" in the prescriber report.
+    public var sinceTirz: WeightPoint
     /// current - start (negative = down).
     public var changeStart: Double { current.lb - startLb }
 }
@@ -119,7 +122,8 @@ extension Analytics {
         let pts = points ?? smoothWeights(d)
         guard let current = pts.last, let first = pts.first else { return nil }
         let start = d.profile?.startWeightLb ?? first.lb
-        return WeightJourney(current: current, startLb: start, goalLb: d.profile?.goalWeightLb)
+        let since = pts.first { $0.at >= LogTime.tirzStart } ?? first
+        return WeightJourney(current: current, startLb: start, goalLb: d.profile?.goalWeightLb, sinceTirz: since)
     }
 
     /// Loss as a share of body weight per week, from the 4-week fit. Fast is over 1% a week.
