@@ -11,6 +11,8 @@ const ACTIONS = new Set([
   "side_effect_upsert",
   "measurement",
   "vial_start",
+  "vial_stock",
+  "vial_update",
   "profile_update",
   "goal_set",
   "food_thought",
@@ -165,6 +167,33 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("remaining_units", 0, 100000) ||
       checkRange("concentration_mg_per_ml", 0, 1000) ||
       checkDate("started_on") ||
+      checkDate("expired_on");
+  }
+  if (action === "vial_stock") {
+    const compound = checkEnum("compound");
+    if (compound) return compound;
+    if (!asString(payload.compound)) return reject("compound", "required");
+    if (!asString(payload.total_mg) && !asString(payload.total_units)) return reject("total_mg", "required");
+    if ((asString(payload.label) ?? "").length > 80) return reject("label", "too_long");
+    if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
+    return checkRange("total_mg", 0.01, 10000) ||
+      checkRange("total_units", 0.01, 100000) ||
+      checkRange("concentration_mg_per_ml", 0.01, 1000) ||
+      checkDate("expired_on");
+  }
+  if (action === "vial_update") {
+    const id = asString(payload.id) ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    const compound = checkEnum("compound");
+    if (compound) return compound;
+    if (!asString(payload.compound)) return reject("compound", "required");
+    if ((asString(payload.label) ?? "").length > 80) return reject("label", "too_long");
+    if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
+    return checkRange("total_mg", 0.01, 10000) ||
+      checkRange("remaining_mg", 0, 10000) ||
+      checkRange("total_units", 0.01, 100000) ||
+      checkRange("remaining_units", 0, 100000) ||
+      checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("expired_on");
   }
   if (action === "profile_update") {
@@ -396,6 +425,10 @@ Deno.serve(async (req: Request) => {
         ? admin.rpc("log_regimen_set_for", { p_user: user, p_payload: payload })
         : action === "regimen_end"
         ? admin.rpc("log_regimen_end_for", { p_user: user, p_payload: payload })
+        : action === "vial_stock"
+        ? admin.rpc("log_vial_stock_for", { p_user: user, p_payload: payload })
+        : action === "vial_update"
+        ? admin.rpc("log_vial_update_for", { p_user: user, p_payload: payload })
         : admin.rpc("log_write_for", { p_user: user, p_action: action, p_payload: payload });
       const { data, error } = await call;
       if (error) {

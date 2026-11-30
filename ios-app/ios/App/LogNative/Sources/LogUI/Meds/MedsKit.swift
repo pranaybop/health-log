@@ -30,6 +30,38 @@ enum MLFmt {
     }
 }
 
+/// What the vials in stock say about a compound's strength, and the text that shows it.
+enum MLStrength {
+    /// An open vial for the compound first, then any vial, then a regimen's mix.
+    static func concentration(compound: String, in data: Dashboard?, fallback: Double? = nil) -> Double? {
+        let vials = (data?.vials ?? []).filter {
+            ($0.compound ?? "") == compound && ($0.concentrationMgPerMl ?? 0) > 0
+        }
+        let open = vials.first { !MLVialsCard.isUnopened($0) }
+        return (open ?? vials.first)?.concentrationMgPerMl ?? fallback
+    }
+
+    static func mg(units text: String, concentration: Double?) -> String? {
+        guard let u = MLNum.double(text),
+              let m = DoseStrength.mg(units: u, concentrationMgPerMl: concentration) else { return nil }
+        return MLNum.plain((m * 100).rounded() / 100)
+    }
+
+    static func units(mg text: String, concentration: Double?) -> String? {
+        guard let m = MLNum.double(text),
+              let u = DoseStrength.units(mg: m, concentrationMgPerMl: concentration) else { return nil }
+        return MLNum.plain(u.rounded())
+    }
+
+    /// "Vial 5 mg/mL: 25 units ≈ 1.25 mg."
+    static func note(concentration: Double?, units: String) -> String? {
+        let u = MLNum.double(units) ?? 0
+        guard let c = concentration,
+              let m = DoseStrength.mg(units: u, concentrationMgPerMl: c) else { return nil }
+        return "Vial \(Fmt.num(c, 2)) mg/mL: \(Fmt.num(u, 0)) units ≈ \(Fmt.num(m, 2)) mg."
+    }
+}
+
 struct MLBadge: View {
     enum Tone { case good, steady, watch }
     let text: String

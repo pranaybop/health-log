@@ -29,7 +29,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 - **Next-dose card** at the top with one-tap logging when it's due.
 - **Drug level** chart from a half-life model (tirzepatide 5 days, retatrutide 6), with the next planned shot drawn ahead.
 - **Dose plan** from the titration sheet: next dose, vial to draw from, weeks at each step; a shot up to 3 days early counts for that week.
-- **Injection sites** map with rotation, **titration** and **dosing history**, **protocol**, **vials** with supply runway, and daily **peptide regimens**.
+- **Injection sites** map with rotation, **titration** and **dosing history**, **protocol**, **vials** with supply runway (add sealed stock, edit a vial), and daily **peptide regimens**.
 
 ### Trends
 - **Summary:** tiles for weight, food, maintenance, medication and recovery that open their section.
@@ -43,7 +43,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 
 ### Log
 - Apple Health sync status and backfill, today's check-in (ate / moved vs usual, how the dose feels, mood, food noise, energy, sleep), weigh-in with an optional progress photo, Earn It, reminders.
-- More to log: dose (with site), side effect, measurement, vial, and a reconstitution calculator.
+- More to log: dose (with site), side effect, measurement, vial, and a reconstitution calculator. A dose typed in units fills the mg from the vial's mg/mL (U-100, 100 units = 1 mL).
 
 ### Around the app
 - **Widgets** (long-press the Home Screen › +, or the Lock Screen › Customize): **Weight trend** (trend, change since start, progress to goal; the medium size adds a 30-day sparkline, pace and goal date), **Readiness** (today's score as a gauge) and **Food today** (calories left and protein), each in Home Screen and Lock Screen sizes. Tapping one opens that screen. The app writes a small snapshot to the `group.com.pranaybop.log` app group whenever the data changes; the widgets only read it, so they show "Open the app" until it has run once. If your signing tool drops app groups, the widgets can't see the snapshot.

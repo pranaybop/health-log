@@ -49,7 +49,7 @@ public struct Regimen: Codable, Hashable, Sendable, Identifiable {
     /// Units to draw on a U-100 syringe: the stored value, else from the mix strength.
     public var drawUnits: Double? {
         if let units { return units }
-        if let doseMg, let c = concentrationMgPerMl, c > 0 { return doseMg / c * 100 }
+        if let doseMg { return DoseStrength.units(mg: doseMg, concentrationMgPerMl: concentrationMgPerMl) }
         return nil
     }
 

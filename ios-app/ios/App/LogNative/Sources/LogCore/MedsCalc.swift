@@ -268,3 +268,18 @@ extension Analytics {
                               weeks: weeks, weeklyMg: weeklyMg, weeklyUnits: weeklyUnits)
     }
 }
+
+/// Units, mg and a vial's strength. Units are U-100, so 100 units is 1 mL.
+public enum DoseStrength {
+    /// The mg in a drawn volume of units.
+    public static func mg(units: Double, concentrationMgPerMl c: Double?) -> Double? {
+        guard let c, c > 0 else { return nil }
+        return units / 100 * c
+    }
+
+    /// The units to draw for a dose in mg.
+    public static func units(mg: Double, concentrationMgPerMl c: Double?) -> Double? {
+        guard let c, c > 0 else { return nil }
+        return mg / c * 100
+    }
+}

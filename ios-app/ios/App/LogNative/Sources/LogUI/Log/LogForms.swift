@@ -173,6 +173,24 @@ struct MLDoseForm: View {
     }
     private var siteOptions: [String] { isPeptide ? Self.belly : Sites.all }
 
+    /// The strength of the vial in play for this compound: an open vial first, then any vial,
+    /// then a regimen's mix. Units are U-100, so 100 units is 1 mL.
+    private var concentrationMgPerMl: Double? {
+        MLStrength.concentration(compound: compoundValue, in: store.dashboard,
+                                 fallback: regimen?.concentrationMgPerMl)
+    }
+
+    private var strengthNote: String? { MLStrength.note(concentration: concentrationMgPerMl, units: unitsValue) }
+
+    /// Typing units fills the mg, and typing mg fills the units, once a vial strength is known.
+    private func fillMg(fromUnits text: String) {
+        if let mg = MLStrength.mg(units: text, concentration: concentrationMgPerMl) { mgText = mg }
+    }
+
+    private func fillUnits(fromMg text: String) {
+        if let u = MLStrength.units(mg: text, concentration: concentrationMgPerMl) { unitsText = u }
+    }
+
     var body: some View {
         let hint = rot?.next.map { "Suggested site: \(MLFmt.site($0))" } ?? "Pick the site you used"
         MLFold("Log a dose", hint: hint, open: $open) {
@@ -184,9 +202,10 @@ struct MLDoseForm: View {
                     .pickerStyle(.segmented)
                 }
                 HStack(alignment: .top, spacing: 12) {
-                    MLInput(label: "Dose (mg)", text: Binding(get: { mgValue }, set: { mgText = $0 }), keyboard: .decimalPad)
-                    MLInput(label: "Units (optional)", text: Binding(get: { unitsValue }, set: { unitsText = $0 }), keyboard: .numberPad)
+                    MLInput(label: "Dose (mg)", text: Binding(get: { mgValue }, set: { mgText = $0; fillUnits(fromMg: $0) }), keyboard: .decimalPad)
+                    MLInput(label: "Units (optional)", text: Binding(get: { unitsValue }, set: { unitsText = $0; fillMg(fromUnits: $0) }), keyboard: .numberPad)
                 }
+                if let strengthNote { Caption(strengthNote) }
                 MLField("Injection site") {
                     MLChips(options: siteOptions.map { MLOption(value: $0, label: MLFmt.site($0)) },
                             value: Binding(get: { siteValue }, set: { site = $0 }), grid: true)

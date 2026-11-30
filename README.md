@@ -28,6 +28,8 @@ Calorie and protein targets come from active `log.goals` rows (`kind` `calories`
 - `side_effect_upsert` — upsert `{ effect, severity, recorded_on?, notes? }` on `(user_id, recorded_on, effect)`
 - `measurement` — insert `{ metric, value, unit?, measured_at?, notes? }`
 - `vial_start` — insert a vial (`total_mg` or `total_units` required)
+- `vial_stock` — add a sealed vial (`{ compound, total_mg?/total_units?, label?, concentration_mg_per_ml?, expired_on?, notes? }`) via `public.log_vial_stock_for`; no `started_on`/`opened_at`
+- `vial_update` — change a vial (`{ id, compound, total_mg?, remaining_mg?, total_units?, remaining_units?, concentration_mg_per_ml?, expired_on?, label?, notes?, opened? }`) via `public.log_vial_update_for`; `opened: true` starts it today, `false` puts it back to sealed
 - `profile_update` — update this user's profile (`start_weight_lb`, `goal_weight_lb`, `height_in`)
 - `goal_set` — `{ kind: calories|protein, target }`; marks the current active target of that kind `retired` and inserts the new one (no-op if unchanged)
 - `food_thought` — insert a one-tap "thinking about food" `{ strength?: 1–3, at?, note? }` into `log.food_thoughts`
