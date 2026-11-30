@@ -1,8 +1,11 @@
--- A semaglutide dose can be edited.
+-- Any dose can be edited, whatever the compound (GLP-1 shots and peptides alike).
 --
--- log_dose_update (20261129) lists the compounds itself and was written before semaglutide
--- joined the others; dose_log, regimen_set and the vial functions all accept it. Editing a
--- semaglutide dose therefore answered invalid_enum. Same function, one more compound.
+-- log_dose_update (20261129) kept its own list of compounds, written before semaglutide joined
+-- the others, so editing a semaglutide dose answered invalid_enum. A second list is what went
+-- stale, so this version has none: log.doses' doses_compound_check is the one place that says
+-- which compounds exist, and an edit is accepted exactly when a new dose of that compound would
+-- be. Adding a peptide later means changing that constraint (and the Edge Function's list), not
+-- this function. The rest of the function is unchanged.
 
 CREATE OR REPLACE FUNCTION public.log_dose_update(p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -15,6 +18,7 @@ DECLARE
   v_units numeric;
   v_site text;
   v_at timestamptz;
+  v_constraint text;
 BEGIN
   BEGIN
     v_id := (p_payload->>'id')::uuid;
@@ -23,7 +27,8 @@ BEGIN
   END;
 
   v_compound := lower(trim(COALESCE(p_payload->>'compound','')));
-  IF v_compound NOT IN ('tirzepatide','retatrutide','semaglutide','tesamorelin') THEN
+  -- Shape only (a name, not free text). Whether the compound exists is the table's call, below.
+  IF v_compound !~ '^[a-z0-9][a-z0-9_-]{1,39}$' THEN
     RETURN jsonb_build_object('ok', false, 'error', 'invalid_enum', 'field', 'compound');
   END IF;
 
@@ -71,15 +76,23 @@ BEGIN
     END IF;
   END IF;
 
-  UPDATE log.doses SET
-    compound = v_compound,
-    dose_mg = v_num,
-    units = v_units,
-    site = v_site,
-    skipped = v_bool,
-    notes = NULLIF(left(p_payload->>'notes', 2000), ''),
-    taken_at = COALESCE(v_at, taken_at)
-  WHERE id = v_id AND user_id = log.current_user_id();
+  BEGIN
+    UPDATE log.doses SET
+      compound = v_compound,
+      dose_mg = v_num,
+      units = v_units,
+      site = v_site,
+      skipped = v_bool,
+      notes = NULLIF(left(p_payload->>'notes', 2000), ''),
+      taken_at = COALESCE(v_at, taken_at)
+    WHERE id = v_id AND user_id = log.current_user_id();
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+    IF v_constraint = 'doses_compound_check' THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'invalid_enum', 'field', 'compound');
+    END IF;
+    RAISE;
+  END;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'not_found', 'field', 'id');
   END IF;
