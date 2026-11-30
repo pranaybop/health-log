@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import LogCore
 
 
@@ -238,8 +237,6 @@ struct ShareBar: View {
 
 
 enum TodayText {
-    static func timeCT(_ d: Date) -> String { LogTime.time(d) + " CT" }
-
     static func weekdayDateYear(_ d: Date, now: Date) -> String {
         let y = LogTime.calendar.component(.year, from: d)
         return y == LogTime.calendar.component(.year, from: now) ? LogTime.weekdayDate(d) : "\(LogTime.weekdayDate(d)), \(y)"
@@ -251,17 +248,6 @@ enum TodayText {
         if n < 0 { return "\(-n) day\(n == -1 ? "" : "s") ago" }
         return "in \(n) days"
     }
-
-    static func capitalize(_ s: String) -> String {
-        guard let first = s.first else { return "" }
-        return String(first).uppercased() + s.dropFirst()
-    }
-
-    /// "1 meal" / "4 meals"
-    static func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
-
-    /// A number the way JavaScript prints it: 9, 7.5.
-    static func plain(_ v: Double?) -> String { Fmt.mg(v) }
 
     static func dayTitle(_ key: String, today: String, now: Date) -> String {
         let off = LogTime.dayDiff(key, today)
@@ -294,6 +280,15 @@ enum TodayDebug {
         #endif
     }
 
+    /// Whether a launch argument is present. Debug builds only.
+    static func flag(_ name: String) -> Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(name)
+        #else
+        return false
+        #endif
+    }
+
     /// `-dayOffset -1` opens on a past day.
     static let dayOffset: Int = Int(value("-dayOffset") ?? "") ?? 0
     /// `-now 2026-11-24T23:20:00-06:00` pretends it's that time (to show the made-up data's day).
@@ -306,35 +301,12 @@ enum TodayDebug {
 
 // MARK: Switching tabs
 
-/// Selects another tab the way a tap on the tab bar does (asking the tab bar's delegate first).
+/// Set by the app's tab bar.
 @MainActor
-enum TodayTabs {
+public enum TodayTabs {
+    public static var onSelect: ((Int) -> Void)?
+
     static func select(_ index: Int) {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let ws = scene as? UIWindowScene else { continue }
-            for window in ws.windows {
-                if let tbc = find(window.rootViewController) {
-                    pick(tbc, index)
-                    return
-                }
-            }
-        }
-    }
-
-    private static func find(_ vc: UIViewController?) -> UITabBarController? {
-        guard let vc else { return nil }
-        if let t = vc as? UITabBarController { return t }
-        for c in vc.children {
-            if let t = find(c) { return t }
-        }
-        return nil
-    }
-
-    private static func pick(_ tbc: UITabBarController, _ index: Int) {
-        guard let vcs = tbc.viewControllers, index >= 0, index < vcs.count else { return }
-        let vc = vcs[index]
-        if let delegate = tbc.delegate, delegate.tabBarController?(tbc, shouldSelect: vc) == false { return }
-        tbc.selectedIndex = index
-        tbc.delegate?.tabBarController?(tbc, didSelect: vc)
+        onSelect?(index)
     }
 }
