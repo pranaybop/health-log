@@ -66,7 +66,7 @@ struct TrWeightModel {
         pace = TrendsCalc.recentPace(sm, days: 28)
         loss = TrendsCalc.lossRate(sm)
         glp1 = TrendsCalc.firstGlp1At(d)
-        reta = TrendsCalc.retaSwitchAt(d)
+        reta = Analytics.retaSwitchAt(d)
         var ov: [String: [String: Double]] = [:]
         for o in TrOverlay.all where o.id != "none" { ov[o.id] = TrendsCalc.overlayDaily(d, o.id, now: now) }
         overlays = ov
@@ -240,7 +240,6 @@ struct TrHealthDef: Hashable {
         ]),
     ]
 
-    /// metricParts: the number and its unit.
     func parts(_ v: Double, _ pairV: Double?) -> (String, String) {
         switch style {
         case .minutes:
@@ -257,7 +256,7 @@ struct TrHealthDef: Hashable {
         }
     }
 
-    /// metricText: "72 bpm", "97%", "7 h 5 min"
+    /// "72 bpm", "97%", "7 h 5 min"
     func text(_ v: Double, _ pairV: Double?) -> String {
         let (a, b) = parts(v, pairV)
         if b.isEmpty { return a }
