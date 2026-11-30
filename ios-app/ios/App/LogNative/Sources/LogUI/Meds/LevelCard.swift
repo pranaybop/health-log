@@ -29,7 +29,7 @@ struct MLLevelCard: View {
     private func chartCard(_ lp: LevelPoints) -> some View {
         let now = Date()
         let windowStart = now.addingTimeInterval(-range.days * 86400)
-        let points = lp.logged.filter { $0.t >= windowStart }
+        let points = lp.logged.filter { $0.t >= windowStart && $0.t <= now }
         let planned = Analytics.plannedShots(data.doses, protocols: data.protocols)
         let nextDose = planned.next
         let windowEnd = max(now, nextDose ?? now)
@@ -47,7 +47,7 @@ struct MLLevelCard: View {
         let wHi = weights.map(\.lb).max()
         let tail = lp.withNext.filter { p in
             guard let last = shots.last else { return false }
-            return p.t >= last.at
+            return p.t >= last.at && p.t <= windowEnd
         }
         let hasPlanned = nextDose != nil && zip(lp.withNext, lp.logged).contains { abs($0.v - $1.v) > 0.01 }
 
