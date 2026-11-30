@@ -37,7 +37,7 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(plan.plannedOn, "2026-12-06")
         XCTAssertEqual(LogTime.noon(plan.plannedOn), LogTime.noon("2026-12-06"))
         let lastPlusWeek = LogTime.parse("2026-11-30T16:00:00Z")!.addingTimeInterval(7 * 86400)
-        XCTAssertGreaterThanOrEqual(lastPlusWeek, LogTime.retaStart)
+        XCTAssertGreaterThanOrEqual(lastPlusWeek, try XCTUnwrap(LogTime.switchStart))
         XCTAssertNotEqual(LogTime.dayKey(lastPlusWeek), plan.plannedOn)
     }
 
@@ -46,7 +46,7 @@ final class TodayTests: XCTestCase {
         let logged = Analytics.loggedDays(d)
         XCTAssertTrue(logged.contains("2026-11-24"))
         XCTAssertTrue(logged.contains("2026-11-23"))
-        XCTAssertEqual(Analytics.retaSwitchAt(d), LogTime.noon("2026-12-06"))
+        XCTAssertEqual(Analytics.retaSwitchAt(d), Optional(LogTime.noon("2026-12-06")))
         let at = LogTime.noon("2026-11-23").addingTimeInterval(9 * 3600)
         XCTAssertEqual(Analytics.remaining(at: at, doses: d.doses, protocols: d.protocols), 3.406740575045724, accuracy: 1e-9)
     }
