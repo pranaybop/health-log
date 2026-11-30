@@ -100,9 +100,9 @@ struct MLLevelCard: View {
         if let p = pick {
             let planned = p.id < lp.withNext.count ? lp.withNext[p.id].v : p.v
             let extra = abs(planned - p.v) > 0.01 ? ", \(Fmt.num(planned, 2)) mg with next shot" : ""
-            BigNumber(Fmt.num(p.v, 2), unit: "mg", detail: "\(MLFmt.day(p.t)), \(MLFmt.timeCT(p.t))\(extra)", size: 30)
+            BigNumber(Fmt.num(p.v, 2), unit: "mg", detail: "\(MLFmt.day(p.t)), \(LogTime.timeWithZone(p.t))\(extra)", size: 30)
         } else {
-            BigNumber(Fmt.num(levelNow, 2), unit: "mg", detail: "Estimated now, \(MLFmt.timeCT(now))", size: 30)
+            BigNumber(Fmt.num(levelNow, 2), unit: "mg", detail: "Estimated now, \(LogTime.timeWithZone(now))", size: 30)
         }
     }
 
@@ -111,11 +111,14 @@ struct MLLevelCard: View {
     }
 
     private var caption: String {
-        let tirz = Fmt.mg(Analytics.halfLifeDays("tirzepatide", protocols: data.protocols))
-        let reta = Fmt.mg(Analytics.halfLifeDays("retatrutide", protocols: data.protocols))
+        let names = Analytics.compoundsInPlay(data)
+        let halves = names.map { "\($0) \(Fmt.mg(Analytics.halfLifeDays($0, protocols: data.protocols))) days" }
+        let model = halves.isEmpty ? "Half-life model." : "Half-life model: \(halves.joined(separator: ", "))."
+        let shot = (data.doses.last { $0.skipped != true }?.compound ?? LogTime.journeyName).lowercased()
         let dashed = LogTime.switchStart.map {
-            " The dashed line adds the next planned tirzepatide shot if it falls before the \(LogTime.switchName) switch on \(LogTime.shortDate($0))."
+            " The dashed line adds the next planned \(shot) shot if it falls before the \(LogTime.switchName) switch on \(LogTime.shortDate($0))."
         } ?? ""
-        return "Half-life model: tirzepatide \(tirz) days, retatrutide \(reta) days.\(dashed) No retatrutide mg amount is assumed. An estimate, not a lab value."
+        let assumed = names.contains("retatrutide") ? " No retatrutide mg amount is assumed." : ""
+        return "\(model)\(dashed)\(assumed) An estimate, not a lab value."
     }
 }

@@ -36,6 +36,10 @@ final class ShellTabBarController: UITabBarController {
             return host
         }
         setViewControllers(hosts, animated: false)
+        TodayTabs.onSelect = { [weak self] index in
+            guard let self, let vcs = self.viewControllers, index >= 0, index < vcs.count else { return }
+            self.selectedIndex = index
+        }
         tabBar.tintColor = UIColor { traits in
             traits.userInterfaceStyle == .dark
                 ? UIColor(red: 0.36, green: 0.83, blue: 0.72, alpha: 1)
@@ -50,6 +54,7 @@ final class ShellTabBarController: UITabBarController {
         store.healthSync = { days in _ = await NativeHealthSync.shared.sync(days: days) }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
         store.onDataChange = { [weak self] in self?.gateChanged() }
+        ReminderProbe.install(on: view)
         ReminderScheduler.shared.bind()
 
         var start = 0
@@ -104,6 +109,7 @@ final class ShellTabBarController: UITabBarController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        ReminderProbe.install(on: view)
         if store.isLocked || store.needsOnboarding { presentLock() }
     }
 

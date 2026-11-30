@@ -13,7 +13,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 
 ### Today
 - One day at a time: swipe, use the week strip or month picker to move between days.
-- **Readiness** right under the weight: a gauge with the 0–10 score, a meter for HRV, resting heart rate and sleep showing better or worse than your normal, one line on what moved it most, and the last 7 days.
+- **Readiness** right under the weight: a gauge with the 0–10 score, a meter per scored signal showing better or worse than your normal, one line naming the one or two signals that moved it most, and the last 7 days.
 - **Weight hero:** current weight and trend, change since start, pace as lb a week and % of body weight.
 - **Food:** a calorie and protein ring against your targets, **Log a meal** (describe it, your AI key estimates the macros, review, save), the day's meals, and the **calorie breakdown**: where the calories came from (protein, carbs and fat by energy, with grams and %), each meal's share of the day, and protein per 100 kcal against what your targets need.
 - **Under-eating** card in the evening when the day is far below target.
@@ -57,11 +57,11 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 
 After a weigh-in, the Log tab offers an optional photo (camera or library). It’s resized to a JPEG and stored in the private `progress-photos` bucket. Trends → Weight scrolls the photos with their date and weight, and a photo can be deleted.
 
-The bucket, its RLS policies, and the `log.progress_photos` columns are in `supabase/migrations/20261125_progress_photos.sql`. That migration has to be applied by hand, then the `log-dashboard` and `log-write` Edge Functions deployed. Until both are live, the rest of the app still loads and the photo step reports that it couldn’t save.
+The bucket, its RLS policies, and the `log.progress_photos` columns are in `supabase/migrations/20261125_progress_photos.sql`.
 
 ## Readiness
 
-Trends → Body opens with a 0–10 readiness score (`LogCore/Readiness.swift`), worked out on the phone from what Apple Health sync already stores: overnight HRV 35%, resting heart rate 30%, sleep 25%, and the last 3 days' training load against the 4 weeks before 10%. Each signal is compared with your own last 4 weeks (median and spread), so 5 is a normal day for you. It lists the day's calories, weight trend and days since the last shot next to the score. No extra tables or Shortcuts: it reads `log.daily_health` and `log.workouts`.
+Trends → Body opens with a 0–10 readiness score (`LogCore/Readiness.swift`), worked out on the phone from what Apple Health sync already stores: overnight HRV 24%, resting heart rate 20%, sleep hours 16%, deep + REM 10%, sleeping wrist temperature 8%, respiratory rate 7%, blood oxygen 5%, and the last 3 days' training load against the 4 weeks before 10%. Each signal is compared with your own last 4 weeks (median and spread), so 5 is a normal day for you. A signal with no reading, or without 7 baseline days, is left out and the remaining weights are scaled to 100%. It lists the day's calories, weight trend and days since the last shot next to the score, and names the one or two signals that moved it most. No extra tables or Shortcuts: it reads `log.daily_health`, `log.health_metrics` and `log.workouts`.
 
 ## Ask your data
 
@@ -78,7 +78,7 @@ Edit the screen in `ios/App/LogNative`; `swift test` there (or the workflow) run
 
 ## Versions
 
-Each build is **version** (from `VERSION`) plus **build** (the workflow's run number): `Log 1.1 (build 14)`. It's set as the app's version in iOS (**Settings > General > iPhone Storage > Log** shows it), in the file name (`Log-1.1-14.ipa`), the artifact name (`Log-1.1-build-14`), and at the bottom of the app's Log tab with the build date.
+Each build is **version** (from `VERSION`) plus **build** (the workflow's run number). It's set as the app's version in iOS (**Settings > General > iPhone Storage > Log** shows it), in the file name, the artifact name, and at the bottom of the app's Log tab with the build date.
 
 ## Get an .ipa without Xcode
 
@@ -90,8 +90,6 @@ To put it on your iPhone, use a sideloading tool on a Mac or PC, which signs it 
 - **AltStore** (AltServer on the Mac mini): re-signs the app over Wi-Fi every few days so it doesn't lapse.
 
 Then on the iPhone turn on **Settings > Privacy & Security > Developer Mode** and trust your Apple ID under **Settings > General > VPN & Device Management**. With a free Apple ID the app has to be re-signed every 7 days (AltStore does this for you). Whether Apple Health access survives signing with a free Apple ID isn't guaranteed; if Health sync can't get permission, the rest of the app still works, and building from Xcode with your Apple ID is the fallback.
-
-## Build from Xcode instead
 
 ## What you need
 
