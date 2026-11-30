@@ -76,3 +76,14 @@ final class MedsTests: XCTestCase {
         XCTAssertEqual(Analytics.siteLabel(dose), "Upper left belly")
     }
 }
+
+extension MedsTests {
+    /// Units are U-100: at 5 mg/mL, 100 units is 1 mL and 5 mg.
+    func testDoseStrength() {
+        XCTAssertEqual(DoseStrength.mg(units: 25, concentrationMgPerMl: 5), 1.25)
+        XCTAssertEqual(DoseStrength.units(mg: 1.25, concentrationMgPerMl: 5), 25)
+        XCTAssertEqual(DoseStrength.mg(units: 100, concentrationMgPerMl: 20), 20)
+        XCTAssertNil(DoseStrength.mg(units: 25, concentrationMgPerMl: nil))
+        XCTAssertNil(DoseStrength.units(mg: 2.5, concentrationMgPerMl: 0))
+    }
+}
