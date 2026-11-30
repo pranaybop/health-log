@@ -1,8 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { handleProgressPhoto, isProgressPhotoAction } from "../_shared/progress_photos.ts";
+import { handleProgressPhoto, isProgressPhotoAction, PATH_RE } from "../_shared/progress_photos.ts";
 import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
+import { json } from "../_shared/respond.ts";
 
 const MAX_BODY_BYTES = 32_768;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const ACTIONS = new Set([
   "checkin_upsert",
   "earn_it",
@@ -27,15 +30,14 @@ const ACTIONS = new Set([
   "regimen_end",
 ]);
 
-function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-    },
-  });
-}
+// Actions whose RPC takes the whole payload; the rest go through log_write_for.
+const PAYLOAD_RPC: Record<string, string> = {
+  health_metrics: "log_health_metrics_for",
+  meal_log: "log_meal_for",
+  account_setup: "log_account_setup_for",
+  regimen_set: "log_regimen_set_for",
+  regimen_end: "log_regimen_end_for",
+};
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -149,7 +151,8 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "dose_log") {
     const skipped = payload.skipped === true || asString(payload.skipped) === "true";
-    if (checkEnum("compound")) return checkEnum("compound");
+    const compound = checkEnum("compound");
+    if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
     if (!skipped) {
       if (asString(payload.dose_mg) === undefined || asString(payload.dose_mg) === "") {
@@ -183,7 +186,8 @@ function validate(action: string, payload: Record<string, unknown>) {
       (asString(payload.unit) ? checkEnum("unit") : null);
   }
   if (action === "vial_start") {
-    if (checkEnum("compound")) return checkEnum("compound");
+    const compound = checkEnum("compound");
+    if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
     const hasTotal = !!(asString(payload.total_mg) || asString(payload.total_units));
     if (!hasTotal) return reject("total_mg", "required");
@@ -282,12 +286,12 @@ function validate(action: string, payload: Record<string, unknown>) {
     const range = checkRange("weight_lb", 50, 600);
     if (range) return range;
     const id = asString(payload.weight_id);
-    if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (id && !UUID_RE.test(id)) {
       return reject("weight_id", "invalid_id");
     }
     if (action === "progress_photo_save") {
       const path = asString(payload.path) ?? "";
-      if (!/^[0-9]{4}\/[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/.test(path)) {
+      if (!PATH_RE.test(path)) {
         return reject("path", "invalid_path");
       }
       return checkRange("byte_size", 1, 2097152, true);
@@ -296,7 +300,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "progress_photo_delete") {
     const id = asString(payload.id) ?? "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (!UUID_RE.test(id)) {
       return reject("id", "invalid_id");
     }
     return null;
@@ -347,7 +351,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "regimen_end") {
     const id = asString(payload.id) ?? "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
     return null;
   }
   if (action === "goal_set") {
@@ -414,16 +418,9 @@ Deno.serve(async (req: Request) => {
       const tz = typeof payload.time_zone === "string" ? payload.time_zone : "America/Chicago";
       result = await handleProgressPhoto(admin, action, payload, Deno.env.get("SUPABASE_URL") ?? "", user, tz);
     } else {
-      const call = action === "health_metrics"
-        ? admin.rpc("log_health_metrics_for", { p_user: user, p_payload: payload })
-        : action === "meal_log"
-        ? admin.rpc("log_meal_for", { p_user: user, p_payload: payload })
-        : action === "account_setup"
-        ? admin.rpc("log_account_setup_for", { p_user: user, p_payload: payload })
-        : action === "regimen_set"
-        ? admin.rpc("log_regimen_set_for", { p_user: user, p_payload: payload })
-        : action === "regimen_end"
-        ? admin.rpc("log_regimen_end_for", { p_user: user, p_payload: payload })
+      const rpc = PAYLOAD_RPC[action];
+      const call = rpc
+        ? admin.rpc(rpc, { p_user: user, p_payload: payload })
         : admin.rpc("log_write_for", { p_user: user, p_action: action, p_payload: payload });
       const { data, error } = await call;
       if (error) {

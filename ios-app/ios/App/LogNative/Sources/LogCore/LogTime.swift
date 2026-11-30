@@ -166,6 +166,25 @@ public enum LogTime {
     }
     /// "11:30 AM"
     public static func time(_ date: Date) -> String { fTime.string(from: date) }
+
+    /// "11:30 AM CT". The short name is the person's zone, so a Pacific clock says PT, not CT.
+    /// Short generic stays "CT" through daylight saving; the standard abbreviation would flip to CDT.
+    public static func timeWithZone(_ date: Date) -> String {
+        let clock = time(date)
+        let abbr = zone.localizedName(for: .shortGeneric, locale: Locale(identifier: "en_US"))
+            ?? zone.abbreviation(for: date)
+            ?? ""
+        guard !abbr.isEmpty else { return clock }
+        return "\(clock) \(abbr)"
+    }
+
+    /// "Central" from "Central Time", for the sentence "Times are …".
+    public static var zoneName: String {
+        let name = zone.localizedName(for: .generic, locale: Locale(identifier: "en_US")) ?? zone.identifier
+        if name.hasSuffix(" Time") { return String(name.dropLast(" Time".count)) }
+        return name
+    }
+
     /// "Nov 2026"
     public static func monthYear(_ date: Date) -> String { fMonthYear.string(from: date) }
     /// "Tuesday"
@@ -184,8 +203,6 @@ public enum LogTime {
     nonisolated(unsafe) public static var tirzStart = parse("2026-11-02T12:00:00-06:00")!
     /// A planned switch to another GLP-1 (settings switch_on), or nil when there isn't one.
     nonisolated(unsafe) public static var switchStart: Date? = parse("2026-12-06T12:00:00-06:00")!
-    /// The planned switch, or the far future when there isn't one (so "before the switch" is always true).
-    public static var retaStart: Date { switchStart ?? .distantFuture }
     /// Names for the journey's markers ("Tirzepatide", "Retatrutide").
     nonisolated(unsafe) public static var journeyName = "Tirzepatide"
     nonisolated(unsafe) public static var switchName = "Retatrutide"
