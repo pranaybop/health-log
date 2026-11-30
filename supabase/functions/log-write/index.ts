@@ -8,6 +8,8 @@ const ACTIONS = new Set([
   "earn_it",
   "weigh_in",
   "dose_log",
+  "dose_update",
+  "dose_delete",
   "side_effect_upsert",
   "measurement",
   "vial_start",
@@ -86,6 +88,32 @@ function validate(action: string, payload: Record<string, unknown>) {
     }
     return null;
   };
+
+  const checkTime = (field: string) => {
+    const raw = asString(payload[field]);
+    if (raw === undefined || raw === "") return null;
+    return Number.isNaN(Date.parse(raw)) ? reject(field, "invalid_timestamp") : null;
+  };
+
+  if (action === "dose_update") {
+    const id = asString(payload.id) ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    const compound = checkEnum("compound");
+    if (compound) return compound;
+    if (!asString(payload.compound)) return reject("compound", "required");
+    const skipped = payload.skipped === true || asString(payload.skipped) === "true";
+    if (!skipped && !asString(payload.dose_mg)) return reject("dose_mg", "required");
+    if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
+    return checkRange("dose_mg", 0.05, 50) ||
+      checkRange("units", 0, 1000) ||
+      checkEnum("site") ||
+      checkTime("taken_at");
+  }
+  if (action === "dose_delete") {
+    const id = asString(payload.id) ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    return null;
+  }
 
   if (action === "checkin_upsert") {
     return checkDate("day") ||
