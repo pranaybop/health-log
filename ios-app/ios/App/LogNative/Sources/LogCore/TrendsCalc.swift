@@ -797,7 +797,7 @@ extension Analytics.Trends {
             b = windowStats(d, from: reta0, to: LogTime.shift(reta0, 13), now: now)
             let retaDays = min(14, LogTime.dayDiff(today, reta0) + 1)
             lead = "Last 4 weeks on \(journey) (\(short(tirz0))–\(short(tirz1))) vs the first \(max(1, retaDays)) day\(s(retaDays)) on retatrutide."
-        } else if let planned = retaSwitchAt(d) {
+        } else if let planned = Analytics.retaSwitchAt(d) {
             let column = LogTime.switchStart != nil ? LogTime.switchName.lowercased() : "retatrutide"
             lead = "Your \(journey) baseline for the last 4 full weeks (\(short(tirz0))–\(short(tirz1))). The \(column) column starts with your first dose (planned \(LogTime.weekdayDate(planned)))."
         } else {
