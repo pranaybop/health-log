@@ -58,8 +58,6 @@ public struct WeeklySummary: Codable, Hashable, Sendable {
     @Flex public var avgProteinG: Double?
     @Flex public var calories: Double?
     @Flex public var daysLogged: Double?
-    @Flex public var minWeightLb: Double?
-    @Flex public var maxWeightLb: Double?
     @Flex public var avgWeightLb: Double?
 }
 
@@ -110,7 +108,6 @@ public struct Workout: Codable, Hashable, Sendable, Identifiable {
     @Flex public var distanceMi: Double?
     @Flex public var activeKcal: Double?
     @Flex public var avgHr: Double?
-    @Flex public var maxHr: Double?
     public var indoor: Bool?
     public var source: String?
     public var startedDate: Date? { LogTime.parse(startedAt) }
@@ -118,7 +115,6 @@ public struct Workout: Codable, Hashable, Sendable, Identifiable {
 
 public struct HealthSpan: Codable, Hashable, Sendable {
     public var firstDay: String?
-    public var lastDay: String?
     @Flex public var days: Double?
 }
 
@@ -278,7 +274,6 @@ public struct Goal: Codable, Hashable, Sendable, Identifiable {
     public var kind: String?
     @Flex public var target: Double?
     public var unit: String?
-    public var dueOn: String?
     public var notes: String?
     public var status: String?
 }
