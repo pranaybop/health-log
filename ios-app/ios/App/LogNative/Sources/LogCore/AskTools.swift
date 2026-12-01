@@ -110,28 +110,14 @@ public enum AskTools {
     static func days(_ d: Dashboard, _ start: String, _ endKey: String) -> String {
         var from = start
         if LogTime.dayDiff(endKey, from) > 119 { from = LogTime.shift(endKey, -119) }
-        let sm = Analytics.smoothWeights(d)
-        var weight: [String: Double] = [:], trend: [String: Double] = [:]
-        for w in sm { weight[w.day] = w.lb; trend[w.day] = w.trend }
-        var food: [String: DailyTotal] = [:]
-        for x in d.dailyTotals { food[x.date] = x }
-        var health: [String: DailyHealth] = [:]
-        for x in d.dailyHealth { health[x.day] = x }
-        var checks: [String: Checkin] = [:]
-        for x in d.checkins { checks[x.day] = x }
-        var thoughts: [String: Int] = [:]
-        for x in d.foodThoughts { if let t = x.thoughtDate { thoughts[LogTime.dayKey(t), default: 0] += 1 } }
+        let table = DataDigest.DayTable(d, weights: Analytics.smoothWeights(d))
         var ready: [String: Double] = [:]
         for r in Readiness.history(d, now: LogTime.noon(endKey), days: LogTime.dayDiff(endKey, from) + 1) { ready[r.key] = r.score }
 
-        var out = ["day|weight|trend|kcal|protein|carbs|fat|steps|active_kcal|exercise_min|sleep_h|resting_hr|hrv|mood|food_noise|energy|food_thoughts|readiness"]
+        var out = [DataDigest.DayTable.header + "|readiness"]
         var key = endKey
         while key >= from {
-            let fd = food[key], h = health[key], c = checks[key]
-            let cols = [key, f(weight[key], 1), f(trend[key], 1), f(fd?.calories), f(fd?.proteinG), f(fd?.carbsG), f(fd?.fatG),
-                        f(h?.steps ?? c?.steps), f(h?.activeKcal ?? c?.activeCalories), f(h?.exerciseMin ?? c?.exerciseMinutes),
-                        f(h?.sleepHours ?? c?.sleepHours, 1), f(h?.restingHr ?? c?.restingHr), f(h?.hrvMs),
-                        f(c?.mood), f(c?.foodNoise), f(c?.energy), thoughts[key].map(String.init) ?? "", f(ready[key], 1)]
+            let cols = table.cells(key) + [f(ready[key], 1)]
             if cols.dropFirst().contains(where: { !$0.isEmpty }) { out.append(cols.joined(separator: "|")) }
             key = LogTime.shift(key, -1)
         }
