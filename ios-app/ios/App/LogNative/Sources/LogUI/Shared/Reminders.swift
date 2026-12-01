@@ -36,7 +36,7 @@ public enum ReminderProbe {
 
     public static func install(on view: UIView) {
         #if DEBUG
-        guard MLDebug.flag("-scriptedReminders") else { return }
+        guard TodayDebug.flag("-scriptedReminders") else { return }
         ScriptedReminders.installProbe(on: view)
         #endif
     }
@@ -46,7 +46,7 @@ public enum ReminderProbe {
 /// In-memory stand-in for UNUserNotificationCenter. `-scriptedReminders` selects it, and
 /// `-reminderDenied` makes the permission request fail. No system alert, no real scheduling.
 enum ScriptedReminders {
-    static var active: Bool { MLDebug.flag("-scriptedReminders") }
+    static var active: Bool { TodayDebug.flag("-scriptedReminders") }
     private static let gate = NSLock()
     private static var storedStatus: UNAuthorizationStatus = .notDetermined
     private static weak var probe: UILabel?
@@ -59,7 +59,7 @@ enum ScriptedReminders {
 
     static func authorize() -> Bool {
         gate.lock()
-        if MLDebug.flag("-reminderDenied") {
+        if TodayDebug.flag("-reminderDenied") {
             storedStatus = .denied
         } else {
             storedStatus = .authorized

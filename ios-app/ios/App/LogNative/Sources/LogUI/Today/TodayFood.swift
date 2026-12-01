@@ -12,15 +12,10 @@ struct TodayTargets: Equatable {
     }
 }
 
-struct TodayMessage: Equatable {
-    var ok: Bool
-    var text: String
-}
-
 struct TodayFoodCard: View {
     let m: TodayModel
     @Binding var editing: Bool
-    @Binding var message: TodayMessage?
+    @Binding var message: MLMessage?
     let save: (_ calories: Int?, _ protein: Int?) async -> Void
 
     var body: some View {

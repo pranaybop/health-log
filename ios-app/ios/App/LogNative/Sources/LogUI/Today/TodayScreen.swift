@@ -8,7 +8,7 @@ public struct TodayScreen: View {
     @State private var dayOffset = TodayDebug.dayOffset
     @State private var forward = true
     @State private var editTargets = TodayDebug.open == "targets"
-    @State private var targetsMessage: TodayMessage?
+    @State private var targetsMessage: MLMessage?
     @State private var effectOpen = TodayDebug.open == "effect"
     @State private var checkinDay: CheckinDay?
     @State private var monthOpen = false
@@ -173,11 +173,11 @@ public struct TodayScreen: View {
         do {
             let result = try await store.write(action, payload)
             if let ok = result["ok"] as? Bool, !ok { throw LogError.server((result["error"] as? String) ?? "write_failed") }
-            show(TodayMessage(ok: true, text: success))
+            show(MLMessage(ok: true, text: success))
             saves += 1
             return true
         } catch {
-            show(TodayMessage(ok: false, text: TodayText.writeError(error)))
+            show(MLMessage(ok: false, text: TodayText.writeError(error)))
             return false
         }
     }
@@ -198,10 +198,10 @@ public struct TodayScreen: View {
             }
         }
         if let failed {
-            targetsMessage = TodayMessage(ok: false, text: failed)
+            targetsMessage = MLMessage(ok: false, text: failed)
         } else {
             editTargets = false
-            targetsMessage = TodayMessage(ok: true, text: "Targets saved to your log.")
+            targetsMessage = MLMessage(ok: true, text: "Targets saved to your log.")
             saves += 1
         }
     }
@@ -210,10 +210,10 @@ public struct TodayScreen: View {
 
     private struct ToastItem: Equatable {
         let id = UUID()
-        let message: TodayMessage
+        let message: MLMessage
     }
 
-    private func show(_ message: TodayMessage) {
+    private func show(_ message: MLMessage) {
         let item = ToastItem(message: message)
         withAnimation(.snappy) { toast = item }
         AccessibilityNotification.Announcement(message.text).post()
@@ -257,7 +257,7 @@ public struct TodayScreen: View {
                 LogCard {
                     CheckinForm(day: day.key, onSaved: {
                         checkinDay = nil
-                        show(TodayMessage(ok: true, text: day.isToday ? "Saved today’s check-in." : "Saved the check-in for \(LogTime.shortDate(key: day.key))."))
+                        show(MLMessage(ok: true, text: day.isToday ? "Saved today’s check-in." : "Saved the check-in for \(LogTime.shortDate(key: day.key))."))
                         saves += 1
                     })
                 }
@@ -284,7 +284,7 @@ public struct TodayScreen: View {
         if TodayDebug.open == "checkin" { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }
         if TodayDebug.open == "month" { monthOpen = true }
         guard let id = TodayDebug.scrollTo else { return }
-        if !MLDebug.flag("-uiTest") { try? await Task.sleep(nanoseconds: 800_000_000) }
+        if !TodayDebug.flag("-uiTest") { try? await Task.sleep(nanoseconds: 800_000_000) }
         proxy.scrollTo(id, anchor: .top)
     }
 }

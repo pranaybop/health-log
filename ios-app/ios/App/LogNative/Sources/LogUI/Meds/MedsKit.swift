@@ -131,27 +131,15 @@ struct MLHairline: View {
     var body: some View { Rectangle().fill(LogColor.hairline).frame(height: 1) }
 }
 
-/// Same launch arguments as TodayDebug. Callers in Meds and Log keep these names.
-enum MLDebug {
-    /// `-scrollTo <card id>`: scroll the screen to that card when it opens (debug builds only).
-    static var scrollTo: String? { TodayDebug.scrollTo }
-
-    /// The value after a launch argument, in debug builds only.
-    static func arg(_ name: String) -> String? { TodayDebug.value(name) }
-
-    /// Whether a launch argument is present, in debug builds only.
-    static func flag(_ name: String) -> Bool { TodayDebug.flag(name) }
-}
-
 /// Scrolls to the `-scrollTo` card once the data is there (debug builds only).
 struct MLScrollOnLaunch: ViewModifier {
     let proxy: ScrollViewProxy
     let ready: Bool
     func body(content: Content) -> some View {
         content.task(id: ready) {
-            guard ready, let target = MLDebug.scrollTo else { return }
+            guard ready, let target = TodayDebug.scrollTo else { return }
             // Screenshots wait for the first layout. UI tests scroll on the next turn.
-            if !MLDebug.flag("-uiTest") { try? await Task.sleep(nanoseconds: 700_000_000) }
+            if !TodayDebug.flag("-uiTest") { try? await Task.sleep(nanoseconds: 700_000_000) }
             proxy.scrollTo(target, anchor: .top)
         }
     }

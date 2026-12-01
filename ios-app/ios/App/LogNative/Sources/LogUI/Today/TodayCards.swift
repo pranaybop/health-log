@@ -313,7 +313,6 @@ struct TodayCountdowns: View {
 
     private var counts: [Count] {
         let next = Analytics.nextPlanned(m.d).map { LogTime.noon($0.plannedOn) }
-        let switchAt = Analytics.retaSwitchAt(m.d)
         var out: [Count] = []
         if let next {
             out.append(Count(label: "Next dose", date: next))
