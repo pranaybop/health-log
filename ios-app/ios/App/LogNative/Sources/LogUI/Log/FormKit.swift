@@ -200,19 +200,44 @@ struct MLScale: View {
     @Binding var value: Int?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(label).font(.subheadline).foregroundStyle(LogColor.ink2)
+                Text(label).font(.subheadline).foregroundStyle(LogColor.ink2).accessibilityHidden(true)
                 Spacer()
                 Text(value.map { String($0) } ?? "—")
                     .font(.logNumber(17))
                     .foregroundStyle(value == nil ? LogColor.ink2 : LogColor.ink)
+                    .accessibilityHidden(true)
             }
-            Slider(value: Binding<Double>(get: { Double(value ?? 6) }, set: { value = Int($0.rounded()) }), in: 1...10, step: 1)
-                .tint(value == nil ? LogColor.axis : LogColor.accent)
-                .accessibilityLabel(label)
-                .accessibilityValue(value.map { "\($0) out of 10" } ?? "Not set")
+            HStack(spacing: 3) {
+                ForEach(1...10, id: \.self) { n in
+                    let on = value == n
+                    Button {
+                        pick(n)
+                    } label: {
+                        Text("\(n)")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .foregroundStyle(on ? Color.white : LogColor.ink)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(on ? LogColor.accent : LogColor.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(n) out of 10")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+            .accessibilityValue(value.map { "\($0) out of 10" } ?? "Not set")
         }
+    }
+
+    private func pick(_ n: Int) {
+        guard value != n else { return }
+        value = n
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
 
