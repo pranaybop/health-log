@@ -31,10 +31,10 @@ struct MLNextDoseHero: View {
                     Button { log(row, site: site) } label: {
                         Text(busy ? "Saving…" : "Log this dose now")
                             .font(.headline)
-                            .foregroundStyle(LogColor.ink)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(.white, in: Capsule())
+                            .background(LogColor.accent, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)

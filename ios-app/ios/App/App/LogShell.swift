@@ -40,11 +40,7 @@ final class ShellTabBarController: UITabBarController {
             guard let self, let vcs = self.viewControllers, index >= 0, index < vcs.count else { return }
             self.selectedIndex = index
         }
-        tabBar.tintColor = UIColor { traits in
-            traits.userInterfaceStyle == .dark
-                ? UIColor(red: 0.36, green: 0.83, blue: 0.72, alpha: 1)
-                : UIColor(red: 0.06, green: 0.48, blue: 0.41, alpha: 1)
-        }
+        tabBar.tintColor = .systemBlue // matches LogColor.accent
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             tabBarMinimizeBehavior = .onScrollDown

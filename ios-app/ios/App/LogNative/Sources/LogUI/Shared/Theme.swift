@@ -5,21 +5,23 @@ public enum LogColor {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    // Log 2.0: a soft grey-green ground, white cards, near-black ink and one teal accent.
-    public static let bg = dyn(0xF3F5F2, 0x0B0F0D)
-    public static let surface = dyn(0xFFFFFF, 0x171C19)
-    public static let surface2 = dyn(0xF3F5F2, 0x222A26)
-    public static let ink = dyn(0x142019, 0xEEF2EF)
-    public static let ink2 = dyn(0x5B6660, 0x9AA6A0)
-    public static let hairline = dyn(0xE3E7E3, 0x2A322E)
-    public static let grid = dyn(0xEEF1EE, 0x232A26)
-    public static let axis = dyn(0xC9D0CB, 0x3A4440)
-    public static let accent = dyn(0x0F7A68, 0x178A74)
-    public static let link = dyn(0x0F7A68, 0x5BD3B8)
-    public static let accentSoft = dyn(0xDDEFEA, 0x12302A)
+    // Log 2.1: iOS grouped neutrals (near-black in dark mode), white or graphite cards, one blue
+    // accent. Green and red stay for change and status (good / crit), not decoration.
+    public static let bg = dyn(0xF2F2F7, 0x000000)
+    public static let surface = dyn(0xFFFFFF, 0x1C1C1E)
+    public static let surface2 = dyn(0xF2F2F7, 0x2C2C2E)
+    public static let ink = dyn(0x111114, 0xF5F5F7)
+    public static let ink2 = dyn(0x6C6C70, 0x98989F)
+    public static let hairline = dyn(0xE5E5EA, 0x38383A)
+    public static let grid = dyn(0xEFEFF4, 0x2C2C2E)
+    public static let axis = dyn(0xC7C7CC, 0x48484A)
+    /// Fills (buttons, selected pills) carry white text; `link` is the darker blue for small text on white.
+    public static let accent = dyn(0x007AFF, 0x0A84FF)
+    public static let link = dyn(0x0066D6, 0x4DA3FF)
+    public static let accentSoft = dyn(0xE6F0FF, 0x0B2545)
     /// The inverted "next dose" card (near-black in light, raised graphite in dark).
-    public static let hero = dyn(0x142019, 0x222A26)
-    public static let heroInk2 = dyn(0xB9C8C1, 0xA9B7B0)
+    public static let hero = dyn(0x1C1C1E, 0x2C2C2E)
+    public static let heroInk2 = dyn(0xAEAEB2, 0xAEAEB2)
     // Chart series (validated for color-blind separation, light and dark).
     public static let s1 = dyn(0x119A80, 0x2DB596)
     public static let s2 = dyn(0xD56A1F, 0xE57A30)
