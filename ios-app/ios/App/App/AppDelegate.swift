@@ -1,5 +1,6 @@
 import UIKit
 import AppIntents
+import LogActivity
 import LogCore
 import LogHealth
 import LogUI
@@ -69,6 +70,7 @@ struct LogHungerIntent: AppIntent {
             return .result(dialog: "Open Log and sign in first.")
         }
         _ = try await LogAPI.write("food_thought", payload: ["strength": strength.rawValue], credential: credential)
+        await HungerActivity.appendNow(strength: strength.rawValue)
         return .result(dialog: "Noted.")
     }
 }
