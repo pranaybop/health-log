@@ -22,8 +22,8 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 - **Medication:** estimated drug level now, last dose, next dose from the plan (overdue when missed), next injection site.
 - **Daily peptides** (tesamorelin): tonight's shot with one-tap logging on a rotating belly site.
 - **Retatrutide switch** card around the switch date.
-- **Off your normal:** flags a day when two or more recovery signals (resting HR, HRV, breathing rate, wrist temperature) are off your own 30-day normal.
-- **Sleep** and **Body** (Apple Health) cards, the evening **check-in**, a **progress-photo prompt** after a new weigh-in ("New low" when it's the lowest yet), and a **Verdict** on how it's going.
+- **Off your normal:** flags a day when two or more recovery signals (resting HR, HRV, breathing rate, wrist temperature) are off your own 30-day normal. Shown only when there's no Readiness card for that day, since Readiness lists the same signals.
+- **Sleep** and **Body** (Apple Health) cards, the evening **check-in**, a **progress-photo prompt** after a new weigh-in ("New low" when it's the lowest yet).
 
 ### Meds
 - **Next-dose card** at the top with one-tap logging when it's due.

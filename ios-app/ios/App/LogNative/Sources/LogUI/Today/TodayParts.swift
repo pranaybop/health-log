@@ -59,6 +59,7 @@ struct TodayTile: View {
             Text(label).font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink2)
             Text(value).font(.logNumber(min(size, 40), weight: .semibold)).foregroundStyle(LogColor.ink)
                 .lineLimit(1).minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail).font(.caption).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             }
