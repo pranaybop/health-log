@@ -5,54 +5,94 @@ struct TodayHero: View {
     let m: TodayModel
 
     var body: some View {
-        Group {
-            if m.points.isEmpty {
-                EmptyNote("Log a weigh-in on the Log tab to start your journey.")
-            } else if m.isToday {
-                todayHero
-            } else {
-                pastHero
-            }
+        if m.points.isEmpty {
+            EmptyNote("Log a weigh-in on the Log tab to start your journey.")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+        } else if m.isToday {
+            todayHero
+        } else {
+            pastHero
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
-        .padding(.bottom, 6)
     }
 
     // MARK: Today
 
+    /// One card for the number, one chart, one row of three tiles, then the goal date.
     @ViewBuilder private var todayHero: some View {
         if let cur = m.points.last, let j = m.journey {
             let lost = j.startLb - cur.lb
-            let total: Double? = j.goalLb.map { j.startLb - $0 }
-            let pct: Double? = total.flatMap { $0 > 0 ? max(0, min(1, lost / $0)) : nil }
-            VStack(alignment: .leading, spacing: 0) {
-                HeroNumber(value: Fmt.num(cur.lb, 1), muted: false)
-                Text("Weighed \(LogTime.weekdayDate(cur.at)), \(LogTime.timeWithZone(cur.at))")
-                    .font(.subheadline).foregroundStyle(LogColor.ink2).padding(.top, 6)
-                Wrap {
-                    TodayChip(text: "\(Fmt.signed(-lost)) lb since start", tone: lost > 0 ? .good : lost < 0 ? .watch : .plain)
-                    if let rp = m.pace {
-                        let fast = Analytics.lossRate(m.points)?.fast ?? false
-                        TodayChip(text: "\(Fmt.signed(rp.weekly)) lb a week (\(Fmt.num(abs(rp.weekly / cur.lb) * 100, 1))%)", tone: fast ? .watch : .plain)
-                    }
-                }
-                .padding(.top, 12)
-                if let pct, let total, let goal = j.goalLb {
-                    CourseBar(share: pct, label: "\(Fmt.num(lost, 1)) of \(Fmt.num(total, 1)) pounds to goal",
-                              start: Fmt.num(j.startLb, 1), middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((pct * 100).rounded()))%",
-                              goal: Fmt.num(goal, 0))
-                        .padding(.top, 20)
-                }
+            VStack(spacing: LogMetric.stack) {
+                currentCard(cur: cur, j: j, lost: lost)
+                WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
+                tiles(cur: cur, j: j, lost: lost)
                 if let pace = paceText(cur: cur, goal: j.goalLb) {
-                    Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 12)
+                    Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Weight journey")
         }
+    }
+
+    /// Losing is the good direction unless the goal sits above the start.
+    private func losing(_ j: WeightJourney) -> Bool { (j.goalLb ?? (j.startLb - 1)) < j.startLb }
+
+    private func currentCard(cur: WeightPoint, j: WeightJourney, lost: Double) -> some View {
+        let good = losing(j) ? lost > 0 : lost < 0
+        let tone = abs(lost) < 0.05 ? LogColor.ink2 : good ? LogColor.goodInk : LogColor.critInk
+        return VStack(spacing: 4) {
+            Text("Current weight").font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink2)
+            HeroNumber(value: Fmt.num(cur.lb, 1), muted: false)
+            HStack(spacing: 4) {
+                if abs(lost) >= 0.05 {
+                    Image(systemName: lost > 0 ? "arrow.down" : "arrow.up").font(.footnote.weight(.bold))
+                }
+                Text("\(Fmt.num(abs(lost), 1)) lb").fontWeight(.semibold)
+                Text("from \(Fmt.num(j.startLb, 1)) lb").foregroundStyle(LogColor.ink2)
+            }
+            .font(.subheadline)
+            .foregroundStyle(tone)
+            Text("Weighed \(LogTime.weekdayDate(cur.at)), \(LogTime.timeWithZone(cur.at))")
+                .font(.caption).foregroundStyle(LogColor.ink2).padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .padding(.horizontal, LogMetric.cardPad)
+        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tiles(cur: WeightPoint, j: WeightJourney, lost: Double) -> some View {
+        let fast = Analytics.lossRate(m.points)?.fast ?? false
+        let pace = m.pace.map { rp in
+            StatTile(label: "Pace", value: "\(Fmt.signed(rp.weekly)) lb", detail: "\(Fmt.num(abs(rp.weekly / cur.lb) * 100, 1))% a week",
+                     detailColor: fast ? LogColor.warnInk : LogColor.ink2)
+        } ?? StatTile(label: "Pace", value: "—", detail: "needs weigh-ins")
+        let toGo: StatTile
+        if let goal = j.goalLb {
+            let total = abs(j.startLb - goal)
+            let share = total > 0 ? max(0, min(1, (losing(j) ? lost : -lost) / total)) : 0
+            toGo = StatTile(label: "To goal", value: "\(Fmt.num(max(0, losing(j) ? cur.lb - goal : goal - cur.lb), 1)) lb",
+                            detail: "\(Int((share * 100).rounded()))% of the way")
+        } else {
+            toGo = StatTile(label: "To goal", value: "—", detail: "no goal set")
+        }
+        let third: StatTile
+        if let h = m.d.profile?.heightIn, h > 0 {
+            let bmi = 703 * cur.lb / (h * h)
+            third = StatTile(label: "BMI", value: Fmt.num(bmi, 1), detail: bmi < 18.5 ? "under" : bmi < 25 ? "normal" : bmi < 30 ? "overweight" : "obese range")
+        } else {
+            third = StatTile(label: "Since start", value: "\(Fmt.signed(-lost)) lb", detail: "from \(Fmt.num(j.startLb, 0))")
+        }
+        return HStack(spacing: 10) { pace; toGo; third }
     }
 
     private func paceText(cur: WeightPoint, goal: Double?) -> String? {
@@ -157,6 +197,7 @@ private struct HeroNumber: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.5)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -203,5 +244,28 @@ private struct CourseBar: View {
             Text(word)
         }
         .fixedSize()
+    }
+}
+
+/// One of the three equal tiles under the chart.
+private struct StatTile: View {
+    let label: String
+    let value: String
+    let detail: String
+    var detailColor: Color = LogColor.ink2
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
+            Text(value).font(.logNumber(20, weight: .semibold)).foregroundStyle(LogColor.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Text(detail).font(.caption2).foregroundStyle(detailColor)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 8)
+        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius + 4, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
