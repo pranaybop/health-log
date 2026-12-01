@@ -173,12 +173,6 @@ public enum LogAuth {
         try await sessionCall(["action": "google_finish", "auth_code": code, "code_verifier": verifier])
     }
 
-    public static func appleFinish(idToken: String, nonce: String?) async throws -> Result {
-        var body: [String: Any] = ["action": "apple_finish", "id_token": idToken]
-        if let nonce { body["nonce"] = nonce }
-        return try await sessionCall(body)
-    }
-
     /// Sends a reset email. Returns the sentence to show.
     public static func resetPassword(email: String) async throws -> String {
         let json = try await call(["action": "reset", "email": email])
