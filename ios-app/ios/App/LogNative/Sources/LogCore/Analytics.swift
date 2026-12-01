@@ -32,7 +32,7 @@ public enum Analytics {
 
     // MARK: Medication
 
-    /// Half-life in days: the protocol row's half_life_hours, else 6 for retatrutide and 5 otherwise.
+    /// Half-life in days: the protocol row's half_life_hours, else 7 for semaglutide, 6 for retatrutide, and 5 otherwise.
     public static func halfLifeDays(_ compound: String?, protocols: [ProtocolRow]) -> Double {
         let c = (compound ?? "").lowercased()
         if let p = protocols.first(where: { ($0.compound ?? "").lowercased() == c }), let h = p.halfLifeHours, h > 0 {
