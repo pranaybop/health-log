@@ -42,23 +42,13 @@ struct TodayPhotoPrompt: View {
     var body: some View {
         if let p = Self.pick(d, now: now, seen: seen) {
             let lb = Fmt.num(p.entry.weightLb, 1)
-            LogCard {
+            LogCard(p.isLow ? "New low: \(lb) lb" : "New weigh-in: \(lb) lb") {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: p.isLow ? "arrow.down.right.circle.fill" : "camera.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(p.isLow ? LogColor.good : LogColor.accent)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.isLow ? "New low: \(lb) lb" : "New weigh-in: \(lb) lb")
-                                .font(.headline).foregroundStyle(LogColor.ink)
-                            Text(p.isLow ? "Lowest weight you've logged. Take a progress photo to go with it?"
-                                         : "Add a progress photo for this weigh-in?")
-                                .font(.subheadline).foregroundStyle(LogColor.ink2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("today.photo.prompt")
-                        }
-                    }
+                    Text(p.isLow ? "Lowest weight you've logged. Take a progress photo to go with it?"
+                                 : "Add a progress photo for this weigh-in?")
+                        .font(.subheadline).foregroundStyle(LogColor.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("today.photo.prompt")
                     if open {
                         WeighPhotoOffer(offer: WeighOffer(weightLb: p.entry.weightLb ?? 0, weightId: p.entry.id,
                                                           takenAt: p.entry.measuredAt ?? MLTime.iso(now))) {

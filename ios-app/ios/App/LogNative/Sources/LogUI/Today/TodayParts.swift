@@ -42,36 +42,6 @@ struct TodayChip: View {
     }
 }
 
-struct TodayTile: View {
-    let label: String
-    let value: String
-    var detail: String?
-    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 26
-
-    init(label: String, value: String, detail: String? = nil) {
-        self.label = label
-        self.value = value
-        self.detail = detail
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink2)
-            Text(value).font(.logNumber(min(size, 40), weight: .semibold)).foregroundStyle(LogColor.ink)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .fixedSize(horizontal: false, vertical: true)
-            if let detail {
-                Text(detail).font(.caption).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct TileData: Identifiable {
     let label: String
     let value: String
@@ -87,15 +57,16 @@ struct TileGrid: View {
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             ForEach(Array(stride(from: 0, to: tiles.count, by: 2)), id: \.self) { i in
                 GridRow {
-                    TodayTile(label: tiles[i].label, value: tiles[i].value, detail: tiles[i].detail)
+                    StatTile(label: tiles[i].label, value: tiles[i].value, detail: tiles[i].detail ?? "")
                     if i + 1 < tiles.count {
-                        TodayTile(label: tiles[i + 1].label, value: tiles[i + 1].value, detail: tiles[i + 1].detail)
+                        StatTile(label: tiles[i + 1].label, value: tiles[i + 1].value, detail: tiles[i + 1].detail ?? "")
                     } else {
                         Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     }
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -109,28 +80,6 @@ struct TodayProps: View {
                 PropRow(row.0, row.1)
             }
         }
-    }
-}
-
-struct TodayCallout<Trailing: View>: View {
-    let title: String
-    let detail: String
-    var tone: TodayTone = .steady
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(tone == .good ? LogColor.goodInk : LogColor.ink)
-                Text(detail).font(.subheadline).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
-        }
-        .padding(.vertical, 14)
-        .padding(.leading, 18)
-        .padding(.trailing, 16)
-        .background(tone == .plain ? LogColor.surface : tone.soft, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
     }
 }
 

@@ -12,11 +12,7 @@ struct TodayHero: View {
         } else if m.isToday {
             todayHero
         } else {
-            pastHero
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
-                .padding(.bottom, 6)
+            LogCard("Weight that day") { pastHero }
         }
     }
 
@@ -29,12 +25,12 @@ struct TodayHero: View {
             VStack(spacing: LogMetric.stack) {
                 currentCard(cur: cur, j: j, lost: lost)
                 WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
-                tiles(cur: cur, j: j, lost: lost)
-                if let pace = paceText(cur: cur, goal: j.goalLb) {
-                    Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
+                LogCard("Progress") {
+                    tiles(cur: cur, j: j, lost: lost)
+                    if let pace = paceText(cur: cur, goal: j.goalLb) {
+                        Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -92,7 +88,7 @@ struct TodayHero: View {
         } else {
             third = StatTile(label: "Since start", value: "\(Fmt.signed(-lost)) lb", detail: "from \(Fmt.num(j.startLb, 0))")
         }
-        return HStack(spacing: 10) { pace; toGo; third }
+        return HStack(alignment: .top, spacing: 10) { pace; toGo; third }.fixedSize(horizontal: false, vertical: true)
     }
 
     private func paceText(cur: WeightPoint, goal: Double?) -> String? {
@@ -247,25 +243,28 @@ private struct CourseBar: View {
     }
 }
 
-/// One of three equal tiles in a row (the hero, This week).
+/// The one tile style on Today: label, value, detail, centered. `inset` inside a card.
 struct StatTile: View {
     let label: String
     let value: String
     let detail: String
     var detailColor: Color = LogColor.ink2
+    var inset = true
 
     var body: some View {
         VStack(spacing: 3) {
             Text(label).font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
             Text(value).font(.logNumber(20, weight: .semibold)).foregroundStyle(LogColor.ink)
                 .lineLimit(1).minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
             Text(detail).font(.caption2).foregroundStyle(detailColor)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.vertical, 14)
         .padding(.horizontal, 8)
-        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius + 4, style: .continuous))
+        .background(inset ? LogColor.surface2 : LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius + 4, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

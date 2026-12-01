@@ -19,16 +19,24 @@ struct TodayCheckinNudge: View {
 
     var body: some View {
         if let c = m.checkin, Self.hasAnswers(c) {
-            TodayCallout(title: m.isToday ? "Checked in today" : "Checked in", detail: Self.summary(c).isEmpty ? "Saved." : Self.summary(c), tone: .good) {
-                TodayLink("Edit", color: LogColor.goodInk, action: open)
+            LogCard("Check-in") {
+                TodayLink("Edit", action: open)
+            } content: {
+                Label(m.isToday ? "Checked in today" : "Checked in", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.goodInk)
+                Text(Self.summary(c).isEmpty ? "Saved." : Self.summary(c))
+                    .font(.subheadline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
             }
         } else if Self.shows(m) {
-            TodayCallout(title: m.isToday ? "No check-in yet today" : "No check-in this day", detail: "How you ate, moved, felt and slept.",
-                         tone: m.isToday ? .steady : .plain) {
-                Button("Check in", action: open)
-                    .buttonStyle(.borderedProminent)
-                    .tint(LogColor.accent)
-                    .font(.subheadline.weight(.semibold))
+            LogCard("Check-in") {
+                Text(m.isToday ? "No check-in yet today. How you ate, moved, felt and slept." : "No check-in this day.")
+                    .font(.subheadline).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
+                Button(action: open) {
+                    Text("Check in").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 2)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(LogColor.accent)
             }
         }
     }
@@ -304,6 +312,8 @@ private struct SignalRow: View {
 
 struct TodayMedSummary: View {
     let m: TodayModel
+    @Environment(LogStore.self) private var store
+    @State private var editing = false
 
     var body: some View {
         let d = m.d
@@ -313,11 +323,28 @@ struct TodayMedSummary: View {
             TodayLink("Details") { TodayTabs.select(1) }
         } content: {
             MedLevel(level: level, detail: "Estimated in your system now, from a half-life model")
-            TodayProps(rows: [
-                ("Last dose", lastText(last)),
-                ("Next dose", nextText),
-                ("Next site", Sites.label(Analytics.siteRotation(d).next)),
-            ])
+            VStack(spacing: 0) {
+                if let last, last.id != nil {
+                    Button { editing = true } label: {
+                        HStack(spacing: 6) {
+                            PropRow("Last dose", lastText(last))
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens this dose to edit or delete")
+                } else {
+                    PropRow("Last dose", lastText(last))
+                }
+                Rectangle().fill(LogColor.hairline).frame(height: 1)
+                PropRow("Next dose", nextText)
+                Rectangle().fill(LogColor.hairline).frame(height: 1)
+                PropRow("Next site", Sites.label(Analytics.siteRotation(d).next))
+            }
+        }
+        .sheet(isPresented: $editing) {
+            if let last { DoseEditSheet(dose: last).environment(store) }
         }
     }
 
