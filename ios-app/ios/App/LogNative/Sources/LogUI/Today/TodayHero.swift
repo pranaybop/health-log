@@ -247,8 +247,8 @@ private struct CourseBar: View {
     }
 }
 
-/// One of the three equal tiles under the chart.
-private struct StatTile: View {
+/// One of three equal tiles in a row (the hero, This week).
+struct StatTile: View {
     let label: String
     let value: String
     let detail: String
