@@ -38,8 +38,8 @@ struct MLWeighInCard: View {
         }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
-            if MLDebug.flag("-sampleMessages") { message = MLMessage(ok: true, text: "Logged 241.2 lb.") }
-            if MLDebug.flag("-samplePhoto") {
+            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: true, text: "Logged 241.2 lb.") }
+            if TodayDebug.flag("-samplePhoto") {
                 message = MLMessage(ok: true, text: "Logged 241.2 lb.")
                 offer = WeighOffer(weightLb: 241.2, weightId: nil, takenAt: "2026-11-24T15:00:00Z")
             }
@@ -100,7 +100,7 @@ struct MLEarnItCard: View {
         }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
-            if MLDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Could not save: Couldn’t reach the log. Check your connection.") }
+            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Could not save: Couldn’t reach the log. Check your connection.") }
         }
     }
 

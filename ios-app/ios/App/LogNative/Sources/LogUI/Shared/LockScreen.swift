@@ -232,7 +232,7 @@ public struct LockScreen: View {
 
     private func google() {
         run {
-            let verifier = PKCE.verifier()
+            let verifier = try PKCE.verifier()
             let start = try await LogAuth.googleURL(codeChallenge: PKCE.challenge(verifier))
             let callback: URL
             do {
@@ -255,9 +255,12 @@ public struct LockScreen: View {
 
 /// PKCE for Google sign-in (RFC 7636).
 enum PKCE {
-    static func verifier() -> String {
+    static func verifier() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 48)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            throw LogError.server("Couldn’t start Google sign-in. Try again.")
+        }
         return base64url(Data(bytes))
     }
 

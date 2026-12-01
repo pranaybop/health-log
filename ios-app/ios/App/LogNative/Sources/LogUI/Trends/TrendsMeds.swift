@@ -151,7 +151,7 @@ struct TrAppetiteCard: View {
                 Text(bin.label).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.ink)
                 Text(bin.sub).font(.caption2).foregroundStyle(LogColor.ink2)
             }
-            TrMeter(fraction: fraction, color: color)
+            ShareBar(share: fraction, color: color)
             VStack(alignment: .trailing, spacing: 1) {
                 Text(value).font(.logNumber(15)).foregroundStyle(LogColor.ink)
                 Text(sub).font(.caption2).foregroundStyle(LogColor.ink2)
