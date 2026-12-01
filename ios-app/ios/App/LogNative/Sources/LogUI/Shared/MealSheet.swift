@@ -60,6 +60,7 @@ struct MealSheet: View {
                         ForEach(Self.types, id: \.self) { Text($0.capitalized).tag(String?.some($0)) }
                     }
                     DatePicker("Eaten", selection: $eatenAt, in: Date().addingTimeInterval(-6 * 86400)...Date())
+                        .environment(\.timeZone, LogTime.zone)
                 }
 
                 if let message {
