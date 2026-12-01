@@ -337,7 +337,7 @@ public struct Dashboard: Codable, Sendable {
         weights = list(.weights)
         let allDoses: [Dose] = list(.doses)
         doses = allDoses.filter { Dose.isGLP1($0.compound) }
-        peptideDoses = allDoses.filter { !Dose.isGLP1($0.compound) } + (list(.peptideDoses) as [Dose])
+        peptideDoses = allDoses.filter { !Dose.isGLP1($0.compound) }
         dailyTotals = list(.dailyTotals)
         weeklySummary = list(.weeklySummary)
         dailyHealth = list(.dailyHealth)

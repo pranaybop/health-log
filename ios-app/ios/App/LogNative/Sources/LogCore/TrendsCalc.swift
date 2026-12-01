@@ -27,12 +27,10 @@ extension Analytics.Trends {
     public struct Column: Hashable, Sendable, Identifiable {
         public var key: String
         public var value: Double?
-        public var isToday: Bool
         public var id: String { key }
-        public init(key: String, value: Double?, isToday: Bool = false) {
+        public init(key: String, value: Double?) {
             self.key = key
             self.value = value
-            self.isToday = isToday
         }
     }
 
@@ -442,11 +440,10 @@ extension Analytics.Trends {
         var byDay: [String: DailyTotal] = [:]
         for r in d.dailyTotals { byDay[r.date] = r }
         let keys = LogTime.lastDays(30, now: now)
-        let today = LogTime.today(now)
         let logged = keys.filter { byDay[$0] != nil }
         guard logged.count >= 3 else { return FoodTrends(logged: logged, rows: byDay, calories: nil, protein: nil) }
         func series(_ field: KeyPath<DailyTotal, Double?>, protein: Bool, target: Double?, unit: String, title: String) -> FoodSeries {
-            let days = keys.map { k in Column(key: k, value: byDay[k]?[keyPath: field], isToday: k == today) }
+            let days = keys.map { k in Column(key: k, value: byDay[k]?[keyPath: field]) }
             let vals = days.compactMap { $0.value }
             let avg = Analytics.mean(vals) ?? 0
             var sub = "\(vals.count) logged days"
@@ -544,7 +541,6 @@ extension Analytics.Trends {
         for t in d.foodThoughts { if let at = t.thoughtDate { all.append((at: at, strength: t.strength)) } }
         guard let first = all.first else { return nil }
         let firstKey = LogTime.dayKey(first.at)
-        let today = LogTime.today(now)
         let keys = LogTime.lastDays(30, now: now).filter { $0 >= firstKey }
         var counts: [String: Double] = [:]
         var hours = [Int](repeating: 0, count: 24)
@@ -552,7 +548,7 @@ extension Analytics.Trends {
             counts[LogTime.dayKey(t.at), default: 0] += 1
             hours[LogTime.hour(t.at)] += 1
         }
-        let days = keys.map { Column(key: $0, value: counts[$0] ?? 0, isToday: $0 == today) }
+        let days = keys.map { Column(key: $0, value: counts[$0] ?? 0) }
         let total = Int(days.reduce(0.0) { $0 + ($1.value ?? 0) })
         let peak = hours.firstIndex(of: hours.max() ?? 0) ?? 0
         let peakLabel = peak == 0 ? "12 AM" : peak < 12 ? "\(peak) AM" : peak == 12 ? "12 PM" : "\(peak - 12) PM"
