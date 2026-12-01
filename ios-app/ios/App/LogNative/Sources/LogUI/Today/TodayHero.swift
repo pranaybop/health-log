@@ -26,12 +26,22 @@ struct TodayHero: View {
                 currentCard(cur: cur, j: j, lost: lost)
                 WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
                 LogCard("Progress") {
+                    if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
+                        let total = j.startLb - goal
+                        let share = max(0, min(1, lost / total))
+                        CourseBar(share: share, label: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) pounds to goal",
+                                  start: Fmt.num(j.startLb, 1),
+                                  middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
+                                  goal: Fmt.num(goal, 0))
+                            .padding(.bottom, 4)
+                    }
                     tiles(cur: cur, j: j, lost: lost)
                     if let pace = paceText(cur: cur, goal: j.goalLb) {
                         Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .id("progress")
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Weight journey")
@@ -74,10 +84,8 @@ struct TodayHero: View {
         } ?? StatTile(label: "Pace", value: "—", detail: "needs weigh-ins")
         let toGo: StatTile
         if let goal = j.goalLb {
-            let total = abs(j.startLb - goal)
-            let share = total > 0 ? max(0, min(1, (losing(j) ? lost : -lost) / total)) : 0
             toGo = StatTile(label: "To goal", value: "\(Fmt.num(max(0, losing(j) ? cur.lb - goal : goal - cur.lb), 1)) lb",
-                            detail: "\(Int((share * 100).rounded()))% of the way")
+                            detail: "goal \(Fmt.num(goal, 0)) lb")
         } else {
             toGo = StatTile(label: "To goal", value: "—", detail: "no goal set")
         }
@@ -210,13 +218,13 @@ private struct CourseBar: View {
             GeometryReader { geo in
                 let x = max(0, min(1, share)) * geo.size.width
                 ZStack(alignment: .leading) {
-                    Capsule().fill(LogColor.surface).frame(height: 12)
-                    Capsule().fill(LogColor.s1).frame(width: x, height: 12)
+                    Capsule().fill(LogColor.surface2).frame(height: 12)
+                    Capsule().fill(LogColor.accent).frame(width: x, height: 12)
                     Circle()
                         .fill(LogColor.surface)
-                        .overlay(Circle().strokeBorder(LogColor.s1, lineWidth: 5))
+                        .overlay(Circle().strokeBorder(LogColor.accent, lineWidth: 5))
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(LogColor.bg).padding(-3))
+                        .background(Circle().fill(LogColor.surface).padding(-3))
                         .offset(x: min(max(0, x - 11), geo.size.width - 22))
                 }
                 .frame(height: 22)
