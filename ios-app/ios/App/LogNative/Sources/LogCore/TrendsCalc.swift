@@ -208,9 +208,8 @@ extension Analytics.Trends {
     }
 
     public static func firstGlp1At(_ d: Dashboard) -> Date {
-        let times = d.doses.filter {
-            $0.skipped != true && ($0.compound ?? "").range(of: "tirzepatide|retatrutide", options: [.regularExpression, .caseInsensitive]) != nil
-        }.compactMap { $0.takenDate }.sorted()
+        let times = d.doses.filter { $0.skipped != true && Dose.isGLP1($0.compound) }
+            .compactMap { $0.takenDate }.sorted()
         if let t = times.first { return t }
         if let p = Analytics.protocolRow(d, "tirzepatide"), let s = p.startedOn, s.count >= 10 { return LogTime.noon(String(s.prefix(10))) }
         return LogTime.tirzStart

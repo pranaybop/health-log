@@ -1,7 +1,7 @@
 import Foundation
 
 extension Dose {
-    /// GLP-1 shots (tirzepatide, retatrutide, or an old row with no compound). Everything else,
+    /// GLP-1 shots (semaglutide, tirzepatide, retatrutide, or an old row with no compound). Everything else,
     /// such as daily tesamorelin, is a peptide dose and stays out of the GLP-1 math.
     public static func isGLP1(_ compound: String?) -> Bool {
         guard let c = compound?.lowercased(), !c.isEmpty else { return true }
