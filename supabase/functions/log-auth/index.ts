@@ -6,6 +6,7 @@ import {
   passcodeMatches,
   resolveCaller,
 } from "../_shared/auth.ts";
+import { json } from "../_shared/respond.ts";
 
 // Sign-in for the app. The app never holds a Supabase key: it posts here, and this
 // function talks to Supabase Auth with the project's anon key, server side.
@@ -36,12 +37,6 @@ function str(v: unknown, max = 4096): string {
 }
 
 Deno.serve(async (req: Request) => {
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-    });
-
   if (req.method !== "POST") return json(405, { ok: false, error: "method_not_allowed" });
 
   const url = Deno.env.get("SUPABASE_URL");
