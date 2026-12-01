@@ -16,7 +16,6 @@ public enum Sites {
 public struct DayValue: Hashable, Sendable {
     public var key: String
     public var value: Double
-    public var date: Date { LogTime.noon(key) }
     public init(key: String, value: Double) { self.key = key; self.value = value }
 }
 
