@@ -1,6 +1,5 @@
 import XCTest
 @testable import LogCore
-@testable import LogUI
 
 final class TodayTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
@@ -71,22 +70,6 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(c[1].median, 53)
         XCTAssertEqual(c[2].diff, 3.5, accuracy: 1e-9)
         XCTAssertEqual(c[3].median, 95.535, accuracy: 1e-9)
-    }
-
-    @MainActor
-    func testVerdictCardMatchesSharedRule() throws {
-        let demo = TodayVerdict.make(TodayModel(d, offset: 0, now: clock))
-        XCTAssertEqual(demo.label, Analytics.Trends.verdictLabel(d, now: clock))
-        XCTAssertTrue(demo.receipts.contains("Weight has moved down clearly since your start."))
-
-        let earlyNow = LogTime.parse("2026-11-08T12:00:00-06:00")!
-        let early = try Dashboard.decode(Data(#"{"profile":{"start_weight_lb":200},"weights":[{"measured_at":"2026-11-03T12:00:00-06:00","weight_lb":200},{"measured_at":"2026-11-07T12:00:00-06:00","weight_lb":200}]}"#.utf8))
-        let card = TodayVerdict.make(TodayModel(early, offset: 0, now: earlyNow))
-        XCTAssertEqual(card.label, Analytics.Trends.verdict(early, now: earlyNow).label)
-        XCTAssertTrue(card.receipts.contains("Still early in the first cycles."))
-
-        let none = TodayVerdict.make(TodayModel(try Dashboard.decode(Data("{}".utf8)), offset: 0, now: clock))
-        XCTAssertEqual(none.receipts, ["Needs a weigh-in to start a verdict."])
     }
 
     func testProtein() {

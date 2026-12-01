@@ -4,8 +4,10 @@ import LogCore
 
 public struct SwitchCard: View {
     @Environment(LogStore.self) private var store
+    /// Today shows the checklist only; Meds adds the half-life chart.
+    private let compact: Bool
 
-    public init() {}
+    public init(compact: Bool = false) { self.compact = compact }
 
     /// Whether the card shows for this data.
     static func shows(_ d: Dashboard, now: Date = Date()) -> Bool {
@@ -64,13 +66,15 @@ public struct SwitchCard: View {
                     .padding(.vertical, 9)
                 }
             }
-            Text("Half-life shape").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
-            MLHalfLifeChart()
-            HStack(spacing: 16) {
-                MLLegendLine(color: LogColor.s3, dashed: true, label: "Tirzepatide, 5 days")
-                MLLegendLine(color: LogColor.s2, dashed: false, label: "Retatrutide, 6 days")
+            if !compact {
+                Text("Half-life shape").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+                MLHalfLifeChart()
+                HStack(spacing: 16) {
+                    MLLegendLine(color: LogColor.s3, dashed: true, label: "Tirzepatide, 5 days")
+                    MLLegendLine(color: LogColor.s2, dashed: false, label: "Retatrutide, 6 days")
+                }
+                Caption("The chart is the share left after a dose, not milligrams, so it compares the 144-hour and 120-hour half-lives on the same scale.")
             }
-            Caption("The chart is the share left after a dose, not milligrams, so it compares the 144-hour and 120-hour half-lives on the same scale.")
         }
     }
 }

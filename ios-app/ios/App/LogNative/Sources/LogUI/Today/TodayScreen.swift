@@ -81,6 +81,12 @@ public struct TodayScreen: View {
             if let r = ReadinessCache.day(m.key, in: m.d) {
                 TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d), isToday: m.isToday)
                     .id("readiness")
+            } else {
+                // Readiness already lists these signals against your normal.
+                let checks = Analytics.offNormal(m.d, on: m.key)
+                if TodayOffNormal.shows(checks) {
+                    TodayOffNormal(checks: checks).id("offnormal")
+                }
             }
             if m.isToday {
                 TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
@@ -101,15 +107,9 @@ public struct TodayScreen: View {
             if TodayFeelNow.shows(m) {
                 TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
             }
-            let checks = Analytics.offNormal(m.d, on: m.key)
-            if TodayOffNormal.shows(checks) {
-                TodayOffNormal(checks: checks).id("offnormal")
-            }
             if m.isToday {
-                TodayCountdowns(m: m).id("counts")
-                SwitchCard()
-                TodayVerdict(m: m).id("verdict")
                 TodayMedSummary(m: m).id("meds")
+                SwitchCard(compact: true)
             } else if TodayDayMeds.shows(m) {
                 TodayDayMeds(m: m).id("meds")
             }

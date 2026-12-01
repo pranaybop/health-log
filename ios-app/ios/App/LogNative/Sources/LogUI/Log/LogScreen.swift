@@ -22,11 +22,6 @@ public struct LogScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Log") {
-                LogCard("Apple Health") {
-                    Caption("Activity, sleep stages, heart rate, breathing, blood oxygen, blood pressure, glucose, temperature, energy, water, weigh-ins, body fat and workouts. When the app opens it catches up on recent days and keeps backfilling your history.")
-                    HealthSyncPanel()
-                }
-                .id("health")
                 LogCard("Today’s check-in") {
                     Caption("How the day went. Everything is optional, and saving again updates today’s answers.")
                     CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
@@ -49,6 +44,11 @@ public struct LogScreen: View {
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
+                LogCard("Apple Health") {
+                    Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
+                    HealthSyncPanel()
+                }
+                .id("health")
                 Text(MLAppVersion.text)
                     .font(.footnote)
                     .foregroundStyle(LogColor.ink2)

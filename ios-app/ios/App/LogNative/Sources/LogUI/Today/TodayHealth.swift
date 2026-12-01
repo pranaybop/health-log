@@ -19,15 +19,12 @@ struct TodaySleepCard: View {
             }
         } else {
             let avg = Analytics.mean(nights)
-            let shortfall: Double? = nights.isEmpty ? nil : nights.reduce(0.0) { $0 + max(0, 8 - $1) }
             LogCard("Sleep") {
                 TileGrid(tiles: [
                     TileData(label: night == m.today ? "Last night" : LogTime.shortDate(key: night), value: hours.map { "\(Fmt.num($0, 1)) h" } ?? "—",
                              detail: stageText(stages) ?? (hours != nil ? "asleep" : "no hours for this night")),
                     TileData(label: "7-night average", value: avg.map { "\(Fmt.num($0, 1)) h" } ?? "—",
                              detail: nights.isEmpty ? "needs more nights" : "\(MLFmt.count(nights.count, "night")) with data"),
-                    TileData(label: "vs 8-hour nights", value: shortfall.map { "\(Fmt.num($0, 1)) h short" } ?? "—",
-                             detail: "Sum of shortfalls on recorded nights, not a personal target"),
                 ])
                 if let stages, stages.total > 0 {
                     StageBar(stages: stages)
@@ -42,9 +39,6 @@ struct TodaySleepCard: View {
                 }
                 if stages == nil && hours != nil {
                     TodayCaption("Stage breakdown will show once sleep stages sync from Apple Health.")
-                }
-                if nights.count < 3 {
-                    TodayCaption("Sleep debt uses recorded nights only, compared with an 8-hour reference, and needs a few more nights to settle.")
                 }
             }
         }
@@ -101,7 +95,7 @@ struct TodayBodyCard: View {
             LogCard("Body") {
                 TileGrid(tiles: [
                     TileData(label: "Steps", value: h.steps.map { Fmt.num($0, 0) } ?? "—", detail: h.distanceMi.map { "\(Fmt.num($0, 1)) mi" }),
-                    TileData(label: "Sleep", value: h.sleepHours.map { "\(Fmt.num($0, 1)) h" } ?? "—", detail: h.sleepHours != nil ? "asleep" : "not recorded"),
+                    TileData(label: "Active energy", value: h.activeKcal.map { Fmt.num($0, 0) } ?? "—", detail: "kcal"),
                     TileData(label: "Resting HR", value: h.restingHr.map { Fmt.num($0, 0) } ?? "—", detail: "bpm"),
                     TileData(label: "HRV", value: h.hrvMs.map { Fmt.num($0, 0) } ?? "—", detail: "ms"),
                 ])
