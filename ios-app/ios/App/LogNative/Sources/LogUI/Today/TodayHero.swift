@@ -58,13 +58,31 @@ struct TodayHero: View {
     private func paceText(cur: WeightPoint, goal: Double?) -> String? {
         guard let goal else { return nil }
         if cur.lb <= goal { return "You’re at or below your goal weight." }
+        let weighIns: String
         if let rp = m.pace, rp.weekly < -0.1 {
             let weeks = (rp.fittedNow - goal) / -rp.weekly
             let eta = m.now.addingTimeInterval(weeks * 7 * 86400)
-            return "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TrendsCalc.dateYear(eta, now: m.now))."
+            weighIns = "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TrendsCalc.dateYear(eta, now: m.now))."
+        } else if m.pace != nil {
+            weighIns = "Your last 4 weeks of weigh-ins are flat, so there’s no arrival date yet."
+        } else {
+            weighIns = "A few more weigh-ins over the next week will show your pace."
         }
-        if m.pace != nil { return "Your last 4 weeks of weigh-ins are flat, so there’s no arrival date yet." }
-        return "A few more weigh-ins over the next week will show your pace."
+        return [weighIns, caloriesText(goal)].compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    /// The same goal from the food side: the last week's average intake against maintenance.
+    private func caloriesText(_ goal: Double) -> String? {
+        guard let p = m.caloriePlan else { return nil }
+        let maint = Fmt.num(p.maintenance, 0)
+        guard let intake = p.intake else {
+            return "Log food on \(CaloriePlan.minDays) of the last \(CaloriePlan.recentDays) days to see where your eating lands you."
+        }
+        let avg = "Your food over the last week averaged \(Fmt.num(intake, 0)) kcal a day"
+        if let eta = p.intakeETA {
+            return "\(avg), \(Fmt.num(p.maintenance - intake, 0)) under your \(maint) kcal maintenance. At that rate it lands around \(TrendsCalc.dateYear(eta, now: m.now))."
+        }
+        return "\(avg), about at or above your \(maint) kcal maintenance, so food alone won’t get you to \(Fmt.num(goal, 0)) lb."
     }
 
     // MARK: A past day

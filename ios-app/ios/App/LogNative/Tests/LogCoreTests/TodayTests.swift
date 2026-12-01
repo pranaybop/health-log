@@ -72,6 +72,29 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(c[3].median, 95.535, accuracy: 1e-9)
     }
 
+    func testCaloriePlan() throws {
+        let p = try XCTUnwrap(CaloriePlan.make(d, currentLb: 238.6, now: clock))
+        XCTAssertEqual(p.maintenance, 2752.48289729689, accuracy: 1e-6)
+        XCTAssertEqual(p.intake, 2216)
+        XCTAssertEqual(p.intakeDays, 4)
+        // (2216 - 2752.5) kcal a day x 7 / 3500 per lb
+        XCTAssertEqual(p.intakeWeekly ?? 0, -1.0729657945937796, accuracy: 1e-9)
+        XCTAssertEqual(LogTime.dayKey(try XCTUnwrap(p.intakeETA)), "2027-04-27")
+        // 0.75% of 238.6 lb a week = 1.79 lb, 895 kcal a day under maintenance, rounded to 50
+        XCTAssertEqual(p.suggested, 1850)
+        XCTAssertEqual(p.suggestedWeekly, -1.8049657945937798, accuracy: 1e-9)
+        XCTAssertEqual(LogTime.dayKey(try XCTUnwrap(p.suggestedETA)), "2027-02-24")
+        XCTAssertFalse(p.atGoal)
+
+        let atGoal = try XCTUnwrap(CaloriePlan.make(d, currentLb: 214, now: clock))
+        XCTAssertTrue(atGoal.atGoal)
+        XCTAssertEqual(atGoal.suggested, 2750)
+        XCTAssertNil(atGoal.suggestedETA)
+        XCTAssertNil(atGoal.intakeETA)
+
+        XCTAssertNil(CaloriePlan.make(try Dashboard.decode(Data("{}".utf8)), currentLb: 238.6, now: clock))
+    }
+
     func testProtein() {
         let p = Analytics.proteinStreak(d, target: 60, now: clock)
         XCTAssertEqual(p.streak, 1)

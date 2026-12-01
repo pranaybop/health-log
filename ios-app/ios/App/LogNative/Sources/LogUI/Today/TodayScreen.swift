@@ -302,6 +302,8 @@ struct TodayModel {
     let points: [WeightPoint]
     let journey: WeightJourney?
     let pace: WeightPace?
+    /// Food against maintenance and the suggested calorie target (nil without a goal or maintenance).
+    let caloriePlan: CaloriePlan?
     let totals: DailyTotal?
     let meals: [Meal]
     let targets: TodayTargets
@@ -328,6 +330,7 @@ struct TodayModel {
         self.points = points
         journey = Analytics.journey(d, points: points)
         pace = Analytics.recentPace(points)
+        caloriePlan = points.last.flatMap { CaloriePlan.make(d, currentLb: $0.lb, now: now) }
         totals = Analytics.totals(on: key, d)
         meals = Analytics.meals(on: key, d)
         targets = TodayTargets.current(d)
