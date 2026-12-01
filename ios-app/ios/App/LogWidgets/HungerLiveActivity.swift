@@ -14,9 +14,7 @@ struct LogWidgetsBundle: WidgetBundle {
     }
 }
 
-// Colors match the app's theme (Log 2.0).
 private enum HColor {
-    static let teal = Color(red: 0.07, green: 0.60, blue: 0.50)
     static let tealBright = Color(red: 0.18, green: 0.71, blue: 0.59)
     static let orange = Color(red: 0.84, green: 0.42, blue: 0.12)
     static let magenta = Color(red: 0.82, green: 0.38, blue: 0.71)
