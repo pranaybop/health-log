@@ -128,10 +128,11 @@ jobs:
 
   # A debug copy in the iPhone simulator on made-up data: package tests, tabs, screenshots.
   # After the .ipa, so on the one Mac mini the installable app is ready in ~5 minutes instead of
-  # waiting behind the screenshots. Runs even if the device build failed.
+  # waiting behind the screenshots. Runs even if the device build failed, but not when the run
+  # is cancelled (a newer push replaced it): always() would keep it running on the mini.
   simulator:
     needs: [pick-runner, build]
-    if: ${{ always() && needs.pick-runner.result == 'success' }}
+    if: ${{ !cancelled() && needs.pick-runner.result == 'success' }}
     uses: ./.github/workflows/ios-check.yml
     with:
       runs_on: ${{ needs.pick-runner.outputs.runs_on }}
