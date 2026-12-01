@@ -78,6 +78,9 @@ public struct TodayScreen: View {
     private func dayBody(_ m: TodayModel) -> some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             TodayHero(m: m).id("hero")
+            if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
+                TodayMaintenanceCard(hold: hold).id("maintenance")
+            }
             if let r = ReadinessCache.day(m.key, in: m.d) {
                 TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d), isToday: m.isToday)
                     .id("readiness")
@@ -93,6 +96,9 @@ public struct TodayScreen: View {
             }
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
+            if m.isToday {
+                TodayHabitsCard(m: m).id("habits")
+            }
             if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
                 UnderEatingCard(low: low).id("undereating")
             }
@@ -108,8 +114,12 @@ public struct TodayScreen: View {
                 TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
             }
             if m.isToday {
+                TodayRemindersPrompt().id("reminders")
                 TodayMedSummary(m: m).id("meds")
                 SwitchCard(compact: true)
+                if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
+                    TodaySwitchReview(r: r).id("switchReview")
+                }
             } else if TodayDayMeds.shows(m) {
                 TodayDayMeds(m: m).id("meds")
             }

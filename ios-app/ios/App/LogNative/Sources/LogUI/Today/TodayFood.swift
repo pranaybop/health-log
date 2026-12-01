@@ -43,10 +43,10 @@ struct TodayFoodCard: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if m.isToday, let plan = m.caloriePlan {
-                    CalorieSuggestion(plan: plan, target: t.calories, now: m.now) { kcal in
+                if m.isToday {
+                    TodayTargetCoach(m: m, targets: t) { c, p in
                         message = nil
-                        await save(kcal, nil)
+                        await save(c, p)
                     }
                 }
                 if editing && m.isToday {
@@ -151,52 +151,6 @@ private struct FoodStat: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The calorie target that reaches the goal weight at a steady pace (CaloriePlan), with a button
-/// to make it the daily target when the current one is missing or more than 100 kcal off.
-private struct CalorieSuggestion: View {
-    let plan: CaloriePlan
-    let target: Double?
-    let now: Date
-    let use: (Int) async -> Void
-    @State private var busy = false
-
-    var body: some View {
-        let kcal = Fmt.num(plan.suggested, 0)
-        let differs = target.map { abs($0 - plan.suggested) > 100 } ?? true
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text(kcal)).font(.subheadline).foregroundStyle(LogColor.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if differs {
-                Button(busy ? "Saving…" : "Use \(kcal) kcal as my target") {
-                    busy = true
-                    Task {
-                        await use(Int(plan.suggested))
-                        busy = false
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(LogColor.accent)
-                .font(.subheadline.weight(.semibold))
-                .disabled(busy)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LogColor.accentSoft, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func text(_ kcal: String) -> String {
-        let goal = Fmt.num(plan.goalLb, 0)
-        if plan.atGoal {
-            return "You’re at your \(goal) lb goal. About \(kcal) kcal a day holds it (your estimated maintenance)."
-        }
-        let pace = "\(Fmt.num(-plan.suggestedWeekly, 1)) lb a week"
-        let when = plan.suggestedETA.map { ", reaching \(goal) lb around \(TrendsCalc.dateYear($0, now: now))" } ?? ""
-        return "To reach \(goal) lb: about \(kcal) kcal a day, \(Fmt.num(plan.maintenance - plan.suggested, 0)) under your \(Fmt.num(plan.maintenance, 0)) kcal maintenance. That’s about \(pace)\(when)."
     }
 }
 
