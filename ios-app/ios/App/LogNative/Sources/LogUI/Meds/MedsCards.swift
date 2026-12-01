@@ -226,6 +226,13 @@ struct MLDoseHistoryCard: View {
     let data: Dashboard
     @Environment(LogStore.self) private var store
     @State private var editing: EditingDose?
+    @State private var showAll = false
+
+    /// GLP-1 shots and daily peptides together, newest first; every row opens the edit sheet.
+    static func all(_ d: Dashboard) -> [Dose] {
+        (d.doses + d.peptideDoses).sorted { ($0.takenDate ?? .distantPast) > ($1.takenDate ?? .distantPast) }
+    }
+    static let firstRows = 8
 
     private struct EditingDose: Identifiable {
         let id: String
@@ -233,8 +240,10 @@ struct MLDoseHistoryCard: View {
     }
 
     var body: some View {
+        let all = Self.all(data)
+        let shown = showAll ? all : Array(all.prefix(Self.firstRows))
         LogCard("Dosing history") {
-            if data.doses.isEmpty {
+            if all.isEmpty {
                 EmptyNote("No doses logged yet.")
             } else {
                 VStack(spacing: 0) {
@@ -246,7 +255,7 @@ struct MLDoseHistoryCard: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(LogColor.ink2)
                     .padding(.bottom, 6)
-                    ForEach(Array(data.doses.reversed().enumerated()), id: \.offset) { _, d in
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
                         if let id = d.id {
                             Button { editing = EditingDose(id: id, dose: d) } label: { row(d) }
                                 .buttonStyle(.plain)
@@ -255,7 +264,16 @@ struct MLDoseHistoryCard: View {
                             row(d)
                         }
                     }
+                    if all.count > shown.count {
+                        MLHairline()
+                        Button("Show all \(all.count)") { withAnimation { showAll = true } }
+                            .font(.subheadline.weight(.semibold))
+                            .tint(LogColor.link)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 10)
+                    }
                 }
+                Caption("Tap a dose to change anything about it, or delete it.")
             }
         }
         .sheet(item: $editing) { DoseEditSheet(dose: $0.dose).environment(store) }

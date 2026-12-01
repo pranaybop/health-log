@@ -156,9 +156,8 @@ struct TodayHabitsCard: View {
 
     var body: some View {
         let h = GoalCoach.habits(m.d, now: m.now)
-        VStack(alignment: .leading, spacing: 8) {
-            Text("This week").font(.footnote.weight(.semibold)).foregroundStyle(LogColor.ink2).padding(.horizontal, 4)
-            HStack(spacing: 10) {
+        LogCard("This week") {
+            HStack(alignment: .top, spacing: 10) {
                 StatTile(label: "Strength", value: "\(h.strength) of \(GoalCoach.Habits.strengthGoal)", detail: "sessions",
                          detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
                 StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
@@ -167,6 +166,7 @@ struct TodayHabitsCard: View {
                          detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
                          detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("This week's habits")
