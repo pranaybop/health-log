@@ -39,13 +39,7 @@ struct VialEditSheet: View {
 
     private var isNew: Bool { vial == nil }
 
-    private var compounds: [MLOption] {
-        var list = MLDoseForm.compounds
-        if !list.contains(where: { $0.value == compound }) {
-            list.append(MLOption(value: compound, label: MLFmt.cap(compound)))
-        }
-        return list
-    }
+    private var compounds: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
 
     var body: some View {
         NavigationStack {
