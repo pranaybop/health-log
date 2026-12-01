@@ -27,7 +27,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 
 ### Meds
 - **Next-dose card** at the top with one-tap logging when it's due.
-- **Drug level** chart from a half-life model (tirzepatide 5 days, retatrutide 6), with the next planned shot drawn ahead.
+- **Drug level** chart from a half-life model (tirzepatide 5 days, retatrutide 6). Each shot peaks at the time it was taken. The dashed line ahead follows the dose plan (its days and mg, at the time of day you usually take a shot); with no plan it uses your usual gap between shots.
 - **Dose plan** from the titration sheet: next dose, vial to draw from, weeks at each step; a shot up to 3 days early counts for that week.
 - **Injection sites** map with rotation, **titration** and **dosing history**, **protocol**, **vials** with supply runway (add sealed stock, edit a vial), and daily **peptide regimens**.
 

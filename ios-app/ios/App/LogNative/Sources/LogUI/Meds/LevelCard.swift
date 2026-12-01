@@ -30,8 +30,7 @@ struct MLLevelCard: View {
         let now = Date()
         let windowStart = now.addingTimeInterval(-range.days * 86400)
         let points = lp.logged.filter { $0.t >= windowStart && $0.t <= now }
-        let planned = Analytics.plannedShots(data.doses, protocols: data.protocols)
-        let nextDose = planned.next
+        let nextDose = lp.next
         let windowEnd = max(now, nextDose ?? now)
         let shots = Analytics.realShots(data.doses).filter { $0.at >= windowStart }
         let weights = showWeight ? Analytics.smoothWeights(data).filter { $0.at >= windowStart } : []
@@ -232,7 +231,8 @@ struct MLLevelCard: View {
         let names = Analytics.compoundsInPlay(data)
         let halves = names.map { "\($0) \(Fmt.mg(Analytics.halfLifeDays($0, protocols: data.protocols))) days" }
         let model = halves.isEmpty ? "Half-life model." : "Half-life model: \(halves.joined(separator: ", "))."
-        let assumed = names.contains("retatrutide") ? " No retatrutide mg amount is assumed." : ""
-        return "\(model)\(assumed) An estimate, not a lab value."
+        let dashed = " The dashed line adds the shots still planned: your dose plan's, on its days at the time you usually take a shot (with no plan, one usual gap after your last shot)."
+        let assumed = names.contains("retatrutide") ? " Retatrutide uses only the mg in your dose plan." : ""
+        return "\(model)\(dashed)\(assumed) An estimate, not a lab value."
     }
 }

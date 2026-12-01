@@ -25,6 +25,10 @@ public struct LevelPoints: Sendable {
     public var withNext: [LevelSample]
     public var start: Date
     public var end: Date
+    /// The shots still to come that `withNext` adds (see Analytics.projectedShots).
+    public var projected: [Shot] = []
+    /// The first of them: when the next shot is due.
+    public var next: Date? { projected.first?.at }
 }
 
 public struct SiteRotation: Sendable {
@@ -100,6 +104,8 @@ extension Analytics {
         }
     }
 
+    /// The old rule: one shot seven days after the last, ignoring the dose plan. The chart now uses
+    /// `projectedShots`; this is kept for callers that only have doses.
     public static func plannedShots(_ doses: [Dose], protocols: [ProtocolRow]) -> (list: [Shot], next: Date?, withNext: [Shot]) {
         let list = realShots(doses)
         guard let last = list.last else { return (list, nil, list) }
@@ -113,6 +119,67 @@ extension Analytics {
         return (list, next, list + [planned])
     }
 
+    /// Minutes after local midnight at which shots are usually taken: the median of the last four.
+    static func usualShotMinutes(_ real: [Shot]) -> Int {
+        let recent = real.suffix(4).map { s -> Int in
+            let c = LogTime.calendar.dateComponents([.hour, .minute], from: s.at)
+            return (c.hour ?? 12) * 60 + (c.minute ?? 0)
+        }.sorted()
+        guard !recent.isEmpty else { return 12 * 60 }
+        return recent[recent.count / 2]
+    }
+
+    /// The usual gap between shots in days: the median of the last four gaps. Weekly shots drift by
+    /// a day or two; a gap outside 3...10 days is a break, not a rhythm, so it falls back to 7.
+    static func usualGapDays(_ real: [Shot]) -> Double {
+        let recent = Array(real.suffix(5))
+        guard recent.count >= 2 else { return 7 }
+        let gaps = zip(recent, recent.dropFirst())
+            .map { pair in pair.1.at.timeIntervalSince(pair.0.at) / 86400 }
+            .sorted()
+        let median = gaps[gaps.count / 2]
+        return (3...10).contains(median) ? median : 7
+    }
+
+    /// The shots still to come, for the dashed line and "by next dose". With a dose plan: each open
+    /// plan row, on its planned day at the time of day you usually take a shot, with the plan's mg
+    /// and compound. A row already past (a missed shot) is due now, so it starts at `now`; at most
+    /// one does, and none more than 10 days old. Without a plan: one usual gap after the last shot,
+    /// repeated, and not on or past the planned switch. Nothing at or after `horizon`.
+    public static func projectedShots(_ d: Dashboard, now: Date = Date(), until horizon: Date) -> [Shot] {
+        let real = realShots(d.doses)
+        guard let last = real.last else { return [] }
+        let minutes = usualShotMinutes(real)
+        var out: [Shot] = []
+        var dueNowUsed = false
+        for row in openPlan(d) where Dose.isGLP1(row.compound) {
+            guard let mg = row.doseMg, mg > 0 else { continue }
+            let day = LogTime.noon(row.plannedOn)
+            let planned = LogTime.calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
+            var at = planned
+            if planned < now {
+                if dueNowUsed || now.timeIntervalSince(planned) > 10 * 86400 { continue }
+                dueNowUsed = true
+                at = now
+            }
+            guard at < horizon else { continue }
+            out.append(Shot(at: at, mg: mg, compound: row.compound ?? last.compound))
+        }
+        if !out.isEmpty { return out }
+
+        let gap = usualGapDays(real) * 86400
+        var mg = last.mg
+        if let typical = d.protocols.first(where: { $0.status == "active" })?.typicalDoseMg, typical != 0 { mg = typical }
+        if mg == 0 { mg = 3 }
+        var at = max(last.at.addingTimeInterval(gap), now)
+        while at < horizon, out.count < 8 {
+            if let switchAt = LogTime.switchStart, at >= switchAt { break }
+            out.append(Shot(at: at, mg: mg, compound: last.compound ?? "tirzepatide"))
+            at = at.addingTimeInterval(gap)
+        }
+        return out
+    }
+
     /// The level every `stepHours`, from the first dose through two weeks after today or the last
     /// dose, plus each shot's instant (and a minute before) so peaks are sharp. nil with no doses.
     /// The end is that near date: a missing switch is not the far future, which sampled millions of
@@ -120,10 +187,11 @@ extension Analytics {
     public static func levelPoints(_ d: Dashboard, stepHours: Double = 6, now: Date = Date()) -> LevelPoints? {
         let real = realShots(d.doses)
         guard let first = real.first else { return nil }
-        let planned = plannedShots(d.doses, protocols: d.protocols).withNext
         let start = first.at
         let lastAt = real.last?.at ?? start
         let end = max(now, lastAt).addingTimeInterval(14 * 86400)
+        let projected = projectedShots(d, now: now, until: end)
+        let planned = real + projected
         let step = stepHours * 3600
         var times = Set<Double>()
         var t = start.timeIntervalSince1970
@@ -145,7 +213,7 @@ extension Analytics {
             logged.append(LevelSample(id: i, t: at, v: remaining(at: at, shots: real, protocols: d.protocols)))
             withNext.append(LevelSample(id: i, t: at, v: remaining(at: at, shots: planned, protocols: d.protocols)))
         }
-        return LevelPoints(logged: logged, withNext: withNext, start: start, end: end)
+        return LevelPoints(logged: logged, withNext: withNext, start: start, end: end, projected: projected)
     }
 
     // MARK: Sites
