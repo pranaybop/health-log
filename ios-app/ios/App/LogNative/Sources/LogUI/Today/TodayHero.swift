@@ -61,7 +61,7 @@ struct TodayHero: View {
         if let rp = m.pace, rp.weekly < -0.1 {
             let weeks = (rp.fittedNow - goal) / -rp.weekly
             let eta = m.now.addingTimeInterval(weeks * 7 * 86400)
-            return "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TodayText.weekdayDateYear(eta, now: m.now))."
+            return "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TrendsCalc.dateYear(eta, now: m.now))."
         }
         if m.pace != nil { return "Your last 4 weeks of weigh-ins are flat, so there’s no arrival date yet." }
         return "A few more weigh-ins over the next week will show your pace."

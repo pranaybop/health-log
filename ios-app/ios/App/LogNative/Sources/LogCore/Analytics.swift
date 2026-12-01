@@ -16,7 +16,6 @@ public enum Sites {
 public struct DayValue: Hashable, Sendable {
     public var key: String
     public var value: Double
-    public var date: Date { LogTime.noon(key) }
     public init(key: String, value: Double) { self.key = key; self.value = value }
 }
 
@@ -32,7 +31,7 @@ public enum Analytics {
 
     // MARK: Medication
 
-    /// Half-life in days: the protocol row's half_life_hours, else 6 for retatrutide and 5 otherwise.
+    /// Half-life in days: the protocol row's half_life_hours, else 7 for semaglutide, 6 for retatrutide, and 5 otherwise.
     public static func halfLifeDays(_ compound: String?, protocols: [ProtocolRow]) -> Double {
         let c = (compound ?? "").lowercased()
         if let p = protocols.first(where: { ($0.compound ?? "").lowercased() == c }), let h = p.halfLifeHours, h > 0 {
@@ -84,15 +83,6 @@ public enum Analytics {
     /// True when that planned day is already over and the dose is still open.
     public static func planIsOverdue(_ row: DosePlanRow, now: Date = Date()) -> Bool {
         row.plannedOn < LogTime.today(now)
-    }
-
-    /// The active protocol's next site, else the one after the last used site.
-    public static func nextSite(_ d: Dashboard) -> String? {
-        let used = d.doses.filter { $0.skipped != true && $0.site != nil && $0.takenDate != nil }
-            .sorted { $0.takenDate! < $1.takenDate! }
-        if let next = d.protocols.first(where: { $0.status == "active" })?.nextSite, !next.isEmpty { return next }
-        guard let last = used.last?.site, let i = Sites.all.firstIndex(of: last) else { return nil }
-        return Sites.all[(i + 1) % Sites.all.count]
     }
 
     public static func retaSwitchAt(_ d: Dashboard) -> Date? {

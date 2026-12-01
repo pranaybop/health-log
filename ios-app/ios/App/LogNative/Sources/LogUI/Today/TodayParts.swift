@@ -238,25 +238,11 @@ struct ShareBar: View {
 
 
 enum TodayText {
-    static func weekdayDateYear(_ d: Date, now: Date) -> String {
-        let y = LogTime.calendar.component(.year, from: d)
-        return y == LogTime.calendar.component(.year, from: now) ? LogTime.weekdayDate(d) : "\(LogTime.weekdayDate(d)), \(y)"
-    }
-
     static func daysWord(_ n: Int) -> String {
         if n == 0 { return "today" }
         if n == 1 { return "tomorrow" }
         if n < 0 { return "\(-n) day\(n == -1 ? "" : "s") ago" }
         return "in \(n) days"
-    }
-
-    static func dayTitle(_ key: String, today: String, now: Date) -> String {
-        let off = LogTime.dayDiff(key, today)
-        if off == 0 { return "Today" }
-        if off == -1 { return "Yesterday" }
-        let d = LogTime.noon(key)
-        if off > -7 { return LogTime.weekday(d) }
-        return weekdayDateYear(d, now: now)
     }
 
     static func writeError(_ error: Error) -> String {

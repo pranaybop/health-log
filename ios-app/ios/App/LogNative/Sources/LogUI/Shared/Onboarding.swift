@@ -116,6 +116,8 @@ public struct Onboarding: View {
                             Text(m.everyDays == 1 ? "Every day" : m.everyDays == 7 ? "Once a week" : "Every \(m.everyDays) days")
                         }
                         DatePicker(m.everyDays == 1 ? "Started" : "Last or first shot", selection: $m.start, displayedComponents: .date)
+                            .environment(\.timeZone, setupZone)
+                            .environment(\.calendar, LogTime.calendar)
                     }
                 }
             }
@@ -168,6 +170,12 @@ public struct Onboarding: View {
 
     private func numberField(_ label: String, _ text: Binding<String>) -> some View {
         TextField(label, text: text).keyboardType(.decimalPad).modifier(FieldStyle())
+    }
+
+    /// The zone this first run saves. Profile still defaults to Chicago until `finish`.
+    private var setupZone: TimeZone {
+        LogTime.use(zone: .current)
+        return LogTime.zone
     }
 
     // MARK: Flow
@@ -231,6 +239,7 @@ public struct Onboarding: View {
                 try check(await store.write("weigh_in", ["weight_lb": w]))
             }
             for m in meds where m.on {
+                LogTime.use(zone: .current)
                 var p: [String: Any] = ["compound": m.compound, "dose_mg": Double(m.dose) ?? 0, "every_days": m.everyDays,
                                         "start_on": LogTime.dayKey(m.start)]
                 if m.compound == "tesamorelin" { p["time_of_day"] = "night" }

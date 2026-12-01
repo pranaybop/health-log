@@ -103,7 +103,7 @@ function validate(action: string, payload: Record<string, unknown>) {
 
   if (action === "dose_update") {
     const id = asString(payload.id) ?? "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
     const compound = checkEnum("compound");
     if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
@@ -117,7 +117,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "dose_delete") {
     const id = asString(payload.id) ?? "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
     return null;
   }
 
@@ -217,7 +217,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "vial_update") {
     const id = asString(payload.id) ?? "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reject("id", "invalid_id");
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
     const compound = checkEnum("compound");
     if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");

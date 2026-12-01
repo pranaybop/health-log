@@ -38,8 +38,8 @@ struct MLWeighInCard: View {
         }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
-            if MLDebug.flag("-sampleMessages") { message = MLMessage(ok: true, text: "Logged 241.2 lb.") }
-            if MLDebug.flag("-samplePhoto") {
+            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: true, text: "Logged 241.2 lb.") }
+            if TodayDebug.flag("-samplePhoto") {
                 message = MLMessage(ok: true, text: "Logged 241.2 lb.")
                 offer = WeighOffer(weightLb: 241.2, weightId: nil, takenAt: "2026-11-24T15:00:00Z")
             }
@@ -100,7 +100,7 @@ struct MLEarnItCard: View {
         }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
-            if MLDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Could not save: Couldn’t reach the log. Check your connection.") }
+            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Could not save: Couldn’t reach the log. Check your connection.") }
         }
     }
 
@@ -132,6 +132,14 @@ struct MLDoseForm: View {
     @State private var message: MLMessage?
 
     static let compounds = [MLOption(value: "tirzepatide", label: "Tirzepatide"), MLOption(value: "retatrutide", label: "Retatrutide")]
+    /// The base compounds, plus the one already on the row so an older value still shows.
+    static func compoundChoices(including current: String) -> [MLOption] {
+        var list = compounds
+        if !list.contains(where: { $0.value == current }) {
+            list.append(MLOption(value: current, label: MLFmt.cap(current)))
+        }
+        return list
+    }
     static let tesa = MLOption(value: "tesamorelin", label: "Tesamorelin")
     static let sema = MLOption(value: "semaglutide", label: "Semaglutide")
     static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]

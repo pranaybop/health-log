@@ -107,9 +107,16 @@ public struct ScreenScaffold<Content: View>: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LogMetric.stack) {
-                if let line = subtitle ?? statusLine {
-                    Text(line).font(.subheadline).foregroundStyle(store.refreshFailed ? LogColor.critInk : LogColor.ink2)
-                        .padding(.horizontal, 4)
+                if subtitle != nil || statusLine != nil {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let subtitle {
+                            Text(subtitle).font(.subheadline).foregroundStyle(LogColor.ink2)
+                        }
+                        if let line = statusLine {
+                            Text(line).font(.subheadline).foregroundStyle(store.refreshFailed ? LogColor.critInk : LogColor.ink2)
+                        }
+                    }
+                    .padding(.horizontal, 4)
                 }
                 content
             }

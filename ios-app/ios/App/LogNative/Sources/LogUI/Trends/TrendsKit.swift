@@ -843,18 +843,3 @@ struct TrDisclosure: View {
         .tint(LogColor.link)
     }
 }
-
-struct TrMeter: View {
-    var fraction: Double
-    var color: Color
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(LogColor.surface2)
-                Capsule().fill(color).frame(width: max(0, min(1, fraction)) * g.size.width)
-            }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
-    }
-}

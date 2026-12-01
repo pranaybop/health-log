@@ -63,27 +63,11 @@ public enum DataDigest {
         }
 
         // One row a day.
-        var weightByDay: [String: Double] = [:]
-        for w in sm { weightByDay[w.day] = w.lb }
-        var trendByDay: [String: Double] = [:]
-        for w in sm { trendByDay[w.day] = w.trend }
-        var food: [String: DailyTotal] = [:]
-        for x in d.dailyTotals { food[x.date] = x }
-        var health: [String: DailyHealth] = [:]
-        for x in d.dailyHealth { health[x.day] = x }
-        var checks: [String: Checkin] = [:]
-        for x in d.checkins { checks[x.day] = x }
-        var thoughts: [String: Int] = [:]
-        for x in d.foodThoughts { if let t = x.thoughtDate { thoughts[LogTime.dayKey(t), default: 0] += 1 } }
-
-        out.append("Daily (day|weight|trend|kcal|protein|carbs|fat|steps|active_kcal|exercise_min|sleep_h|resting_hr|hrv|mood|food_noise|energy|food_thoughts). Blank = not logged:")
+        let table = DayTable(d, weights: sm)
+        out.append("Daily (\(DayTable.header)). Blank = not logged:")
         var key = today
         for _ in 0..<days {
-            let fd = food[key], h = health[key], c = checks[key]
-            let cols = [key, f(weightByDay[key], 1), f(trendByDay[key], 1), f(fd?.calories), f(fd?.proteinG), f(fd?.carbsG), f(fd?.fatG),
-                        f(h?.steps ?? c?.steps), f(h?.activeKcal ?? c?.activeCalories), f(h?.exerciseMin ?? c?.exerciseMinutes),
-                        f(h?.sleepHours ?? c?.sleepHours, 1), f(h?.restingHr ?? c?.restingHr), f(h?.hrvMs),
-                        f(c?.mood), f(c?.foodNoise), f(c?.energy), thoughts[key].map(String.init) ?? ""]
+            let cols = table.cells(key)
             if cols.dropFirst().contains(where: { !$0.isEmpty }) { out.append(cols.joined(separator: "|")) }
             key = LogTime.shift(key, -1)
         }
@@ -132,6 +116,34 @@ public enum DataDigest {
             }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// The day rows shared by the snapshot and AskTools' get_days.
+    struct DayTable {
+        static let header = "day|weight|trend|kcal|protein|carbs|fat|steps|active_kcal|exercise_min|sleep_h|resting_hr|hrv|mood|food_noise|energy|food_thoughts"
+
+        private var weight: [String: Double] = [:], trend: [String: Double] = [:]
+        private var food: [String: DailyTotal] = [:]
+        private var health: [String: DailyHealth] = [:]
+        private var checks: [String: Checkin] = [:]
+        private var thoughts: [String: Int] = [:]
+
+        init(_ d: Dashboard, weights: [WeightPoint]) {
+            for w in weights { weight[w.day] = w.lb; trend[w.day] = w.trend }
+            for x in d.dailyTotals { food[x.date] = x }
+            for x in d.dailyHealth { health[x.day] = x }
+            for x in d.checkins { checks[x.day] = x }
+            for x in d.foodThoughts { if let t = x.thoughtDate { thoughts[LogTime.dayKey(t), default: 0] += 1 } }
+        }
+
+        /// The day's cells in `header` order; all but the first are blank when nothing was logged.
+        func cells(_ key: String) -> [String] {
+            let fd = food[key], h = health[key], c = checks[key]
+            return [key, f(weight[key], 1), f(trend[key], 1), f(fd?.calories), f(fd?.proteinG), f(fd?.carbsG), f(fd?.fatG),
+                    f(h?.steps ?? c?.steps), f(h?.activeKcal ?? c?.activeCalories), f(h?.exerciseMin ?? c?.exerciseMinutes),
+                    f(h?.sleepHours ?? c?.sleepHours, 1), f(h?.restingHr ?? c?.restingHr), f(h?.hrvMs),
+                    f(c?.mood), f(c?.foodNoise), f(c?.energy), thoughts[key].map(String.init) ?? ""]
+        }
     }
 
     /// What the model is told before the snapshot.

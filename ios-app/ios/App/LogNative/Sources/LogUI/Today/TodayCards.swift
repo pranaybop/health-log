@@ -316,7 +316,7 @@ struct TodayMedSummary: View {
             TodayProps(rows: [
                 ("Last dose", lastText(last)),
                 ("Next dose", nextText),
-                ("Next site", Sites.label(Analytics.nextSite(d))),
+                ("Next site", Sites.label(Analytics.siteRotation(d).next)),
             ])
         }
     }

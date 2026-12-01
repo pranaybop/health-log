@@ -82,14 +82,14 @@ struct TrEarnWallCard: View {
     var body: some View {
         let earned = cells.filter { $0.earned == true }.count
         let hasAny = cells.contains { $0.earned != nil }
-        let pad = cells.first.map { LogTime.calendar.component(.weekday, from: LogTime.noon($0.day)) - 1 } ?? 0
+        let pad = cells.first.map { LogTime.dayDiff($0.day, LogTime.monday($0.day)) } ?? 0
         let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
         return LogCard("Earn It wall") {
             if hasAny {
                 TrLead("\(earned) earned day\(TrendsCalc.s(earned)) in the last 8 weeks.")
                 LazyVGrid(columns: columns, spacing: 5) {
                     ForEach(0..<7, id: \.self) { i in
-                        Text(["S", "M", "T", "W", "T", "F", "S"][i]).font(.caption2.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                        Text(["M", "T", "W", "T", "F", "S", "S"][i]).font(.caption2.weight(.semibold)).foregroundStyle(LogColor.ink2)
                     }
                     ForEach(0..<pad, id: \.self) { _ in Color.clear.frame(height: 1) }
                     ForEach(cells) { c in cell(c) }

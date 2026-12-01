@@ -11,7 +11,7 @@ public struct LogScreen: View {
     static let folds = ["dose", "side", "measure", "vial", "recon"]
 
     static var initialOpen: [String: Bool] {
-        guard let t = MLDebug.scrollTo, folds.contains(t) else { return [:] }
+        guard let t = TodayDebug.scrollTo, folds.contains(t) else { return [:] }
         return [t: true]
     }
 
@@ -24,7 +24,7 @@ public struct LogScreen: View {
             ScreenScaffold("Log") {
                 LogCard("Today’s check-in") {
                     Caption("How the day went. Everything is optional, and saving again updates today’s answers.")
-                    CheckinForm(day: MLDebug.arg("-checkinDay") ?? LogTime.today())
+                    CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
                 }
                 .id("checkin")
                 MLWeighInCard().id("weigh")

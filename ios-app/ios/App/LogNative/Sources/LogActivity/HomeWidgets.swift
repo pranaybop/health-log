@@ -11,11 +11,9 @@ import LogCore
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var asOf: Date
     public var trend: Double?
-    public var lastWeighIn: Double?
     public var lost: Double?
     public var goal: Double?
     public var fraction: Double?
-    public var toGo: Double?
     public var weekly: Double?
     public var goalETA: Date?
     /// Trend, one point a day for the last 30 days.
@@ -59,8 +57,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let r = Readiness.day(today, d: d, trend: sm) ?? Readiness.day(LogTime.shift(today, -1), d: d, trend: sm)
         let food = d.dailyTotals.first { $0.date == today }
         let t = Analytics.Trends.targets(d)
-        return WidgetSnapshot(asOf: now, trend: sm.last?.trend, lastWeighIn: sm.last?.lb, lost: p?.done, goal: p?.goal,
-                              fraction: p?.fraction, toGo: p?.toGo, weekly: p?.weekly, goalETA: p?.goalETA, spark: spark,
+        return WidgetSnapshot(asOf: now, trend: sm.last?.trend, lost: p?.done, goal: p?.goal,
+                              fraction: p?.fraction, weekly: p?.weekly, goalETA: p?.goalETA, spark: spark,
                               readiness: r?.score, readinessBand: r?.band, calories: food?.calories ?? 0, calorieTarget: t.calories,
                               protein: food?.proteinG ?? 0, proteinTarget: t.protein)
     }
@@ -96,8 +94,8 @@ public struct SnapshotEntry: TimelineEntry {
 public struct SnapshotProvider: TimelineProvider {
     public init() {}
 
-    static let sample = WidgetSnapshot(asOf: Date(), trend: 258.4, lastWeighIn: 257.9, lost: 13.4, goal: 235, fraction: 0.36,
-                                       toGo: 23.4, weekly: -1.4, goalETA: Date().addingTimeInterval(110 * 86400),
+    static let sample = WidgetSnapshot(asOf: Date(), trend: 258.4, lost: 13.4, goal: 235, fraction: 0.36,
+                                       weekly: -1.4, goalETA: Date().addingTimeInterval(110 * 86400),
                                        spark: (0..<30).map { 266 - Double($0) * 0.26 + sin(Double($0)) * 0.3 },
                                        readiness: 6.4, readinessBand: "Normal", calories: 1240, calorieTarget: 2200,
                                        protein: 96, proteinTarget: 150)

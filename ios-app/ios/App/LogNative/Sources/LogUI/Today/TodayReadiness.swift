@@ -175,12 +175,9 @@ private struct WeekStrip: View {
     let days: [Readiness.Day]
     let selected: String
 
-    /// "M", "T", … for a day key (worked out in UTC, where the key's noon instant sits on that date).
+    /// "M", "T", … for a day key. Monday is 0, from the UTC noon `LogTime.monday` uses.
     static func letter(_ key: String) -> String {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
-        let w = cal.component(.weekday, from: LogTime.noon(key)) // 1 = Sunday
-        return ["S", "M", "T", "W", "T", "F", "S"][(w - 1) % 7]
+        ["M", "T", "W", "T", "F", "S", "S"][LogTime.dayDiff(key, LogTime.monday(key))]
     }
 
     var body: some View {
