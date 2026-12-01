@@ -30,13 +30,7 @@ struct DoseEditSheet: View {
         _takenAt = State(initialValue: dose.takenDate ?? Date())
     }
 
-    private var compoundOptions: [MLOption] {
-        var list = MLDoseForm.compounds
-        if !list.contains(where: { $0.value == compound }) {
-            list.append(MLOption(value: compound, label: MLFmt.cap(compound)))
-        }
-        return list
-    }
+    private var compoundOptions: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
 
     private var siteOptions: [MLOption] {
         var list = Sites.all.map { MLOption(value: $0, label: MLFmt.site($0)) }

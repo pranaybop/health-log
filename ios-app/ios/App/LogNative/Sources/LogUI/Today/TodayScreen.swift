@@ -24,7 +24,7 @@ public struct TodayScreen: View {
     public var body: some View {
         let model: TodayModel? = store.dashboard.map { TodayModel($0, offset: dayOffset, now: now) }
         ScrollViewReader { proxy in
-            ScreenScaffold(model.map { TodayText.dayTitle($0.key, today: $0.today, now: $0.now) } ?? "Today",
+            ScreenScaffold(model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today",
                            subtitle: model.map { LogTime.longDate(LogTime.noon($0.key), now: $0.now) }) {
                 if let model {
                     content(model)

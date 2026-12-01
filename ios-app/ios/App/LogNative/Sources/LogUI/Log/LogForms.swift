@@ -132,6 +132,14 @@ struct MLDoseForm: View {
     @State private var message: MLMessage?
 
     static let compounds = [MLOption(value: "tirzepatide", label: "Tirzepatide"), MLOption(value: "retatrutide", label: "Retatrutide")]
+    /// The base compounds, plus the one already on the row so an older value still shows.
+    static func compoundChoices(including current: String) -> [MLOption] {
+        var list = compounds
+        if !list.contains(where: { $0.value == current }) {
+            list.append(MLOption(value: current, label: MLFmt.cap(current)))
+        }
+        return list
+    }
     static let tesa = MLOption(value: "tesamorelin", label: "Tesamorelin")
     static let sema = MLOption(value: "semaglutide", label: "Semaglutide")
     static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
