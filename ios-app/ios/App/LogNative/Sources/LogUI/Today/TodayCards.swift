@@ -367,7 +367,10 @@ struct TodayVerdict: View {
     }
 
     static func make(_ m: TodayModel) -> Result {
-        guard let j = m.journey else { return Result(label: "Building", tone: .steady, receipts: ["Needs a weigh-in to start a verdict."]) }
+        let verdict = Analytics.Trends.verdict(m.d, now: m.now)
+        guard let j = m.journey else {
+            return Result(label: verdict.label, tone: tone(verdict), receipts: ["Needs a weigh-in to start a verdict."])
+        }
         let doses = m.d.doses.filter { $0.skipped != true }
         var receipts: [String] = [
             "Current weight \(Fmt.num(j.current.lb, 1)) lb as of \(LogTime.weekdayDate(j.current.at)).",
@@ -377,27 +380,28 @@ struct TodayVerdict: View {
             receipts.append("\(Fmt.signed(rp.weekly)) lb a week over the last 4 weeks of weigh-ins (\(Fmt.num(abs(rp.weekly / j.current.lb) * 100, 1))% of body weight).")
         }
         receipts.append("\(MLFmt.count(doses.count, "dose")) logged.")
-        let daysOn = m.now.timeIntervalSince(LogTime.tirzStart) / 86400
-        let stall = Analytics.stallCheck(m.points, now: m.now)
-        let change = j.changeStart
-        if daysOn < 10 && change > -2 {
+        switch verdict {
+        case .building:
             receipts.append("Still early in the first cycles.")
-            return Result(label: "Building", tone: .steady, receipts: receipts)
-        }
-        if stall.stalled {
+        case .stalled:
+            let stall = Analytics.stallCheck(m.points, now: m.now)
             receipts.append("Smoothed weight has been roughly flat for 3 weeks (\(Fmt.num(stall.fromLb, 1)) to \(Fmt.num(stall.toLb, 1)) lb).")
-            return Result(label: "Worth watching", tone: .watch, receipts: receipts)
-        }
-        if change <= -8 {
+        case .down:
             receipts.append("Weight has moved down clearly since your start.")
-            return Result(label: "Working", tone: .good, receipts: receipts)
-        }
-        if abs(change) < 2 { return Result(label: "Steady", tone: .steady, receipts: receipts) }
-        if change > 2 {
+        case .up:
             receipts.append("Weight is up since your start.")
-            return Result(label: "Worth watching", tone: .watch, receipts: receipts)
+        case .steady, .working:
+            break
         }
-        return Result(label: "Working", tone: .good, receipts: receipts)
+        return Result(label: verdict.label, tone: tone(verdict), receipts: receipts)
+    }
+
+    private static func tone(_ v: Analytics.Trends.Verdict) -> TodayTone {
+        switch v {
+        case .down, .working: return .good
+        case .stalled, .up: return .watch
+        case .building, .steady: return .steady
+        }
     }
 
     var body: some View {
@@ -440,7 +444,7 @@ struct TodayMedSummary: View {
             TodayProps(rows: [
                 ("Last dose", lastText(last)),
                 ("Next dose", nextText),
-                ("Next site", Sites.label(Analytics.nextSite(d))),
+                ("Next site", Sites.label(Analytics.siteRotation(d).next)),
             ])
         }
     }

@@ -86,15 +86,6 @@ public enum Analytics {
         row.plannedOn < LogTime.today(now)
     }
 
-    /// The active protocol's next site, else the one after the last used site.
-    public static func nextSite(_ d: Dashboard) -> String? {
-        let used = d.doses.filter { $0.skipped != true && $0.site != nil && $0.takenDate != nil }
-            .sorted { $0.takenDate! < $1.takenDate! }
-        if let next = d.protocols.first(where: { $0.status == "active" })?.nextSite, !next.isEmpty { return next }
-        guard let last = used.last?.site, let i = Sites.all.firstIndex(of: last) else { return nil }
-        return Sites.all[(i + 1) % Sites.all.count]
-    }
-
     public static func retaSwitchAt(_ d: Dashboard) -> Date? {
         if let started = protocolRow(d, "retatrutide")?.startedOn, !started.isEmpty {
             return LogTime.noon(started)

@@ -326,16 +326,34 @@ extension Analytics.Trends {
                        changeStart: j.changeStart, changeTirz: j.current.lb - j.sinceTirz.lb)
     }
 
-    /// The verdict label (verdictCard), used in the prescriber report.
-    public static func verdictLabel(_ d: Dashboard, now: Date) -> String {
-        guard let j = journey(d) else { return "Building" }
+    /// Shared by the prescriber report and the Today card.
+    public enum Verdict: Equatable, Sendable {
+        case building, stalled, down, steady, up, working
+
+        public var label: String {
+            switch self {
+            case .building: return "Building"
+            case .stalled, .up: return "Worth watching"
+            case .down, .working: return "Working"
+            case .steady: return "Steady"
+            }
+        }
+    }
+
+    /// early, stalled, down 8 lb, flat, up — in that order.
+    public static func verdict(_ d: Dashboard, now: Date) -> Verdict {
+        guard let j = journey(d) else { return .building }
         let daysOn = now.timeIntervalSince(LogTime.tirzStart) / 86400
-        if daysOn < 10 && j.changeStart > -2 { return "Building" }
-        if stallCheck(d, now: now).stalled { return "Worth watching" }
-        if j.changeStart <= -8 { return "Working" }
-        if abs(j.changeStart) < 2 { return "Steady" }
-        if j.changeStart > 2 { return "Worth watching" }
-        return "Working"
+        if daysOn < 10 && j.changeStart > -2 { return .building }
+        if stallCheck(d, now: now).stalled { return .stalled }
+        if j.changeStart <= -8 { return .down }
+        if abs(j.changeStart) < 2 { return .steady }
+        if j.changeStart > 2 { return .up }
+        return .working
+    }
+
+    public static func verdictLabel(_ d: Dashboard, now: Date) -> String {
+        verdict(d, now: now).label
     }
 }
 

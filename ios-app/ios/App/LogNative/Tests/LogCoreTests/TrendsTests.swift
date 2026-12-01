@@ -98,4 +98,44 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(T.earnDays(d, now: now).count, 56)
         XCTAssertTrue(T.prescriberCSV(d).hasPrefix("MEALS\neaten_at,meal_type,item"))
     }
+
+    func testVerdictThresholds() throws {
+        let early = LogTime.parse("2026-11-08T12:00:00-06:00")!
+        let later = LogTime.parse("2026-11-24T12:00:00-06:00")!
+        func verdict(start: Double, lb: Double, now: Date) throws -> T.Verdict {
+            let d = try Self.board(start: start, lb: lb)
+            let v = T.verdict(d, now: now)
+            XCTAssertEqual(T.verdictLabel(d, now: now), v.label)
+            return v
+        }
+        XCTAssertEqual(T.verdict(try Dashboard.decode(Data("{}".utf8)), now: later), .building)
+        XCTAssertEqual(try verdict(start: 200, lb: 200, now: early), .building)
+        XCTAssertEqual(try verdict(start: 200, lb: 204, now: early), .building)
+        XCTAssertEqual(try verdict(start: 200, lb: 197, now: early), .working)
+        XCTAssertEqual(try verdict(start: 200, lb: 199.5, now: later), .steady)
+        XCTAssertEqual(try verdict(start: 200, lb: 190, now: later), .down)
+        XCTAssertEqual(try verdict(start: 200, lb: 196, now: later), .working)
+        XCTAssertEqual(try verdict(start: 200, lb: 204, now: later), .up)
+        XCTAssertEqual(try verdict(start: 200, lb: 198, now: later), .working)
+        XCTAssertEqual(try verdict(start: 200, lb: 202, now: later), .working)
+        let flat = (0..<8).map { i -> (String, Double) in
+            ("\(LogTime.shift("2026-10-20", i * 5))T12:00:00-06:00", 200)
+        }
+        let stalled = try Self.board(start: 210, weights: flat)
+        XCTAssertEqual(T.verdict(stalled, now: later), .stalled)
+        XCTAssertEqual(T.verdict(d, now: now), .down)
+        XCTAssertEqual(T.verdictLabel(d, now: now), "Working")
+    }
+
+    private static func board(start: Double, lb: Double) throws -> Dashboard {
+        try board(start: start, weights: [
+            ("2026-11-03T12:00:00-06:00", start),
+            ("2026-11-07T12:00:00-06:00", lb),
+        ])
+    }
+
+    private static func board(start: Double, weights: [(String, Double)]) throws -> Dashboard {
+        let rows = weights.map { #"{"measured_at":"\#($0.0)","weight_lb":\#($0.1)}"# }.joined(separator: ",")
+        return try Dashboard.decode(Data(#"{"profile":{"start_weight_lb":\#(start)},"weights":[\#(rows)]}"#.utf8))
+    }
 }
