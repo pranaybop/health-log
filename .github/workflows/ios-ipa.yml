@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# One .ipa per branch at a time: a newer push cancels the older run, running or waiting, so a
+# burst of merges to main builds only the last one instead of queueing a build per merge.
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pick-runner:
     name: Pick runner
@@ -32,8 +38,8 @@ jobs:
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs_on) }}
     # Applies on the mini and on macos-15, so a stuck device build cannot run forever.
     timeout-minutes: 30
-    # No concurrency group: the mini is one runner, so it already runs one job at a time,
-    # and a group would cancel a waiting build whenever another job queued behind it.
+    # No job-level group: the mini is one runner and already runs one job at a time. The
+    # workflow-level group above is per branch, so it only replaces this workflow's own older runs.
     steps:
       - uses: actions/checkout@v4
 
