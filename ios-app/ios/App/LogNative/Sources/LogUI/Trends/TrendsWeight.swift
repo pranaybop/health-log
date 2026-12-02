@@ -139,7 +139,7 @@ struct TrWeightCard: View {
         }
         var marks: [TrMark] = []
         if m.glp1 >= chartFrom { marks.append(TrMark(at: m.glp1, label: LogTime.journeyName)) }
-        if let reta = m.reta, reta >= chartFrom && reta <= t1 { marks.append(TrMark(at: reta, label: "Reta")) }
+        if let reta = m.reta, reta >= chartFrom && reta <= t1 { marks.append(TrMark(at: reta, label: LogTime.switchName)) }
 
         let byTime = m.byTime
         let scrub: (TrendsCalc.Point, [String: TrendsCalc.Point]) -> TrScrub = { p, _ in

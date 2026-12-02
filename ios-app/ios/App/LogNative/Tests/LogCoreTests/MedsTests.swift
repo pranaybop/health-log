@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
@@ -110,6 +111,29 @@ final class MedsTests: XCTestCase {
         XCTAssertEqual(steps.map(\.to), ["2026-11-29", "2026-12-27", "2027-01-24", "2027-02-21"])
         XCTAssertEqual(steps.map(\.weeks), [1, 4, 4, 4])
         XCTAssertEqual(steps.map(\.doseMg), [3, 2, 3, 4])
+    }
+
+    /// "Week N of …" and the mg used follow the open row's compound, not a hardcoded retatrutide sheet.
+    func testWeekCountFollowsOpenCompound() throws {
+        let plan = try dashboard(plan: [
+            ("2026-11-29", 3, "tirzepatide"),
+            ("2026-12-06", 5, "tirzepatide"),
+            ("2026-12-13", 2, "retatrutide"),
+            ("2026-12-20", 4, "retatrutide"),
+        ])
+        let rows = Analytics.planRows(plan)
+        let next = try XCTUnwrap(Analytics.nextPlanned(plan))
+        XCTAssertEqual(next.compound, "tirzepatide")
+        let span = MLDosePlanCard.compoundTotals(rows, open: next)
+        XCTAssertEqual(span.count, 2)
+        XCTAssertEqual(span.used, 0, accuracy: 1e-9)
+        XCTAssertEqual(span.total, 8, accuracy: 1e-9)
+
+        let later = try XCTUnwrap(rows.first { $0.plannedOn == "2026-12-06" })
+        let mid = MLDosePlanCard.compoundTotals(rows, open: later)
+        XCTAssertEqual(mid.count, 2)
+        XCTAssertEqual(mid.used, 3, accuracy: 1e-9)
+        XCTAssertEqual(mid.total, 8, accuracy: 1e-9)
     }
 
     func testVialsAndSwitch() {
