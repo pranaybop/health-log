@@ -35,7 +35,7 @@ enum MLStrength {
         let vials = (data?.vials ?? []).filter {
             ($0.compound ?? "") == compound && ($0.concentrationMgPerMl ?? 0) > 0
         }
-        let open = vials.first { !MLVialsCard.isUnopened($0) }
+        let open = vials.first { !$0.isUnopened }
         return (open ?? vials.first)?.concentrationMgPerMl ?? fallback
     }
 

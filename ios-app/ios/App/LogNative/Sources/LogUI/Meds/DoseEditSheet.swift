@@ -32,6 +32,23 @@ struct DoseEditSheet: View {
 
     private var compoundOptions: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
 
+    private var regimen: Regimen? { store.dashboard?.regimens.first { ($0.compound ?? "") == compound } }
+    private var concentration: Double? {
+        MLStrength.concentration(compound: compound, in: store.dashboard, fallback: regimen?.concentrationMgPerMl)
+    }
+    private var strengthNote: String? {
+        guard MLNum.double(units) != nil else { return nil }
+        return MLStrength.note(concentration: concentration, units: units)
+    }
+
+    private func fillMg(fromUnits text: String) {
+        if let value = MLStrength.mg(units: text, concentration: concentration) { mg = value }
+    }
+
+    private func fillUnits(fromMg text: String) {
+        if let value = MLStrength.units(mg: text, concentration: concentration) { units = value }
+    }
+
     private var siteOptions: [MLOption] {
         var list = Sites.all.map { MLOption(value: $0, label: MLFmt.site($0)) }
         if !site.isEmpty, !Sites.all.contains(site) {
@@ -53,9 +70,10 @@ struct DoseEditSheet: View {
                                 .pickerStyle(.segmented)
                             }
                             HStack(alignment: .top, spacing: 12) {
-                                MLInput(label: "Dose (mg)", text: $mg, keyboard: .decimalPad)
-                                MLInput(label: "Units (optional)", text: $units, keyboard: .numberPad)
+                                MLInput(label: "Dose (mg)", text: Binding(get: { mg }, set: { mg = $0; fillUnits(fromMg: $0) }), keyboard: .decimalPad)
+                                MLInput(label: "Units (optional)", text: Binding(get: { units }, set: { units = $0; fillMg(fromUnits: $0) }), keyboard: .numberPad)
                             }
+                            if let strengthNote { Caption(strengthNote) }
                             Toggle(isOn: $skipped) {
                                 Text("Mark as skipped").foregroundStyle(LogColor.ink)
                             }
@@ -71,6 +89,7 @@ struct DoseEditSheet: View {
                             }
                             MLInput(label: "Notes", text: $notes, maxLength: 2000)
                         }
+                        .onChange(of: compound) { _, _ in fillUnits(fromMg: mg) }
                     }
                     MLSaveButton(title: "Save changes", busy: busy, action: save)
                     MLMessageView(message: message)
