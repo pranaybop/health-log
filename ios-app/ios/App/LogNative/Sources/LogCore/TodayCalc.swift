@@ -72,7 +72,6 @@ public struct ProteinStreak: Hashable, Sendable {
     public var streak: Int
     public var remaining: Double
     public var hitToday: Bool
-    public var todayProtein: Double?
 }
 
 extension Analytics {
@@ -261,6 +260,6 @@ extension Analytics {
             streak += 1
             k = LogTime.shift(k, -1)
         }
-        return ProteinStreak(target: target, streak: streak, remaining: max(0, target - (todayPro ?? 0)), hitToday: hit, todayProtein: todayPro)
+        return ProteinStreak(target: target, streak: streak, remaining: max(0, target - (todayPro ?? 0)), hitToday: hit)
     }
 }

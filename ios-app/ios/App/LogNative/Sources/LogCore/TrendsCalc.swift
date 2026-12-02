@@ -637,7 +637,6 @@ extension Analytics.Trends {
         public var trackedDays: Double
         public var nowShare: Double?
         public var lead: String
-        public var noiseCount: Int
         public var halfLives: String
     }
 
@@ -686,7 +685,7 @@ extension Analytics.Trends {
             lead = "Needs 3 check-ins at both low and high levels to compare."
         }
         return Appetite(noise: noiseStats, thoughts: thoughtStats, trackedDays: trackedDays, nowShare: level.share(at: now),
-                        lead: lead, noiseCount: noiseN, halfLives: halfLifeNote(d))
+                        lead: lead, halfLives: halfLifeNote(d))
     }
 
     /// Half-lives of the compounds on this log, read from the protocol when it has one.
