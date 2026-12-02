@@ -21,12 +21,12 @@ struct MLDosePlanCard: View {
         let rows = Analytics.planRows(data)
         let next = Analytics.nextPlanned(data)
         let steps = Analytics.planSteps(rows)
-        let reta = rows.filter { $0.compound == "retatrutide" }
-        let total = reta.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
+        let compoundRows = rows.filter { $0.compound == next?.compound }
+        let total = compoundRows.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
         let today = LogTime.today(now)
         let overdue = next.map { Analytics.planIsOverdue($0, now: now) } ?? false
         let cutoff = next?.plannedOn ?? "9999"
-        let used = reta.filter { $0.plannedOn < cutoff }.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
+        let used = compoundRows.filter { $0.plannedOn < cutoff }.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
         let stepUp: DosePlanRow? = next.flatMap { n in
             rows.first { $0.plannedOn > n.plannedOn && $0.compound == n.compound && ($0.doseMg ?? 0) > (n.doseMg ?? 0) }
         }
@@ -35,7 +35,7 @@ struct MLDosePlanCard: View {
             if overdue { MLBadge("Overdue", .watch) }
         }) {
             if let next {
-                let week = next.week.map { ", week \(Fmt.num($0, 0)) of \(reta.count)" } ?? ""
+                let week = next.week.map { ", week \(Fmt.num($0, 0)) of \(compoundRows.count)" } ?? ""
                 Text("\(overdue ? "Overdue" : "Next"): \(Self.doseText(next))\(week).")
                     .font(.headline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("dose.plan.next")
@@ -47,7 +47,7 @@ struct MLDosePlanCard: View {
                         MLHairline()
                         PropRow("Next step-up", "\(Fmt.num(s.doseMg, 1)) mg\(s.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "") on \(MLFmt.day(LogTime.noon(s.plannedOn)))")
                     }
-                    if !reta.isEmpty { MLHairline(); PropRow("Retatrutide used", "\(Fmt.num(used, 1)) of \(Fmt.num(total, 0)) mg planned") }
+                    if !compoundRows.isEmpty { MLHairline(); PropRow("\(MLFmt.cap(next.compound)) used", "\(Fmt.num(used, 1)) of \(Fmt.num(total, 0)) mg planned") }
                 }
                 if next.plannedOn <= today {
                     skipButton(next)
@@ -57,7 +57,7 @@ struct MLDosePlanCard: View {
                 Text("Every planned dose is done.").font(.headline).foregroundStyle(LogColor.ink)
             }
             stepsTable(steps, current: current, today: today)
-            Caption("From your titration sheet. The plan is a guide; what you actually take is what you log. 1 mg = 10 units at 10 mg/mL.")
+            Caption("From your titration sheet. The plan is a guide; what you actually take is what you log.")
         }
         .modifier(MLAutoClear(message: $message))
     }
