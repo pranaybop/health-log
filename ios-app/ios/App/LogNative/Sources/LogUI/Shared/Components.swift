@@ -60,26 +60,6 @@ public struct PropRow: View {
     }
 }
 
-public struct BigNumber: View {
-    let value: String
-    let unit: String?
-    let detail: String?
-    let size: CGFloat
-    public init(_ value: String, unit: String? = nil, detail: String? = nil, size: CGFloat = 34) {
-        self.value = value; self.unit = unit; self.detail = detail; self.size = size
-    }
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.logNumber(size)).foregroundStyle(LogColor.ink)
-                if let unit { Text(unit).font(.logNumber(size * 0.5, weight: .semibold)).foregroundStyle(LogColor.ink2) }
-            }
-            if let detail { Text(detail).font(.subheadline).foregroundStyle(LogColor.ink2) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// An empty state inside a card: what's missing and what fills it.
 public struct EmptyNote: View {
     let text: String

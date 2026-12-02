@@ -251,13 +251,12 @@ private struct CourseBar: View {
     }
 }
 
-/// The one tile style on Today: label, value, detail, centered. `inset` inside a card.
+/// The one tile style on Today: label, value, detail, centered, on the inset color inside a card.
 struct StatTile: View {
     let label: String
     let value: String
     let detail: String
     var detailColor: Color = LogColor.ink2
-    var inset = true
 
     var body: some View {
         VStack(spacing: 3) {
@@ -272,7 +271,7 @@ struct StatTile: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.vertical, 14)
         .padding(.horizontal, 8)
-        .background(inset ? LogColor.surface2 : LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius + 4, style: .continuous))
+        .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius + 4, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

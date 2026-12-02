@@ -5,11 +5,8 @@ import Foundation
 public struct CaloriePlan: Hashable, Sendable {
     /// Estimated maintenance (Trends.maintenance: food logs with the weight trend, else Apple Watch burn).
     public var maintenance: Double
-    /// Average calories on the logged full days of the last `recentDays`, and how many days that was.
+    /// Average calories on the logged full days of the last `recentDays`.
     public var intake: Double?
-    public var intakeDays: Int
-    /// lb a week that intake works out to against maintenance (negative = losing).
-    public var intakeWeekly: Double?
     /// When the goal weight lands if you keep eating like that.
     public var intakeETA: Date?
     /// The suggested daily calories, the lb a week they work out to, and when the goal lands.
@@ -46,9 +43,7 @@ public struct CaloriePlan: Hashable, Sendable {
 
         let aim = atGoal ? 0 : -min(maxWeekly, currentLb * pacePct)
         let suggested = max(floorKcal, ((maint + aim * perLb / 7) / 50).rounded() * 50)
-        let intakeWeekly = intake.map(weekly)
-        return CaloriePlan(maintenance: maint, intake: intake, intakeDays: days.count,
-                           intakeWeekly: intakeWeekly, intakeETA: intakeWeekly.flatMap(eta),
+        return CaloriePlan(maintenance: maint, intake: intake, intakeETA: intake.map(weekly).flatMap(eta),
                            suggested: suggested, suggestedWeekly: weekly(suggested), suggestedETA: eta(weekly(suggested)),
                            goalLb: goal, atGoal: atGoal)
     }

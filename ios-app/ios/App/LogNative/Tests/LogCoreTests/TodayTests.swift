@@ -76,9 +76,7 @@ final class TodayTests: XCTestCase {
         let p = try XCTUnwrap(CaloriePlan.make(d, currentLb: 238.6, now: clock))
         XCTAssertEqual(p.maintenance, 2752.48289729689, accuracy: 1e-6)
         XCTAssertEqual(p.intake, 2216)
-        XCTAssertEqual(p.intakeDays, 4)
-        // (2216 - 2752.5) kcal a day x 7 / 3500 per lb
-        XCTAssertEqual(p.intakeWeekly ?? 0, -1.0729657945937796, accuracy: 1e-9)
+        // (2216 - 2752.5) kcal a day x 7 / 3500 per lb = -1.07 lb a week
         XCTAssertEqual(LogTime.dayKey(try XCTUnwrap(p.intakeETA)), "2027-04-27")
         // 0.75% of 238.6 lb a week = 1.79 lb, 895 kcal a day under maintenance, rounded to 50
         XCTAssertEqual(p.suggested, 1850)

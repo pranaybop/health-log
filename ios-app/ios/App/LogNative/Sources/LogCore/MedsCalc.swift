@@ -104,21 +104,6 @@ extension Analytics {
         }
     }
 
-    /// The old rule: one shot seven days after the last, ignoring the dose plan. The chart now uses
-    /// `projectedShots`; this is kept for callers that only have doses.
-    public static func plannedShots(_ doses: [Dose], protocols: [ProtocolRow]) -> (list: [Shot], next: Date?, withNext: [Shot]) {
-        let list = realShots(doses)
-        guard let last = list.last else { return (list, nil, list) }
-        let next = last.at.addingTimeInterval(7 * 86400)
-        if let switchAt = LogTime.switchStart, next >= switchAt { return (list, nil, list) }
-        let active = protocols.first { $0.status == "active" }
-        var plannedMg = last.mg
-        if let a = active?.typicalDoseMg, a != 0 { plannedMg = a }
-        if plannedMg == 0 { plannedMg = 3 }
-        let planned = Shot(at: next, mg: plannedMg, compound: last.compound ?? "tirzepatide")
-        return (list, next, list + [planned])
-    }
-
     /// Minutes after local midnight at which shots are usually taken: the median of the last four.
     static func usualShotMinutes(_ real: [Shot]) -> Int {
         let recent = real.suffix(4).map { s -> Int in
