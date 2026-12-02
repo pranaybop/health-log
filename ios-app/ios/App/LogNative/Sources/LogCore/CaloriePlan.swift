@@ -33,8 +33,8 @@ public struct CaloriePlan: Hashable, Sendable {
         let perLb = Analytics.Trends.kcalPerLb
         let today = LogTime.today(now)
         let from = LogTime.shift(today, -recentDays)
-        let days = d.dailyTotals.filter { $0.date >= from && $0.date < today && ($0.calories ?? 0) >= 800 }
-        let intake = days.count >= minDays ? Analytics.mean(days.compactMap(\.calories)) : nil
+        let days = Analytics.Trends.fullFoodDays(d, from: from, to: LogTime.shift(today, -1))
+        let intake = days.count >= minDays ? Analytics.mean(days.map(\.value)) : nil
         let toLose = currentLb - goal
         let atGoal = toLose <= 0
 

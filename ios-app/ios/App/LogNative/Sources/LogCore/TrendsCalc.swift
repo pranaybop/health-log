@@ -497,6 +497,17 @@ extension Analytics.Trends {
         return pts.filter { $0.value >= 0.7 * med }
     }
 
+    /// Days under this many logged kcal count as partly logged and stay out of intake averages.
+    public static let fullDayKcal = 800.0
+
+    /// Logged calories on the full days in [from, to], oldest first.
+    public static func fullFoodDays(_ d: Dashboard, from: String, to: String) -> [Point] {
+        d.dailyTotals
+            .filter { $0.date >= from && $0.date <= to && ($0.calories ?? 0) >= fullDayKcal }
+            .map { Point(key: $0.date, value: $0.calories ?? 0) }
+            .sorted { $0.key < $1.key }
+    }
+
     /// maintenanceEstimate: the last 4 full weeks of burn, intake and weight trend.
     public static func maintenance(_ d: Dashboard, now: Date) -> Maintenance {
         let end = LogTime.shift(LogTime.today(now), -1)
@@ -504,10 +515,7 @@ extension Analytics.Trends {
         let days = 28.0
         let burn = completeBurnDays(d, from: start, to: end, now: now)
         let watch = burn.count >= 7 ? Analytics.median(burn.map(\.value)) : nil
-        let logged = d.dailyTotals
-            .filter { $0.date >= start && $0.date <= end && ($0.calories ?? 0) >= 800 }
-            .map { Point(key: $0.date, value: $0.calories ?? 0) }
-            .sorted { $0.key < $1.key }
+        let logged = fullFoodDays(d, from: start, to: end)
         let intake = Analytics.mean(logged.map(\.value))
         let sm = Analytics.smoothWeights(d)
         let startTrend = Analytics.trend(at: LogTime.noon(start), in: sm)
