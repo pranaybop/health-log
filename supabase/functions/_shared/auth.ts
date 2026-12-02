@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // Who is calling.
 // - A signed-in account sends `Authorization: Bearer <access token>` (from log-auth). The token is
@@ -26,17 +26,8 @@ function timingSafeEqual(a: string, b: string): boolean {
   return out === 0;
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function matchesSecret(provided: string, envValue: string | undefined) {
+function matchesSecret(provided: string, envValue: string | undefined) {
   if (!envValue) return false;
-  if (provided.length !== envValue.length) {
-    await sha256Hex(provided);
-    return false;
-  }
   return timingSafeEqual(provided, envValue);
 }
 
