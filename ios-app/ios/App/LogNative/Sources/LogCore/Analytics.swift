@@ -43,13 +43,7 @@ public enum Analytics {
 
     /// Modeled mg in the body at `at`: each dose decays from the moment it was taken.
     public static func remaining(at: Date, doses: [Dose], protocols: [ProtocolRow]) -> Double {
-        var total = 0.0
-        for d in doses where d.counts {
-            guard let t = d.takenDate, let mg = d.doseMg, at >= t else { continue }
-            let days = at.timeIntervalSince(t) / 86400
-            total += mg * pow(0.5, days / halfLifeDays(d.compound, protocols: protocols))
-        }
-        return total
+        remaining(at: at, shots: realShots(doses), protocols: protocols)
     }
 
     /// How many days before its planned day a dose still counts for that week (a Saturday shot for
