@@ -784,7 +784,6 @@ struct TrTable: View {
     var headers: [String]
     var rows: [[String]]
     var compact: Bool = false
-    var leftColumns: Int = 1
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: compact ? 8 : 12, verticalSpacing: compact ? 6 : 8) {
@@ -793,7 +792,7 @@ struct TrTable: View {
                     Text(headers[i])
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(LogColor.ink2)
-                        .gridColumnAlignment(i < leftColumns ? .leading : .trailing)
+                        .gridColumnAlignment(i == 0 ? .leading : .trailing)
                 }
             }
             Divider().overlay(LogColor.hairline)
@@ -813,7 +812,7 @@ struct TrTable: View {
     }
 
     func cellFont(_ i: Int) -> Font {
-        if i < leftColumns { return compact ? Font.caption : Font.footnote }
+        if i == 0 { return compact ? Font.caption : Font.footnote }
         return Font.logNumber(compact ? 12 : 14, weight: .medium)
     }
 }
