@@ -131,8 +131,14 @@ struct MLDoseForm: View {
     @State private var busy = false
     @State private var message: MLMessage?
 
-    static let compounds = [MLOption(value: "tirzepatide", label: "Tirzepatide"), MLOption(value: "retatrutide", label: "Retatrutide")]
-    /// The base compounds, plus the one already on the row so an older value still shows.
+    /// The compounds log-write accepts. New doses and new vials share this list.
+    static let compounds = [
+        MLOption(value: "tirzepatide", label: "Tirzepatide"),
+        MLOption(value: "retatrutide", label: "Retatrutide"),
+        MLOption(value: "semaglutide", label: "Semaglutide"),
+        MLOption(value: "tesamorelin", label: "Tesamorelin"),
+    ]
+    /// That list, plus the compound already on the row so an older value still shows.
     static func compoundChoices(including current: String) -> [MLOption] {
         var list = compounds
         if !list.contains(where: { $0.value == current }) {
@@ -140,9 +146,6 @@ struct MLDoseForm: View {
         }
         return list
     }
-    static let tesa = MLOption(value: "tesamorelin", label: "Tesamorelin")
-    static let sema = MLOption(value: "semaglutide", label: "Semaglutide")
-    static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
 
     private var active: ProtocolRow? { store.dashboard?.protocols.first { $0.status == "active" } }
     private var rot: SiteRotation? { store.dashboard.map { Analytics.siteRotation($0) } }
@@ -150,19 +153,12 @@ struct MLDoseForm: View {
         let fallback = store.dashboard?.regimens.first(where: { Dose.isGLP1($0.compound) })?.compound
             ?? store.dashboard?.doses.last?.compound ?? "tirzepatide"
         let c = active?.compound ?? fallback
-        return compoundOptions.contains { $0.value == c } ? c : (compoundOptions.first?.value ?? "tirzepatide")
+        return Self.compounds.contains { $0.value == c } ? c : (Self.compounds.first?.value ?? "tirzepatide")
     }
     private var compoundValue: String { compound ?? defaultCompound }
     /// Daily peptides (tesamorelin) once a regimen for one exists.
     private var regimen: Regimen? { store.dashboard?.regimens.first { ($0.compound ?? "") == compoundValue } }
     private var isPeptide: Bool { !Dose.isGLP1(compoundValue) }
-    private var compoundOptions: [MLOption] {
-        let d = store.dashboard
-        let hasTesa = d?.regimens.contains { $0.compound == "tesamorelin" } ?? false
-        let hasSema = (d?.regimens.contains { $0.compound == "semaglutide" } ?? false)
-            || (d?.doses.contains { $0.compound == "semaglutide" } ?? false)
-        return Self.compounds + (hasSema ? [Self.sema] : []) + (hasTesa ? [Self.tesa] : [])
-    }
     private var mgValue: String {
         if let mgText { return mgText }
         if isPeptide { return MLNum.plain(regimen?.doseMg) }
@@ -178,7 +174,7 @@ struct MLDoseForm: View {
         if isPeptide, let d = store.dashboard { return Analytics.nextBellySite(d, compound: compoundValue) }
         return rot?.next ?? rot?.lastSite ?? ""
     }
-    private var siteOptions: [String] { isPeptide ? Self.belly : Sites.all }
+    private var siteOptions: [String] { isPeptide ? Sites.belly : Sites.all }
 
     /// The strength of the vial in play for this compound: an open vial first, then any vial,
     /// then a regimen's mix. Units are U-100, so 100 units is 1 mL.
@@ -204,7 +200,7 @@ struct MLDoseForm: View {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
                     Picker("Compound", selection: Binding(get: { compoundValue }, set: { compound = $0; mgText = nil; unitsText = nil; site = nil })) {
-                        ForEach(compoundOptions, id: \.self) { o in Text(o.label).tag(o.value) }
+                        ForEach(Self.compounds, id: \.self) { o in Text(o.label).tag(o.value) }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -401,33 +397,8 @@ struct MLVialForm: View {
     var body: some View {
         MLFold("Start a vial", hint: "Track supply runway", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
-                MLField("Compound") {
-                    Picker("Compound", selection: $compound) {
-                        ForEach(MLDoseForm.compounds, id: \.self) { o in Text(o.label).tag(o.value) }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                MLInput(label: "Label (optional)", text: $label, maxLength: 80)
-                HStack(alignment: .top, spacing: 12) {
-                    MLInput(label: "Total mg", text: $totalMg, keyboard: .decimalPad)
-                    MLInput(label: "Total units", text: $totalUnits, keyboard: .numberPad)
-                }
-                MLInput(label: "Concentration (mg/mL, optional)", text: $conc, keyboard: .decimalPad)
-                MLField("Expires on") {
-                    HStack {
-                        if let e = expires {
-                            DatePicker("Expires on", selection: Binding(get: { e }, set: { expires = $0 }), displayedComponents: .date)
-                                .labelsHidden()
-                                .environment(\.timeZone, LogTime.zone)
-                            Spacer()
-                            Button("Clear") { expires = nil }.font(.subheadline)
-                        } else {
-                            Button("Add a date") { expires = Date() }.font(.subheadline)
-                            Spacer()
-                        }
-                    }
-                }
-                MLInput(label: "Notes", text: $notes)
+                MLVialFields(compound: $compound, compounds: MLDoseForm.compounds, label: $label,
+                             totalMg: $totalMg, totalUnits: $totalUnits, conc: $conc, expires: $expires, notes: $notes)
                 MLSaveButton(title: "Save vial", busy: busy, action: save)
                 MLMessageView(message: message)
             }
@@ -437,19 +408,8 @@ struct MLVialForm: View {
 
     private func save() {
         guard !busy else { return }
-        var payload: [String: Any] = ["compound": compound]
-        let l = trimmed(label)
-        if !l.isEmpty { payload["label"] = l }
-        let mg = MLNum.text(totalMg)
-        if !mg.isEmpty { payload["total_mg"] = mg }
-        let u = MLNum.text(totalUnits)
-        if !u.isEmpty { payload["total_units"] = u }
-        let c = MLNum.text(conc)
-        if !c.isEmpty { payload["concentration_mg_per_ml"] = c }
-        if let e = expires { payload["expired_on"] = LogTime.dayKey(e) }
-        let n = trimmed(notes)
-        if !n.isEmpty { payload["notes"] = n }
-        if mg.isEmpty && u.isEmpty {
+        guard let payload = MLVialPayload.make(compound: compound, label: label, totalMg: totalMg,
+                                                totalUnits: totalUnits, conc: conc, expires: expires, notes: notes) else {
             withAnimation { message = MLMessage(ok: false, text: "Enter total mg or total units.") }
             return
         }

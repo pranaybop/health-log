@@ -30,12 +30,15 @@ enum MLFmt {
 
 /// What the vials in stock say about a compound's strength, and the text that shows it.
 enum MLStrength {
+    /// Open once either timestamp is set. Sealed stock has neither.
+    static func isUnopened(_ v: Vial) -> Bool { (v.openedAt ?? "").isEmpty && (v.startedOn ?? "").isEmpty }
+
     /// An open vial for the compound first, then any vial, then a regimen's mix.
     static func concentration(compound: String, in data: Dashboard?, fallback: Double? = nil) -> Double? {
         let vials = (data?.vials ?? []).filter {
             ($0.compound ?? "") == compound && ($0.concentrationMgPerMl ?? 0) > 0
         }
-        let open = vials.first { !MLVialsCard.isUnopened($0) }
+        let open = vials.first { !isUnopened($0) }
         return (open ?? vials.first)?.concentrationMgPerMl ?? fallback
     }
 

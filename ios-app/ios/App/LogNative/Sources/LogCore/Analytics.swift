@@ -4,6 +4,8 @@ import Foundation
 public enum Sites {
     /// Rotation order.
     public static let all = ["Abd LR", "Abd LL", "Abd UR", "Abd UL", "Love L", "Love R"]
+    /// Daily peptide cycle. Love handles stay on `all`, and this order is the rotation.
+    public static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
     public static let labels: [String: String] = [
         "Abd LR": "Lower right belly", "Abd LL": "Lower left belly",
         "Abd UR": "Upper right belly", "Abd UL": "Upper left belly",

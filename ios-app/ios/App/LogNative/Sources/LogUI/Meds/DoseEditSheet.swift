@@ -32,6 +32,19 @@ struct DoseEditSheet: View {
 
     private var compoundOptions: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
 
+    private var concentrationMgPerMl: Double? {
+        let mix = store.dashboard?.regimens.first { ($0.compound ?? "") == compound }?.concentrationMgPerMl
+        return MLStrength.concentration(compound: compound, in: store.dashboard, fallback: mix)
+    }
+
+    private func fillMg(fromUnits text: String) {
+        if let v = MLStrength.mg(units: text, concentration: concentrationMgPerMl) { mg = v }
+    }
+
+    private func fillUnits(fromMg text: String) {
+        if let v = MLStrength.units(mg: text, concentration: concentrationMgPerMl) { units = v }
+    }
+
     private var siteOptions: [MLOption] {
         var list = Sites.all.map { MLOption(value: $0, label: MLFmt.site($0)) }
         if !site.isEmpty, !Sites.all.contains(site) {
@@ -53,9 +66,10 @@ struct DoseEditSheet: View {
                                 .pickerStyle(.segmented)
                             }
                             HStack(alignment: .top, spacing: 12) {
-                                MLInput(label: "Dose (mg)", text: $mg, keyboard: .decimalPad)
-                                MLInput(label: "Units (optional)", text: $units, keyboard: .numberPad)
+                                MLInput(label: "Dose (mg)", text: Binding(get: { mg }, set: { mg = $0; fillUnits(fromMg: $0) }), keyboard: .decimalPad)
+                                MLInput(label: "Units (optional)", text: Binding(get: { units }, set: { units = $0; fillMg(fromUnits: $0) }), keyboard: .numberPad)
                             }
+                            if let note = MLStrength.note(concentration: concentrationMgPerMl, units: units) { Caption(note) }
                             Toggle(isOn: $skipped) {
                                 Text("Mark as skipped").foregroundStyle(LogColor.ink)
                             }
