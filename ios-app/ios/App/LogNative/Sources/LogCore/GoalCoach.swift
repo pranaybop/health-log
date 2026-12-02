@@ -62,8 +62,8 @@ public enum GoalCoach {
         guard let last = points.last, let plan = CaloriePlan.make(d, currentLb: last.lb, now: now) else { return nil }
         let thisMonday = LogTime.monday(LogTime.today(now))
         let week = LogTime.shift(thisMonday, -7)
-        let days = d.dailyTotals.filter { $0.date >= week && $0.date < thisMonday && ($0.calories ?? 0) >= 800 }
-        let intake = days.count >= CaloriePlan.minDays ? Analytics.mean(days.compactMap(\.calories)) : nil
+        let days = Analytics.Trends.fullFoodDays(d, from: week, to: LogTime.shift(thisMonday, -1))
+        let intake = days.count >= CaloriePlan.minDays ? Analytics.mean(days.map(\.value)) : nil
         let from = LogTime.noon(week).addingTimeInterval(-12 * 3600)
         let to = LogTime.noon(thisMonday).addingTimeInterval(-12 * 3600)
         var scale: Double?
