@@ -641,7 +641,7 @@ extension Analytics.Trends {
         public var halfLives: String
     }
 
-    /// appetiteByLevel: food noise and food thoughts by modeled level band. nil hides the card.
+    /// Food noise and food thoughts by modeled level band. nil hides the card.
     public static func appetite(_ d: Dashboard, now: Date) -> Appetite? {
         let level = LevelModel(d)
         guard !level.isEmpty else { return nil }
@@ -828,7 +828,7 @@ extension Analytics.Trends {
         public var open: Bool
     }
 
-    /// cyclesFromDoses: each shot (not skipped) to the next one; the last is open.
+    /// Each shot (not skipped) to the next one; the last is open.
     public static func cycles(_ d: Dashboard, now: Date) -> [Cycle] {
         let shots = d.doses.filter { $0.skipped != true && $0.takenDate != nil }.sorted { $0.takenDate! < $1.takenDate! }
         return shots.indices.map { i in
@@ -979,12 +979,12 @@ extension Analytics.Trends {
         public var median: Double
         public var diff: Double
         public var off: Bool
-        /// fmtSignalDiff: "+8 bpm", "−42%", "+1.6/min"
+        /// "+8 bpm", "−42%", "+1.6/min"
         public var diffText: String {
             if def.id == "hrv_ms" { return "\(Analytics.Trends.signed(diff / median * 100, 0))%" }
             return Analytics.Trends.signed(diff, def.digits) + def.unitText
         }
-        /// fmtSignal: "72 bpm", "17.6/min"
+        /// "72 bpm", "17.6/min"
         public func text(_ v: Double) -> String { Analytics.Trends.num(v, def.digits) + def.unitText }
     }
 
@@ -1322,7 +1322,7 @@ extension Analytics.Trends {
         (text ?? "").replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 
-    /// prescriberPrint: the one-page report for the print sheet.
+    /// The one-page report for the print sheet.
     public static func prescriberHTML(_ d: Dashboard, now: Date) -> String {
         let j = journey(d)
         func row(_ k: String, _ v: String) -> String { "<tr><th>\(k)</th><td>\(v)</td></tr>" }
@@ -1363,7 +1363,7 @@ extension Analytics.Trends {
         """
     }
 
-    /// coachPackWindow: the last 28 days on one page, for a doctor.
+    /// The last 28 days on one page, for a doctor.
     public static func coachPackHTML(_ d: Dashboard, now: Date, proteinTarget: Double?) -> String {
         let toKey = LogTime.today(now)
         let fromKey = LogTime.shift(toKey, -27)

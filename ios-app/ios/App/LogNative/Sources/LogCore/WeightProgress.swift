@@ -2,7 +2,7 @@ import Foundation
 
 /// Goal progress the way weight-trend apps show it: how far from start to goal, when the goal
 /// lands at the current pace, 5 lb milestones with the day each was reached (or should be), and
-/// the trend's change over the usual periods. Everything is trend to trend, never raw weigh-ins.
+/// the trend's change over the usual periods.
 public enum WeightProgress {
     public struct Milestone: Hashable, Sendable, Identifiable {
         public var lb: Double

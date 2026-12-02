@@ -1,4 +1,4 @@
-# Meds and Log tabs (native/meds-log). name tab light|dark [launch arguments]
+# Meds and Log tabs. name tab light|dark [launch arguments]
 meds-level-light meds light
 meds-sites meds light -scrollTo sites
 meds-sites-dark meds dark -scrollTo sites
