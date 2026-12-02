@@ -3,14 +3,13 @@ import LogCore
 
 
 enum TodayTone {
-    case plain, good, watch, steady
+    case plain, good, watch
 
     var soft: Color {
         switch self {
         case .plain: return LogColor.surface
         case .good: return LogColor.goodSoft
         case .watch: return LogColor.warnSoft
-        case .steady: return LogColor.accentSoft
         }
     }
 
@@ -19,7 +18,6 @@ enum TodayTone {
         case .plain: return LogColor.ink
         case .good: return LogColor.goodInk
         case .watch: return LogColor.warnInk
-        case .steady: return LogColor.link
         }
     }
 }
@@ -27,8 +25,6 @@ enum TodayTone {
 struct TodayChip: View {
     let text: String
     var tone: TodayTone = .plain
-    /// Plain chips sit on the page background, so they use the card color; inside a card, the inset color.
-    var inCard = false
 
     var body: some View {
         Text(text)
@@ -38,7 +34,7 @@ struct TodayChip: View {
             .lineLimit(1)
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
-            .background(tone == .plain && inCard ? LogColor.surface2 : tone.soft, in: Capsule())
+            .background(tone.soft, in: Capsule())
     }
 }
 
@@ -104,10 +100,9 @@ struct TodayLink: View {
 
 struct TodayCaption: View {
     let text: String
-    var color: Color = LogColor.ink2
-    init(_ text: String, color: Color = LogColor.ink2) { self.text = text; self.color = color }
+    init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

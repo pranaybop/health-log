@@ -78,8 +78,6 @@ public struct CompoundRunway: Sendable {
     public var mg: Double?
     public var units: Double?
     public var weeks: Double?
-    public var weeklyMg: Double?
-    public var weeklyUnits: Double?
 }
 
 extension Analytics {
@@ -318,7 +316,7 @@ extension Analytics {
 
     public static func compoundRunway(_ d: Dashboard, _ compound: String, now: Date = Date()) -> CompoundRunway {
         let r = vialRunway(d, now: now)
-        let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil, weeklyMg: nil, weeklyUnits: nil)
+        let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil)
         guard r.ready else { return none }
         let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == compound }
         guard !items.isEmpty else { return none }
@@ -335,7 +333,7 @@ extension Analytics {
         if let w = weeklyMg, w != 0, hasMg { weeks = mg / w }
         else if let w = weeklyUnits, w != 0, hasUnits { weeks = units / w }
         return CompoundRunway(ready: true, items: items, mg: hasMg ? mg : nil, units: hasUnits ? units : nil,
-                              weeks: weeks, weeklyMg: weeklyMg, weeklyUnits: weeklyUnits)
+                              weeks: weeks)
     }
 }
 

@@ -104,7 +104,7 @@ public enum DataDigest {
             }
             let mealFrom = LogTime.shift(today, -2)
             let meals = d.meals.filter { $0.eatenDate.map { LogTime.dayKey($0) >= mealFrom } ?? false }
-            if size == .full && !meals.isEmpty {
+            if !meals.isEmpty {
                 out.append("Meals, last 3 days (time|item|kcal|protein):")
                 for m in meals.sorted(by: { ($0.eatenAt ?? "") > ($1.eatenAt ?? "") }).prefix(40) {
                     out.append("\(m.eatenAt ?? "")|\(m.item ?? "")|\(f(m.calories))|\(f(m.proteinG))")

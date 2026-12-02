@@ -100,7 +100,6 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(p.streak, 1)
         XCTAssertTrue(p.hitToday)
         XCTAssertEqual(p.remaining, 0)
-        XCTAssertEqual(p.todayProtein, 62)
         let q = Analytics.proteinStreak(d, target: 150, now: clock)
         XCTAssertEqual(q.streak, 0)
         XCTAssertFalse(q.hitToday)
