@@ -27,28 +27,19 @@ struct TrReadinessCard: View {
         score >= 7 ? LogColor.good : score >= 4 ? LogColor.s1 : LogColor.warn
     }
 
-    func partValue(_ p: Readiness.Part) -> String {
+    func partText(_ p: Readiness.Part, normal: Bool = false) -> String {
+        let v = normal ? p.normal : p.value
+        let text: String
         switch p.id {
-        case "sleep": return "\(TrendsCalc.num(p.value, 1)) h"
-        case "stages": return "\(TrendsCalc.num(p.value)) min"
-        case "temp": return "\(TrendsCalc.num(p.value, 2)) °F"
-        case "resp": return "\(TrendsCalc.num(p.value, 1))/min"
-        case "spo2": return "\(TrendsCalc.num(p.value, 1))%"
-        case "load": return p.value < 1 ? "Rest" : TrendsCalc.num(p.value)
-        default: return "\(TrendsCalc.num(p.value)) \(p.unit)"
+        case "sleep": text = "\(TrendsCalc.num(v, 1)) h"
+        case "stages": text = "\(TrendsCalc.num(v)) min"
+        case "temp": text = "\(TrendsCalc.num(v, 2)) °F"
+        case "resp": text = "\(TrendsCalc.num(v, 1))/min"
+        case "spo2": text = "\(TrendsCalc.num(v, 1))%"
+        case "load": text = !normal && v < 1 ? "Rest" : TrendsCalc.num(v)
+        default: text = "\(TrendsCalc.num(v)) \(p.unit)"
         }
-    }
-
-    func partNormal(_ p: Readiness.Part) -> String {
-        switch p.id {
-        case "sleep": return "normal \(TrendsCalc.num(p.normal, 1)) h"
-        case "stages": return "normal \(TrendsCalc.num(p.normal)) min"
-        case "temp": return "normal \(TrendsCalc.num(p.normal, 2)) °F"
-        case "resp": return "normal \(TrendsCalc.num(p.normal, 1))/min"
-        case "spo2": return "normal \(TrendsCalc.num(p.normal, 1))%"
-        case "load": return "normal \(TrendsCalc.num(p.normal))"
-        default: return "normal \(TrendsCalc.num(p.normal)) \(p.unit)"
-        }
+        return normal ? "normal \(text)" : text
     }
 
     func context(_ day: Readiness.Day) -> String {
@@ -82,8 +73,8 @@ struct TrReadinessCard: View {
                         Text(p.label).font(.subheadline).foregroundStyle(LogColor.ink)
                         Spacer(minLength: 6)
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(partValue(p)).font(.logNumber(15)).foregroundStyle(LogColor.ink)
-                            Text(partNormal(p)).font(.caption2).foregroundStyle(LogColor.ink2)
+                            Text(partText(p)).font(.logNumber(15)).foregroundStyle(LogColor.ink)
+                            Text(partText(p, normal: true)).font(.caption2).foregroundStyle(LogColor.ink2)
                         }
                         TrBadge(abs(p.z) < 0.5 ? "Normal" : (p.z > 0 ? "Better" : "Worse"), tone: p.z <= -1 ? .watch : .quiet)
                             .frame(minWidth: 70, alignment: .trailing)

@@ -53,7 +53,7 @@ struct AskSectionView: View {
     var blocker: String? {
         switch mode {
         case .onDevice: return OnDevice.unavailableReason
-        case .key: return config == nil ? "Add an AI key under Account (the person icon › Meal logging). The same key logs meals and answers here." : nil
+        case .key: return config == nil ? "Add an AI key under Account (the person icon › AI: meal logging and Ask). The same key logs meals and answers here." : nil
         }
     }
 
@@ -148,7 +148,7 @@ struct AskSectionView: View {
     }
 
     /// The prompt for models that can call AskTools: instructions, two weeks of overview, and
-    /// a line saying to use the tools for anything else. The day only changes it once a day.
+    /// a line saying to use the tools for anything else.
     static func toolInstructions(_ d: Dashboard) -> String {
         DataDigest.instructions + "\n" + AskTools.hint + "\n\n" + DataDigest.make(d, size: .compact)
     }
