@@ -582,8 +582,10 @@ extension Analytics.Trends {
     /// The modeled level as a share of the steady peak, fast enough to ask for every hour.
     public struct LevelModel: Sendable {
         let doses: [(at: Date, mg: Double, comp: String, halfLife: Double)]
+        let protocols: [ProtocolRow]
 
         public init(_ d: Dashboard) {
+            protocols = d.protocols
             doses = d.doses.filter(\.counts).compactMap { x -> (at: Date, mg: Double, comp: String, halfLife: Double)? in
                 guard let at = x.takenDate, let mg = x.doseMg else { return nil }
                 let comp = (x.compound ?? "").lowercased()
@@ -598,12 +600,10 @@ extension Analytics.Trends {
             let last = doses[lastIndex]
             let peak = last.mg / (1 - pow(0.5, 7 / last.halfLife))
             guard peak > 0 else { return nil }
-            var total = 0.0
-            for i in 0...lastIndex where doses[i].comp == last.comp {
-                let days = t.timeIntervalSince(doses[i].at) / 86400
-                total += doses[i].mg * pow(0.5, days / doses[i].halfLife)
-            }
-            return total / peak
+            let shots = doses[0...lastIndex]
+                .filter { $0.comp == last.comp }
+                .map { Shot(at: $0.at, mg: $0.mg, compound: $0.comp) }
+            return Analytics.remaining(at: t, shots: shots, protocols: protocols) / peak
         }
     }
 
