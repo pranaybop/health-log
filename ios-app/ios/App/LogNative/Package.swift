@@ -7,7 +7,7 @@ import PackageDescription
 //   LogCore    data models, Supabase calls, dates, core calculations, the shared store
 //   LogUI      SwiftUI screens (Shared/, Today/, Meds/, Log/, Trends/); places LogHealth's HealthSyncPanel
 //   LogHealth  Apple Health sync in Swift, with background refresh, and its status panel
-//   LogActivity  the hunger Live Activity's shared types and its log buttons (also linked by the
+//   LogActivity  the hunger Live Activity's shared types (also linked by the
 //              LogWidgets extension, which draws it on the Lock Screen and in the Dynamic Island)
 let package = Package(
     name: "LogNative",
