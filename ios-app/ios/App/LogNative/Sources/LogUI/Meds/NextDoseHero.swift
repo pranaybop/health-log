@@ -28,7 +28,7 @@ struct MLNextDoseHero: View {
                     .font(.subheadline).foregroundStyle(LogColor.heroInk2)
                     .fixedSize(horizontal: false, vertical: true)
                 if due {
-                    Button { log(row, site: site) } label: {
+                    Button { log(row, site: site, overdue: days < 0) } label: {
                         Text(busy ? "Saving…" : "Log this dose now")
                             .font(.headline)
                             .foregroundStyle(.white)
@@ -39,7 +39,9 @@ struct MLNextDoseHero: View {
                     .buttonStyle(.plain)
                     .disabled(busy)
                     .padding(.top, 10)
-                    .accessibilityHint("Saves the planned dose at the current time")
+                    .accessibilityHint(days < 0
+                        ? "Saves this dose on the planned day"
+                        : "Saves the planned dose at the current time")
                 }
                 if let message {
                     Text(message.text).font(.subheadline.weight(.medium))
@@ -68,12 +70,13 @@ struct MLNextDoseHero: View {
         return parts.joined(separator: " · ")
     }
 
-    private func log(_ row: DosePlanRow, site: String?) {
+    private func log(_ row: DosePlanRow, site: String?, overdue: Bool) {
         guard !busy, let compound = row.compound else { return }
         var payload: [String: Any] = ["compound": compound, "skipped": false]
         if let mg = row.doseMg { payload["dose_mg"] = MLNum.plain(mg) }
         if let u = row.units { payload["units"] = MLNum.plain(u) }
         if let site { payload["site"] = site }
+        if overdue { payload["taken_at"] = MLTime.iso(LogTime.noon(row.plannedOn)) }
         busy = true
         message = nil
         Task {

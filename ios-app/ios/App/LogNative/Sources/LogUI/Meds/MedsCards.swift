@@ -176,7 +176,12 @@ struct MLVialsCard: View {
                             }
                         }
                     }
-                    if let until = r.soonest?.until {
+                    let supplyUntil = totals.compactMap { t -> Date? in
+                        guard let name = t.compound?.lowercased(), !name.isEmpty,
+                              let weeks = Analytics.compoundRunway(data, name).weeks else { return nil }
+                        return Date().addingTimeInterval(weeks * 7 * 86400)
+                    }.min()
+                    if let until = supplyUntil {
                         Caption("At the planned weekly dose, supply lasts until about \(MLFmt.day(until)).")
                     }
                     if let note = Self.runwayNote(data) { Caption(note) }

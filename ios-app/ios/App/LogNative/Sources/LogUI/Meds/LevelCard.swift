@@ -48,7 +48,7 @@ struct MLLevelCard: View {
             guard let last = shots.last else { return false }
             return p.t >= last.at && p.t <= windowEnd
         }
-        let hasPlanned = nextDose != nil && zip(lp.withNext, lp.logged).contains { abs($0.v - $1.v) > 0.01 }
+        let hasPlanned = lp.next != nil
 
         return LogCard("Drug level") {
             rangePills
@@ -144,7 +144,7 @@ struct MLLevelCard: View {
             if let trough = troughText(next: nextDose, data: data) {
                 Caption(trough)
             }
-            Caption(caption)
+            Caption(caption(hasPlanned: hasPlanned))
         }
     }
 
@@ -227,11 +227,13 @@ struct MLLevelCard: View {
         return "~\(Fmt.num(at, 1)) mg by \(LogTime.weekdayDate(next))'s dose."
     }
 
-    private var caption: String {
+    private func caption(hasPlanned: Bool) -> String {
         let names = Analytics.compoundsInPlay(data)
         let halves = names.map { "\($0) \(Fmt.mg(Analytics.halfLifeDays($0, protocols: data.protocols))) days" }
         let model = halves.isEmpty ? "Half-life model." : "Half-life model: \(halves.joined(separator: ", "))."
-        let dashed = " The dashed line adds the shots still planned: your dose plan's, on its days at the time you usually take a shot (with no plan, one usual gap after your last shot)."
+        let dashed = hasPlanned
+            ? " The dashed line adds the shots still planned: your dose plan's, on its days at the time you usually take a shot (with no plan, one usual gap after your last shot)."
+            : ""
         let assumed = names.contains("retatrutide") ? " Retatrutide uses only the mg in your dose plan." : ""
         return "\(model)\(dashed)\(assumed) An estimate, not a lab value."
     }
