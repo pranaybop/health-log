@@ -814,7 +814,7 @@ extension Analytics.Trends {
             let column = LogTime.switchStart != nil ? LogTime.switchName.lowercased() : "retatrutide"
             lead = "Your \(journey) baseline for the last 4 full weeks (\(short(tirz0))–\(short(tirz1))). The \(column) column starts with your first dose (planned \(LogTime.weekdayDate(planned)))."
         } else {
-            lead = "Your tirzepatide baseline for the last 4 full weeks (\(short(tirz0))–\(short(tirz1)))."
+            lead = "Your \(journey) baseline for the last 4 full weeks (\(short(tirz0))–\(short(tirz1)))."
         }
         return RetaVsTirz(lead: lead, tirz: a, reta: b)
     }
@@ -1338,7 +1338,7 @@ extension Analytics.Trends {
             row("Start weight", j.map { "\(num($0.startLb, 1)) lb" } ?? "—"),
             row("Goal", j?.goalLb.map { "\(num($0, 1)) lb" } ?? "—"),
             row("Change since start", j.map { "\(num($0.changeStart, 1)) lb" } ?? "—"),
-            row("Change since tirzepatide", j.map { "\(num($0.changeTirz, 1)) lb" } ?? "—"),
+            row("Change since \(LogTime.journeyName.lowercased())", j.map { "\(num($0.changeTirz, 1)) lb" } ?? "—"),
         ].joined()
         return """
         <!DOCTYPE html><html><head><title>Log prescriber report</title>

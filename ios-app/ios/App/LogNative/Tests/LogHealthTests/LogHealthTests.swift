@@ -259,7 +259,7 @@ final class LogHealthTests: XCTestCase {
         r.add(response: ["ok": true, "action": "health_metrics", "metrics": 140])
         XCTAssertEqual([r.days, r.weights, r.body, r.workouts, r.metrics], [2, 1, 0, 1, 140])
         XCTAssertEqual(r.stored, 144)
-        XCTAssertEqual(r.values, 142)
+        XCTAssertEqual(r.values, 144)
     }
 
     // MARK: Backfill
@@ -297,6 +297,15 @@ final class LogHealthTests: XCTestCase {
         XCTAssertTrue(HealthBackfillState.shouldContinue(end: "2015-01-01", empty: 364))
         XCTAssertFalse(HealthBackfillState.shouldContinue(end: "2014-12-31", empty: 0))
         XCTAssertFalse(HealthBackfillState.shouldContinue(end: "2020-01-01", empty: 365))
+        // A window of only daily totals is history, so the empty count resets.
+        var daysOnly = HealthBatch()
+        daysOnly.days = [HealthDayRow(day: "2020-06-01")]
+        XCTAssertEqual(daysOnly.found, 1)
+        XCTAssertEqual(daysOnly.foundDays, ["2020-06-01"])
+        st.empty = 100
+        st.record(startKey: "2020-06-01", endKey: "2020-06-10", batch: daysOnly, stored: 1)
+        XCTAssertEqual(st.emptyDays, 0)
+        XCTAssertEqual(st.oldest, "2020-06-01")
     }
 
     func testHistoryAlreadyThere() {

@@ -32,8 +32,6 @@ public struct LevelPoints: Sendable {
 }
 
 public struct SiteRotation: Sendable {
-    /// The last dose that had a site (not skipped).
-    public var last: Dose?
     public var lastSite: String?
     /// The suggested next site.
     public var next: String?
@@ -167,14 +165,12 @@ extension Analytics {
         }
         if !out.isEmpty { return out }
 
+        guard last.mg > 0, let compound = last.compound, !compound.isEmpty else { return out }
         let gap = usualGapDays(real) * 86400
-        var mg = last.mg
-        if let typical = d.protocols.first(where: { $0.status == "active" })?.typicalDoseMg, typical != 0 { mg = typical }
-        if mg == 0 { mg = 3 }
         var at = max(last.at.addingTimeInterval(gap), now)
         while at < horizon, out.count < 8 {
             if let switchAt = LogTime.switchStart, at >= switchAt { break }
-            out.append(Shot(at: at, mg: mg, compound: last.compound ?? "tirzepatide"))
+            out.append(Shot(at: at, mg: last.mg, compound: compound))
             at = at.addingTimeInterval(gap)
         }
         return out
@@ -221,8 +217,7 @@ extension Analytics {
     public static func siteRotation(_ d: Dashboard) -> SiteRotation {
         let doses = d.doses.filter { $0.skipped != true && !($0.site ?? "").isEmpty }
             .sorted { ($0.takenDate ?? .distantPast) < ($1.takenDate ?? .distantPast) }
-        let last = doses.last
-        let lastSite = last?.site
+        let lastSite = doses.last?.site
         var next = d.protocols.first(where: { $0.status == "active" })?.nextSite
         if next?.isEmpty ?? true { next = nil }
         if next == nil, let ls = lastSite, let i = Sites.all.firstIndex(of: ls) {
@@ -232,7 +227,7 @@ extension Analytics {
         for dose in doses {
             if let s = dose.site, let t = dose.takenDate { lastUsed[s] = t }
         }
-        return SiteRotation(last: last, lastSite: lastSite, next: next, lastUsed: lastUsed)
+        return SiteRotation(lastSite: lastSite, next: next, lastUsed: lastUsed)
     }
 
     public static func siteLabel(_ dose: Dose) -> String {
