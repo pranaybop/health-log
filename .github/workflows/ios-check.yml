@@ -104,12 +104,13 @@ jobs:
             [ -n "$RUNTIME" ] || { echo "No iOS simulator runtime installed. On the Mac mini: Xcode > Settings > Components > iOS."; exit 1; }
             TYPE=$(xcrun simctl list devicetypes -j | python3 -c '
           import json, re, sys
-          names = [t for t in json.load(sys.stdin)["devicetypes"] if re.fullmatch(r"iPhone \d+ Pro", t["name"])]
-          names.sort(key=lambda t: int(re.search(r"\d+", t["name"]).group()))
-          print(names[-1]["identifier"] if names else "")
+          names = [t["name"] for t in json.load(sys.stdin)["devicetypes"] if re.fullmatch(r"iPhone \d+ Pro", t["name"])]
+          names.sort(key=lambda n: int(re.search(r"\d+", n).group()))
+          print(names[-1] if names else "")
           ')
             [ -n "$TYPE" ] || { echo "No iPhone Pro device type in this Xcode."; exit 1; }
-            UDID=$(xcrun simctl create "CI iPhone" "$TYPE" "$RUNTIME")
+            # The picker above only keeps names starting with "iPhone", so use the device type's own name.
+            UDID=$(xcrun simctl create "$TYPE" "$TYPE" "$RUNTIME")
             echo "Simulator: made $TYPE on $RUNTIME"
           fi
           echo "UDID=$UDID" >> "$GITHUB_ENV"

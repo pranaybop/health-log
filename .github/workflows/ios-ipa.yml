@@ -83,6 +83,7 @@ jobs:
 
       - name: Package the .ipa
         run: |
+          set -euo pipefail
           APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
           test -d "$APP"
           # Screenshot data is Debug-only. A release .ipa must not carry it.
@@ -101,10 +102,12 @@ jobs:
             eval "$(/opt/homebrew/bin/brew shellenv)"
           fi
           if brew install ldid >/dev/null 2>&1; then
-            ldid -S"ios-app/ios/App/App/App.entitlements" "$RUNNER_TEMP/ipa/Payload/App.app/App" && echo "entitlements embedded"
+            ldid -S"ios-app/ios/App/App/App.entitlements" "$RUNNER_TEMP/ipa/Payload/App.app/App"
+            echo "entitlements embedded"
             # The widget extension shares the app group (the widgets read a snapshot the app writes).
             W="$RUNNER_TEMP/ipa/Payload/App.app/PlugIns/LogWidgets.appex/LogWidgets"
-            if [ -f "$W" ]; then ldid -S"ios-app/ios/App/LogWidgets/LogWidgets.entitlements" "$W" && echo "widget entitlements embedded"; fi
+            ldid -S"ios-app/ios/App/LogWidgets/LogWidgets.entitlements" "$W"
+            echo "widget entitlements embedded"
           else
             echo "ldid unavailable; entitlements not embedded"
           fi
