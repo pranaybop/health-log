@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a strong pull or craving likely comes from right now, read from the log, and one small
-/// thing to try. The phone shows it as a notification when one is logged (CravingNudge).
+/// thing to try, always ending with a glass of water. The phone shows it as a notification when one is logged (CravingNudge).
 public enum CravingCoach {
 
     public struct Tip: Hashable, Sendable {
@@ -70,8 +70,9 @@ public enum CravingCoach {
         let lead = why.isEmpty
             ? "Nothing in your log points to real hunger, so this is likely a passing urge. "
             : "Likely: \(why). "
+        // Every tip ends with water, whatever else it suggests.
         let nudge = eat
-            ? "Have a protein-forward snack or meal rather than grazing."
+            ? "Have a protein-forward snack or meal rather than grazing, and drink a glass of water with it."
             : "Drink a glass of water, wait 10 minutes, and see if it passes."
         return Tip(title: title, body: lead + nudge, reasons: reasons, eatInstead: eat)
     }
