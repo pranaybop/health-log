@@ -34,17 +34,17 @@ public enum CravingCoach {
         let calTarget = targets.calories ?? 2000
         // Only when something is logged today: an empty log is more likely unlogged than unfed.
         if totals != nil, hour >= 13, cal < calTarget * (hour >= 18 ? 0.6 : 0.35) {
-            reasons.append("you've had \(Fmt0.num(cal)) kcal today, so this may be real hunger")
+            reasons.append("You've had \(Fmt0.num(cal)) kcal today, so this may be real hunger.")
             eat = true
         }
         let lastMeal = d.meals.compactMap { LogTime.parse($0.eatenAt) }.filter { $0 <= now }.max()
         // A meal 5 to 20 hours ago; older than that, the log is probably just behind.
         if let lastMeal, (5 * 3600...20 * 3600).contains(now.timeIntervalSince(lastMeal)) {
-            reasons.append("it's been \(Int(now.timeIntervalSince(lastMeal) / 3600)) hours since you last ate")
+            reasons.append("It's been \(Int(now.timeIntervalSince(lastMeal) / 3600)) hours since you last ate.")
             eat = true
         }
         if let p = targets.protein, let got = totals?.proteinG, hour >= 15, got < p * 0.4 {
-            reasons.append("protein is at \(Fmt0.num(got)) g of \(Fmt0.num(p)) g, and protein keeps you full")
+            reasons.append("Protein is at \(Fmt0.num(got)) g of \(Fmt0.num(p)) g, and protein keeps you full.")
         }
 
         // The drug wearing off.
@@ -52,24 +52,24 @@ public enum CravingCoach {
         if let share = level.share(at: now), share < 0.45,
            let last = d.doses.filter(\.counts).compactMap(\.takenDate).filter({ $0 <= now }).max() {
             let day = Int(now.timeIntervalSince(last) / 86400) + 1
-            reasons.append("your drug level is about \(Int((share * 100).rounded()))% of peak on day \(day) after your shot, when appetite tends to come back")
+            reasons.append("Your drug level is about \(Int((share * 100).rounded()))% of peak on day \(day) after your shot, when appetite tends to come back.")
         }
 
         // Short sleep.
         let night = Analytics.nightKey(d, view: today, now: now)
         if let h = Analytics.sleepHours(d, on: night), h < 6 {
-            reasons.append("you slept \(Fmt0.num1(h)) hours, and short sleep raises hunger")
+            reasons.append("You slept \(Fmt0.num1(h)) hours, and short sleep raises hunger.")
         }
 
         // Water, when Apple Health has it.
         if hour >= 12, let oz = Analytics.metric(d, "water_oz").first(where: { $0.key == today })?.value, oz < 32 {
-            reasons.append("you've had \(Fmt0.num(oz)) oz of water today")
+            reasons.append("You've had \(Fmt0.num(oz)) oz of water today.")
         }
 
-        let why = reasons.prefix(2).joined(separator: ", and ")
-        let lead = why.isEmpty
-            ? "Nothing in your log points to real hunger, so this is likely a passing urge. "
-            : "Likely: \(why). "
+        // Up to two reasons, each its own sentence, then what to do.
+        let lead = reasons.isEmpty
+            ? "Nothing in your log points to real hunger, so this is probably a passing urge. "
+            : reasons.prefix(2).joined(separator: " ") + " "
         // Every tip ends with water, whatever else it suggests.
         let nudge = eat
             ? "Have a protein-forward snack or meal rather than grazing, and drink a glass of water with it."
