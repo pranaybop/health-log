@@ -22,6 +22,7 @@ public enum LogError: Error, Equatable, Sendable {
 public enum LogAPI {
     public static let dashboardURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-dashboard")!
     public static let writeURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-write")!
+    public static let officeURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/office-report")!
 
     static var session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -44,6 +45,20 @@ public enum LogAPI {
             return data
         }
         do { return (try Dashboard.decode(data), data) }
+        catch { throw LogError.decoding(String(describing: error)) }
+    }
+
+    /// The owner's office visits (read-only). Anyone else gets 401, which the store treats as
+    /// "no office card".
+    public static func fetchOfficeReport(_ credential: LogCredential) async throws -> OfficeReport {
+        let data = try await withRetry(credential) { cred in
+            var req = URLRequest(url: officeURL)
+            authorize(&req, cred)
+            let (data, response) = try await send(req)
+            try check(response, data)
+            return data
+        }
+        do { return try OfficeReport.decode(data) }
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
