@@ -45,6 +45,13 @@ final class GoalCoachTests: XCTestCase {
         XCTAssertEqual(hold.offset, 1.5506217097341448, accuracy: 1e-6)
         XCTAssertTrue(hold.inBand)
         XCTAssertFalse(GoalCoach.Maintenance(goalLb: 236, trendLb: 239.5, band: 3, offset: 3.5).inBand)
+
+        // Weigh-ins below the goal from before the first GLP-1 shot don't count as reaching it.
+        let old = #"{"measured_at":"2025-06-01T12:00:00Z","weight_lb":230},{"measured_at":"2025-06-08T12:00:00Z","weight_lb":230}"#
+        let now = #"{"measured_at":"2026-11-20T12:00:00Z","weight_lb":260},{"measured_at":"2026-11-27T12:00:00Z","weight_lb":259}"#
+        let dose = #"{"taken_at":"2026-11-01T12:00:00Z","compound":"tirzepatide","dose_mg":2.5}"#
+        let past = try Dashboard.decode(Data(#"{"profile":{"start_weight_lb":265,"goal_weight_lb":235},"weights":[\#(old),\#(now)],"doses":[\#(dose)]}"#.utf8))
+        XCTAssertNil(GoalCoach.maintenance(past, points: Analytics.smoothWeights(past)))
     }
 
     func testSwitchReview() throws {

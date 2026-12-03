@@ -60,7 +60,7 @@ struct TodayFoodCard: View {
                 if m.isToday {
                     LogMealButton()
                 }
-                TodayMeals(meals: m.meals, past: !m.isToday)
+                TodayMeals(meals: m.meals, past: !m.isToday, fromHealth: m.totals?.fromHealth == true)
                 if let b = CalorieBreakdown.make(meals: m.meals, totals: m.totals) {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
