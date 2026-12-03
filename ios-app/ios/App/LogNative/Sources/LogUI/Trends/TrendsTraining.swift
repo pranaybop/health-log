@@ -7,6 +7,11 @@ struct TrTrainingSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            if m.steps == nil && m.workouts.isEmpty {
+                LogCard("Training") {
+                    EmptyNote("Fewer than 3 days of steps in the last 30, and no workouts yet. They come from Apple Health.")
+                }
+            }
             if let s = m.steps {
                 LogCard("Steps") {
                     TrColumnChart(columns: s.days, color: LogColor.s4, height: 150,

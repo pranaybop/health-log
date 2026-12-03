@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 // Goal-side cards on Today (GoalCoach): calorie and protein targets with a weekly check-in,
@@ -12,7 +13,7 @@ import LogCore
 struct TodayTargetCoach: View {
     let m: TodayModel
     let targets: TodayTargets
-    let use: (_ calories: Int?, _ protein: Int?) async -> Void
+    let use: (_ calories: Int?, _ protein: Int?) async -> Bool
     @AppStorage("log.weeklyCheckin.done") private var doneWeek = ""
     @State private var busy = false
 
@@ -45,8 +46,8 @@ struct TodayTargetCoach: View {
                     Button(busy ? "Saving…" : useTitle(calories, protein)) {
                         busy = true
                         Task {
-                            await use(calories, protein)
-                            if let week { doneWeek = week }
+                            let ok = await use(calories, protein)
+                            if ok, let week { doneWeek = week }
                             busy = false
                         }
                     }
@@ -195,7 +196,7 @@ struct TodayRemindersPrompt: View {
                             await model.setCheckin(true)
                             await model.setWeigh(true)
                             busy = false
-                            dismissed = true
+                            if model.settings.checkin && model.settings.weighIn { dismissed = true }
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -206,9 +207,24 @@ struct TodayRemindersPrompt: View {
                         .tint(LogColor.ink2)
                 }
                 .font(.subheadline.weight(.semibold))
+                if model.allowed == false {
+                    Text("Notifications are off for Log. Turn them on in iOS Settings to use these.")
+                        .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("today.remindersDenied")
+                    Button("Open Settings") { openSettings() }
+                        .buttonStyle(.bordered)
+                        .tint(LogColor.ink2)
+                        .font(.subheadline.weight(.semibold))
+                }
             }
             .accessibilityIdentifier("today.remindersPrompt")
+            .task { await model.refreshAuthorization() }
         }
+    }
+
+    private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 }
 

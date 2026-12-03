@@ -12,7 +12,7 @@ struct TodaySleepCard: View {
         let night = Analytics.nightKey(d, view: m.key, now: m.now)
         let hours = Analytics.sleepHours(d, on: night)
         let stages = Analytics.sleepStages(d, on: night)
-        let nights = LogTime.lastDays(7, now: m.now).compactMap { Analytics.sleepHours(d, on: $0) }
+        let nights = (0..<7).map { LogTime.shift(night, $0 - 6) }.compactMap { Analytics.sleepHours(d, on: $0) }
         if hours == nil && stages == nil && nights.count < 3 {
             if m.isToday {
                 LogCard("Sleep") { EmptyNote("No sleep stages or hours yet. They appear after an Apple Health sync from the iPhone app.") }
@@ -122,10 +122,9 @@ struct TodayBodyCard: View {
 
 // MARK: Macros and meals
 
-/// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
-/// it opens Log in Grok Bot (unless Account says otherwise); everyone else describes the meal in
-/// the app. openURL calls UIApplication.open and says whether it was accepted, so this doesn't use
-/// canOpenURL and doesn't need LSApplicationQueriesSchemes.
+/// "Log a meal". For the original log it opens Log in Grok Bot (unless Account says otherwise);
+/// everyone else describes the meal in the app. openURL calls UIApplication.open and says whether
+/// it was accepted, so this doesn't use canOpenURL and doesn't need LSApplicationQueriesSchemes.
 struct LogMealButton: View {
     @Environment(\.openURL) private var openURL
     @Environment(LogStore.self) private var store

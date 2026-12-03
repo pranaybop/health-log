@@ -88,7 +88,7 @@ struct WeightRangeCard: View {
             }
             ForEach(shown, id: \.at) { p in
                 LineMark(x: .value("Date", p.at), y: .value("Trend", p.trend))
-                    .interpolationMethod(.catmullRom)
+                    .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .foregroundStyle(LogColor.accent)
             }
