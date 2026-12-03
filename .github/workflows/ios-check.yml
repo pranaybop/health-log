@@ -102,15 +102,19 @@ jobs:
           print(rts[-1]["identifier"] if rts else "")
           ')
             [ -n "$RUNTIME" ] || { echo "No iOS simulator runtime installed. On the Mac mini: Xcode > Settings > Components > iOS."; exit 1; }
-            TYPE=$(xcrun simctl list devicetypes -j | python3 -c '
+            DEV=$(xcrun simctl list devicetypes -j | python3 -c '
           import json, re, sys
           names = [t for t in json.load(sys.stdin)["devicetypes"] if re.fullmatch(r"iPhone \d+ Pro", t["name"])]
           names.sort(key=lambda t: int(re.search(r"\d+", t["name"]).group()))
-          print(names[-1]["identifier"] if names else "")
+          t = names[-1] if names else None
+          print((t["identifier"] + "\t" + t["name"]) if t else "")
           ')
-            [ -n "$TYPE" ] || { echo "No iPhone Pro device type in this Xcode."; exit 1; }
-            UDID=$(xcrun simctl create "CI iPhone" "$TYPE" "$RUNTIME")
-            echo "Simulator: made $TYPE on $RUNTIME"
+            TYPE=${DEV%%$'\t'*}
+            NAME=${DEV#*$'\t'}
+            [ -n "$TYPE" ] && [ "$TYPE" != "$NAME" ] || { echo "No iPhone Pro device type in this Xcode."; exit 1; }
+            # Name it "iPhone ..." so the picker above finds it on the next run.
+            UDID=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME")
+            echo "Simulator: made $NAME on $RUNTIME"
           fi
           echo "UDID=$UDID" >> "$GITHUB_ENV"
 
@@ -179,10 +183,16 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          xcrun simctl uninstall "$UDID" com.pranaybop.log || true
           xcrun simctl install "$UDID" "$APP"
           fail=0
           shoot() {
             name=$1; tab=$2; look=$3; shift 3
+            # demo.json as_of, unless this line already passes -now.
+            case " $* " in
+              *" -now "*) ;;
+              *) set -- -now 2026-11-24T23:20:00-06:00 "$@" ;;
+            esac
             xcrun simctl ui "$UDID" appearance "$look"
             xcrun simctl terminate "$UDID" com.pranaybop.log 2>/dev/null || true
             xcrun simctl launch --console-pty "$UDID" com.pranaybop.log -demo "$tab" "$@" > "$RUNNER_TEMP/$name.log" 2>&1 < /dev/null &

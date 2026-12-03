@@ -76,7 +76,7 @@ The snapshot sent to the model is built by `DataDigest` in `LogCore/AskData.swif
 
 ## Making changes
 
-Edit the screen in `ios/App/LogNative`; `swift test` there (or the workflow) runs the package tests. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
+Edit the screen in `ios/App/LogNative`; `xcodebuild test` there on an iOS simulator (or the workflow) runs the package tests. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
 
 ## Versions
 
