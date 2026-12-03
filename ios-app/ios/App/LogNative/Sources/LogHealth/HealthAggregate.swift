@@ -255,6 +255,17 @@ public enum HealthAggregate {
         for (k, v) in sourceMax(w.cycling, from, to) where v > 0 { metrics.put(k, "cycling_mi", r2(v * mToMi), "mi") }
         for (k, v) in sortedDays(w.water) { if let s = v.sum, s > 0 { metrics.put(k, "water_oz", jsRound(s * lToFlOz), "fl oz") } }
         for (k, v) in sortedDays(w.dietary) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_kcal", jsRound(s), "kcal") } }
+        // A recent day with no food left in Health (moved to another day or deleted in MyFitnessPal)
+        // goes back to 0, so the old total isn't counted twice. Only in the regular sync (not a
+        // backfill), only the last 7 days, and only when Health has food in this window at all, so
+        // someone who doesn't track food never gets zeros written.
+        if includeDays, w.dietary.values.contains(where: { ($0.sum ?? 0) > 0 }) {
+            var day = Swift.max(from, LogTime.shift(to, -6))
+            while day <= to {
+                if (w.dietary[day]?.sum ?? 0) <= 0 { metrics.put(day, "dietary_kcal", 0, "kcal") }
+                day = LogTime.shift(day, 1)
+            }
+        }
         // Macros only on days with food calories, so the app can use them as that day's food.
         for (k, v) in sortedDays(w.protein) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_protein_g", r1(s), "g") } }
         for (k, v) in sortedDays(w.carbs) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_carbs_g", r1(s), "g") } }

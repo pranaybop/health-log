@@ -96,7 +96,7 @@ final class LogHealthTests: XCTestCase {
             "\(b)|sleep_awake_min": (60, "min"), "\(b)|sleep_in_bed_h": (8.75, "h"),
             "\(a)|heart_rate_avg": (72.4, "bpm"), "\(a)|heart_rate_min": (48, "bpm"), "\(a)|heart_rate_max": (152, "bpm"),
             "\(a)|basal_kcal": (1920, "kcal"), "\(a)|total_kcal": (2732, "kcal"), "\(a)|flights": (8, "count"),
-            "\(b)|cycling_mi": (3.11, "mi"), "\(a)|water_oz": (51, "fl oz"), "\(b)|dietary_kcal": (1851, "kcal"),
+            "\(b)|cycling_mi": (3.11, "mi"), "\(a)|water_oz": (51, "fl oz"), "\(b)|dietary_kcal": (1851, "kcal"), "\(a)|dietary_kcal": (0, "kcal"),
             "\(b)|glucose_avg": (101, "mg/dL"), "\(b)|glucose_min": (92, "mg/dL"), "\(b)|glucose_max": (110, "mg/dL"),
             "\(a)|body_temp_f": (98.2, "°F"), "\(b)|basal_temp_f": (97.9, "°F"), "\(b)|wrist_temp_f": (95.18, "°F"),
             "\(b)|respiratory_rate": (15.3, "/min"), "\(b)|spo2_avg": (95.5, "%"), "\(b)|spo2_min": (94, "%"),
@@ -178,6 +178,25 @@ final class LogHealthTests: XCTestCase {
     }
 
     // MARK: Rounding and helpers
+
+    func testFoodMacrosAndClearedDays() {
+        var w = HealthWindowSamples()
+        w.dietary = [b: HealthDayStat(sum: 160)]
+        w.protein = [a: HealthDayStat(sum: 40), b: HealthDayStat(sum: 30.04)]
+        w.carbs = [b: HealthDayStat(sum: 5)]
+        w.fat = [b: HealthDayStat(sum: 3)]
+        w.fiber = [b: HealthDayStat(sum: 3)]
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true)
+        let got = Dictionary(batch.metrics.map { ("\($0.day)|\($0.metric)", $0.value) }, uniquingKeysWith: { _, x in x })
+        XCTAssertEqual(got["\(b)|dietary_kcal"], 160)
+        XCTAssertEqual(got["\(b)|dietary_protein_g"], 30)
+        XCTAssertEqual(got["\(b)|dietary_carbs_g"], 5)
+        XCTAssertEqual(got["\(b)|dietary_fat_g"], 3)
+        XCTAssertEqual(got["\(b)|dietary_fiber_g"], 3)
+        // The day with no food calories is reset to 0, and its stray protein isn't sent.
+        XCTAssertEqual(got["\(a)|dietary_kcal"], 0)
+        XCTAssertNil(got["\(a)|dietary_protein_g"])
+    }
 
     func testRoundsLikeJavaScript() {
         XCTAssertEqual(HealthAggregate.jsRound(2.5), 3)
