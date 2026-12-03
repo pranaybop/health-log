@@ -32,8 +32,6 @@ public struct LevelPoints: Sendable {
 }
 
 public struct SiteRotation: Sendable {
-    /// The last dose that had a site (not skipped).
-    public var last: Dose?
     public var lastSite: String?
     /// The suggested next site.
     public var next: String?
@@ -232,7 +230,7 @@ extension Analytics {
         for dose in doses {
             if let s = dose.site, let t = dose.takenDate { lastUsed[s] = t }
         }
-        return SiteRotation(last: last, lastSite: lastSite, next: next, lastUsed: lastUsed)
+        return SiteRotation(lastSite: lastSite, next: next, lastUsed: lastUsed)
     }
 
     public static func siteLabel(_ dose: Dose) -> String {
