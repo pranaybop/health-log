@@ -71,6 +71,8 @@ struct LogHungerIntent: AppIntent {
         }
         _ = try await LogAPI.write("food_thought", payload: ["strength": strength.rawValue], credential: credential)
         await HungerActivity.appendNow(strength: strength.rawValue)
+        let d = await MainActor.run { LogStore.shared.dashboard }
+        await CravingNudge.post(strength: strength.rawValue, dashboard: d)
         return .result(dialog: "Noted.")
     }
 }

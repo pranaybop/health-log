@@ -22,6 +22,8 @@ struct LogFoodThoughtIntent: LiveActivityIntent {
         guard let credential = await LogCredentials.shared.current() else { return .result() }
         _ = try? await LogAPI.write("food_thought", payload: ["strength": s], credential: credential)
         await HungerActivity.appendNow(strength: s)
+        let d = await MainActor.run { LogStore.shared.dashboard }
+        await CravingNudge.post(strength: s, dashboard: d)
         return .result()
     }
 }
