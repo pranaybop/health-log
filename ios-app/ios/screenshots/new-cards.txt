@@ -1,10 +1,10 @@
 # One per line: name tab light|dark [more launch arguments]
 today-readiness today light -now 2026-11-24T23:20:00-06:00 -scrollTo readiness
 today-readiness-dark today dark -now 2026-11-24T23:20:00-06:00 -scrollTo readiness
-trends-weight-progress trends light -section weight -scrollTo progress
-trends-weight-progress-dark trends dark -section weight -scrollTo progress
-trends-body-readiness trends light -section body -scrollTo readiness
-trends-ask trends light -section ask
-trends-ask-dark trends dark -section ask
-trends-food-breakdown trends light -section food -scrollTo breakdown
+trends-weight-progress trends light -now 2026-11-24T23:20:00-06:00 -section weight -scrollTo progress
+trends-weight-progress-dark trends dark -now 2026-11-24T23:20:00-06:00 -section weight -scrollTo progress
+trends-body-readiness trends light -now 2026-11-24T23:20:00-06:00 -section body -scrollTo readiness
+trends-ask trends light -now 2026-11-24T23:20:00-06:00 -section ask
+trends-ask-dark trends dark -now 2026-11-24T23:20:00-06:00 -section ask
+trends-food-breakdown trends light -now 2026-11-24T23:20:00-06:00 -section food -scrollTo breakdown
 today-food-breakdown today dark -now 2026-11-24T23:20:00-06:00 -scrollTo food

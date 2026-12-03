@@ -298,14 +298,14 @@
 			files = (
 			);
 			inputPaths = (
-				"$(SRCROOT)/../screenshots/demo.json",
+				"$(SRCROOT)/LogNative/Tests/LogCoreTests/Fixtures/demo.json",
 			);
 			name = "Copy demo data";
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"${CONFIGURATION}\" != \"Debug\" ]; then\n  exit 0\nfi\nSRC=\"${SRCROOT}/../screenshots/demo.json\"\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/demo.json\"\nif [ ! -f \"$SRC\" ]; then\n  echo \"error: missing screenshot demo data at $SRC\" >&2\n  exit 1\nfi\ncp \"$SRC\" \"$DEST\"\necho \"copied demo.json into $DEST\"\n";
+			shellScript = "if [ \"${CONFIGURATION}\" != \"Debug\" ]; then\n  exit 0\nfi\nSRC=\"${SRCROOT}/LogNative/Tests/LogCoreTests/Fixtures/demo.json\"\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/demo.json\"\nif [ ! -f \"$SRC\" ]; then\n  echo \"error: missing screenshot demo data at $SRC\" >&2\n  exit 1\nfi\ncp \"$SRC\" \"$DEST\"\necho \"copied demo.json into $DEST\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

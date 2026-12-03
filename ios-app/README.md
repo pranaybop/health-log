@@ -76,7 +76,7 @@ The snapshot sent to the model is built by `DataDigest` in `LogCore/AskData.swif
 
 ## Making changes
 
-Edit the screen in `ios/App/LogNative`; `swift test` there (or the workflow) runs the package tests. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
+Edit the screen in `ios/App/LogNative`; `swift test` there (or the workflow) runs the package tests. The simulator screenshots run on made-up data in `ios/App/LogNative/Tests/LogCoreTests/Fixtures/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
 
 ## Versions
 
@@ -121,7 +121,8 @@ Then on the iPhone turn on **Settings > Privacy & Security > Developer Mode** an
 | --- | --- |
 | `VERSION` | The app version; the build number comes from the workflow run |
 | `ios/App` | The Xcode project: SwiftUI screens in `LogNative`, the widgets in `LogWidgets`, icon, launch screen, iPhone-only, portrait-only |
-| `ios/screenshots` | The CI simulator screenshot lists and their made-up data (`demo.json`) |
+| `ios/screenshots` | The CI simulator screenshot lists |
+| `ios/App/LogNative/Tests/LogCoreTests/Fixtures/demo.json` | Made-up data for package tests and CI screenshots |
 
 ## Apple Health sync
 

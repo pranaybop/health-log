@@ -1,9 +1,10 @@
-# Checks the iPhone app on a Mac runner, on made-up data only (ios-app/ios/screenshots/demo.json).
+# Checks the iPhone app on a Mac runner, on made-up data only
+# (ios-app/ios/App/LogNative/Tests/LogCoreTests/Fixtures/demo.json).
 # runs_on is a JSON string (default "macos-15"). Callers pass the mac-mini labels for a
 # trusted ref unless repository variable IOS_RUNNER is hosted; see pick-runner.yml.
 #   1. the LogNative package's own tests (ios-app/ios/App/LogNative, in an iOS simulator)
 #   2. a debug build of the whole app for the simulator. That build copies
-#      ios/screenshots/demo.json into the app bundle (Release builds leave it out).
+#      the LogCoreTests demo.json fixture into the app bundle (Release builds leave it out).
 #   3. XCUI tests (AppUITests) on that Debug build, launched with -demo so they read the
 #      bundled demo.json. Only when shots is "all" (a push to main, or Run workflow).
 #      A feature-branch push (shots=quick) skips them: on pranay-mac-mini the step took
@@ -179,6 +180,8 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          # UI tests leave reminder and photo-prompt defaults here, and screenshot launches don't pass -uiTest.
+          xcrun simctl uninstall "$UDID" com.pranaybop.log || true
           xcrun simctl install "$UDID" "$APP"
           fail=0
           shoot() {

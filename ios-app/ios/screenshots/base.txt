@@ -1,7 +1,7 @@
 # Simulator screenshots in CI (ios-check.yml). One per line: name tab light|dark [more launch arguments]
 # Add your own list as another .txt file in this folder rather than editing this one.
-today-light today light
-trends-light trends light
-trends-dark trends dark
-meds-dark meds dark
-log-light log light
+today-light today light -now 2026-11-24T23:20:00-06:00
+trends-light trends light -now 2026-11-24T23:20:00-06:00
+trends-dark trends dark -now 2026-11-24T23:20:00-06:00
+meds-dark meds dark -now 2026-11-24T23:20:00-06:00
+log-light log light -now 2026-11-24T23:20:00-06:00

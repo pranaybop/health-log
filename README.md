@@ -4,7 +4,7 @@ A GLP-1 and health tracker: a native iPhone app (`ios-app/`, SwiftUI) on top of 
 
 The old web dashboard (GitHub Pages) and the app's embedded web code were removed on Nov 26, 2026; everything is native Swift now. Their history is in git if you ever need it.
 
-Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`).
+Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/App/LogNative/Tests/LogCoreTests/Fixtures/demo.json`).
 
 Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement.
 
