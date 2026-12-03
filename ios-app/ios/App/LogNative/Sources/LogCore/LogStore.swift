@@ -82,10 +82,13 @@ public final class LogStore {
         return d.profile?.onboardedAt == nil
     }
 
-    /// How "Log a meal" works: the Grok Log bot (the owner, unless changed) or in the app.
-    public var mealLoggingInApp: Bool {
-        if let mode = dashboard?.profile?.settings?.mealLogging { return mode == "app" }
-        return !isOwner
+    /// How "Log a meal" works: "bot" (the Grok Log bot; the owner's default), "app" (describe it
+    /// here; everyone else's default) or "mfp" (open MyFitnessPal).
+    public var mealLoggingMode: String {
+        if let mode = dashboard?.profile?.settings?.mealLogging, ["bot", "app", "mfp"].contains(mode) {
+            return mode == "bot" && !isOwner ? "app" : mode
+        }
+        return isOwner ? "bot" : "app"
     }
 
     // MARK: Loading
