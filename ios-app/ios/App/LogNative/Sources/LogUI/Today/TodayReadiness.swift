@@ -170,7 +170,6 @@ private struct SignalMeter: View {
     }
 }
 
-/// The last 7 days as small columns, today's outlined.
 private struct WeekStrip: View {
     let days: [Readiness.Day]
     let selected: String

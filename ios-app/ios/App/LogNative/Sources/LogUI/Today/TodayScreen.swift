@@ -192,7 +192,7 @@ public struct TodayScreen: View {
         }
     }
 
-    private func saveTargets(_ calories: Int?, _ protein: Int?) async {
+    private func saveTargets(_ calories: Int?, _ protein: Int?) async -> Bool {
         targetsMessage = nil
         var jobs: [(String, Int)] = []
         if let calories { jobs.append(("calories", calories)) }
@@ -209,11 +209,12 @@ public struct TodayScreen: View {
         }
         if let failed {
             targetsMessage = MLMessage(ok: false, text: failed)
-        } else {
-            editTargets = false
-            targetsMessage = MLMessage(ok: true, text: "Targets saved to your log.")
-            saves += 1
+            return false
         }
+        editTargets = false
+        targetsMessage = MLMessage(ok: true, text: "Targets saved to your log.")
+        saves += 1
+        return true
     }
 
     // MARK: Toast

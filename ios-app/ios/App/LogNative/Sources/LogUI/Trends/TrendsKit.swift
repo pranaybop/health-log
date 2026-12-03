@@ -204,12 +204,10 @@ struct TrTimeChart: View {
     var marks: [TrMark] = []
     var height: CGFloat = 200
     var yTicks: Int = 4
-    var yMin: Double? = nil
-    var yMax: Double? = nil
     var yFloor: Double? = nil
     var fmtY: (Double) -> String = { TrendsCalc.num($0) }
     var snap: String
-    var readout: TrScrub? = nil
+    var readout: TrScrub
     var scrub: ((TrendsCalc.Point, [String: TrendsCalc.Point]) -> TrScrub)? = nil
     var aria: String = "Chart"
     /// Set to make the chart scroll sideways: this much time shows at once and you swipe back
@@ -246,16 +244,10 @@ struct TrTimeChart: View {
         if vals.isEmpty { for s in series { vals += visible(s).map(\.value) } }
         for r in refs where r.inDomain && r.value.isFinite { vals.append(r.value) }
         guard let mn = vals.min(), let mx = vals.max() else { return nil }
-        var lo = yMin ?? mn
-        var hi = yMax ?? mx
-        let pad = (hi - lo) * 0.08 == 0 ? 1 : (hi - lo) * 0.08
-        if yMin == nil { lo -= pad }
+        let pad = (mx - mn) * 0.08 == 0 ? 1 : (mx - mn) * 0.08
+        var lo = mn - pad
         if let yFloor { lo = max(yFloor, lo) }
-        if yMax == nil { hi += pad }
-        var sc = TrNiceScale(lo, hi, count: yTicks)
-        if let yMin { sc.lo = yMin }
-        if let yMax { sc.hi = max(yMax, sc.lo + 1e-6) }
-        return sc
+        return TrNiceScale(lo, mx + pad, count: yTicks)
     }
 
     static func nearest(_ pts: [TrendsCalc.Point], _ t: Date) -> TrendsCalc.Point? {
@@ -276,9 +268,7 @@ struct TrTimeChart: View {
         let f = focus
         let live: TrScrub? = f.flatMap { scrub?($0.point, $0.readings) }
         VStack(alignment: .leading, spacing: 8) {
-            if let r = readout {
-                TrReadout(main: live?.main ?? r.main, sub: live?.sub ?? r.sub, live: live != nil)
-            }
+            TrReadout(main: live?.main ?? readout.main, sub: live?.sub ?? readout.sub, live: live != nil)
             if let sc = scale {
                 chart(sc, focus: f)
             } else {
