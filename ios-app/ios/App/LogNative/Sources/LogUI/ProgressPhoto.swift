@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 import PhotosUI
 import LogCore
 
@@ -34,14 +35,31 @@ enum MLJSON {
 }
 
 enum ProgressJPEG {
+    static let maxPixel = 1600
+
     /// Longest edge 1600px, JPEG, kept under the bucket’s 2 MB limit.
     static func data(from image: UIImage) -> Data? {
-        let drawn = redraw(image, maxEdge: 1600)
+        encoded(redraw(image, maxEdge: CGFloat(maxPixel)))
+    }
+
+    /// Library photos. ImageIO scales to 1600px, so the camera-roll file is never decoded full size.
+    static func thumbnail(_ bytes: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    private static func encoded(_ image: UIImage) -> Data? {
         var quality: CGFloat = 0.72
-        var data = drawn.jpegData(compressionQuality: quality)
+        var data = image.jpegData(compressionQuality: quality)
         while let current = data, current.count > 1_800_000, quality > 0.45 {
             quality -= 0.08
-            data = drawn.jpegData(compressionQuality: quality)
+            data = image.jpegData(compressionQuality: quality)
         }
         if let current = data, current.count > 2_097_152 { return nil }
         return data
@@ -121,7 +139,7 @@ struct WeighPhotoOffer: View {
             Task {
                 defer { libraryItem = nil }
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
+                   let image = ProgressJPEG.thumbnail(data) {
                     await save(image)
                 } else {
                     note = "Couldn’t read that photo."

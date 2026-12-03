@@ -230,6 +230,7 @@ public final class LogStore {
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
         isOwner = true
         PasscodeStore.clear()
+        MealAIConfig.clear()
         dashboard = nil
         dataTime = nil
         clearCache()

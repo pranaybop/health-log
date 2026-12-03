@@ -83,7 +83,7 @@ struct AccountSheet: View {
                 }
 
                 Section {
-                    Button(store.hasAccount ? "Sign out" : "Lock", role: .destructive) { confirmSignOut = true }
+                    Button("Sign out", role: .destructive) { confirmSignOut = true }
                 } footer: {
                     Text("Signing out removes your log from this iPhone. It stays safe in your account.")
                 }

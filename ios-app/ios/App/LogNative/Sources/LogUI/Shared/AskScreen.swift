@@ -33,6 +33,8 @@ struct AskSectionView: View {
     @State var config: MealAIConfig? = MealAIConfig.load()
     /// The on-device session (a LanguageModelSession on iOS 26), kept so follow-ups have context.
     @State var localSession: AnyObject?
+    /// Snapshot that session was opened with. A new weigh-in or dose changes it.
+    @State var localDigest: String?
     @FocusState var inputFocused: Bool
 
     static let suggestions = [
@@ -163,6 +165,7 @@ struct AskSectionView: View {
     func reset() {
         turns = []
         localSession = nil
+        localDigest = nil
         error = nil
     }
 
@@ -183,8 +186,11 @@ struct AskSectionView: View {
             do {
                 let answer: String
                 if m == .onDevice {
+                    let digest = DataDigest.make(d, size: .compact)
+                    if digest != localDigest { localSession = nil }
                     let r = try await OnDevice.ask(q, dashboard: d, session: localSession)
                     localSession = r.session
+                    localDigest = digest
                     answer = r.answer
                 } else {
                     guard let cfg else { throw LogError.server("Add an AI key under Account first.") }
