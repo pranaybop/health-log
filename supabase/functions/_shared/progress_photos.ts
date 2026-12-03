@@ -6,7 +6,7 @@ import type { Admin } from "./auth.ts";
 // a short-lived signed URL to the client. `user` is the signed-in account id, or null
 // for the owner (passcode or bot token); the SQL functions only touch that user's rows.
 
-export const PROGRESS_BUCKET = "progress-photos";
+const PROGRESS_BUCKET = "progress-photos";
 const SIGNED_SECONDS = 60 * 60 * 12;
 export const PATH_RE =
   /^[0-9]{4}\/[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
@@ -65,7 +65,7 @@ export async function handleProgressPhoto(
   payload: Record<string, unknown>,
   supabaseUrl: string,
   user: string | null,
-  timeZone = "America/Chicago",
+  timeZone: string,
 ): Promise<Record<string, unknown>> {
   if (action === "progress_photo_sign") {
     const takenRaw = typeof payload.taken_at === "string" ? payload.taken_at : "";
@@ -92,10 +92,8 @@ export async function handleProgressPhoto(
   }
 
   if (action === "progress_photo_save") {
-    const path = typeof payload.path === "string" ? payload.path : "";
-    if (!PATH_RE.test(path)) {
-      return { ok: false, error: "invalid_path", field: "path" };
-    }
+    // log-write has already checked path against PATH_RE.
+    const path = payload.path as string;
     if (!await objectReady(admin, path)) {
       return { ok: false, error: "upload_missing", field: "path" };
     }

@@ -148,7 +148,7 @@ function validate(action: string, payload: Record<string, unknown>) {
     return checkDate("day");
   }
   if (action === "weigh_in") {
-    if (asString(payload.weight_lb) === undefined || asString(payload.weight_lb) === "") {
+    if (!asString(payload.weight_lb)) {
       return reject("weight_lb", "required");
     }
     return checkRange("weight_lb", 50, 600);
@@ -158,24 +158,15 @@ function validate(action: string, payload: Record<string, unknown>) {
     const compound = checkEnum("compound");
     if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
-    if (!skipped) {
-      if (asString(payload.dose_mg) === undefined || asString(payload.dose_mg) === "") {
-        return reject("dose_mg", "required");
-      }
-      const r = checkRange("dose_mg", 0.05, 50);
-      if (r) return r;
-    } else if (asString(payload.dose_mg)) {
-      const r = checkRange("dose_mg", 0.05, 50);
-      if (r) return r;
-    }
-    const u = checkRange("units", 0, 1000);
-    if (u) return u;
-    return checkEnum("site");
+    if (!skipped && !asString(payload.dose_mg)) return reject("dose_mg", "required");
+    return checkRange("dose_mg", 0.05, 50) ||
+      checkRange("units", 0, 1000) ||
+      checkEnum("site");
   }
   if (action === "side_effect_upsert") {
     const effect = (asString(payload.effect) ?? "").trim();
     if (!effect || effect.length > 80) return reject("effect", "invalid_text");
-    if (asString(payload.severity) === undefined || asString(payload.severity) === "") {
+    if (!asString(payload.severity)) {
       return reject("severity", "required");
     }
     return checkRange("severity", 1, 10, true) || checkDate("recorded_on");
@@ -183,7 +174,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   if (action === "measurement") {
     const metric = (asString(payload.metric) ?? "").trim();
     if (!metric || metric.length > 40) return reject("metric", "invalid_text");
-    if (asString(payload.value) === undefined || asString(payload.value) === "") {
+    if (!asString(payload.value)) {
       return reject("value", "required");
     }
     return checkRange("value", 0, 1000) ||
@@ -236,11 +227,10 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("height_in", 48, 90);
   }
   if (action === "food_thought") {
-    const at = asString(payload.at);
-    if (at && Number.isNaN(Date.parse(at))) return reject("at", "invalid_timestamp");
-    const note = asString(payload.note);
-    if (note && note.length > 500) return reject("note", "too_long");
-    return checkRange("strength", 1, 3, true);
+    const note = asString(payload.note) ?? "";
+    return checkTime("at") ||
+      (note.length > 500 ? reject("note", "too_long") : null) ||
+      checkRange("strength", 1, 3, true);
   }
   if (action === "health_sync") {
     const list = (key: string, max: number) => {
@@ -309,9 +299,9 @@ function validate(action: string, payload: Record<string, unknown>) {
     return null;
   }
   if (action === "progress_photo_sign" || action === "progress_photo_save") {
-    const at = asString(payload.taken_at);
-    if (at && Number.isNaN(Date.parse(at))) return reject("taken_at", "invalid_timestamp");
-    if (asString(payload.weight_lb) === undefined || asString(payload.weight_lb) === "") {
+    const time = checkTime("taken_at");
+    if (time) return time;
+    if (!asString(payload.weight_lb)) {
       return reject("weight_lb", "required");
     }
     const range = checkRange("weight_lb", 50, 600);
@@ -352,9 +342,7 @@ function validate(action: string, payload: Record<string, unknown>) {
     }
     const type = asString(payload.meal_type);
     if (type && !["breakfast", "lunch", "dinner", "snack"].includes(type)) return reject("meal_type", "invalid_enum");
-    const at = asString(payload.eaten_at);
-    if (at && Number.isNaN(Date.parse(at))) return reject("eaten_at", "invalid_timestamp");
-    return null;
+    return checkTime("eaten_at");
   }
   if (action === "account_setup") {
     const name = asString(payload.display_name);
@@ -369,7 +357,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   }
   if (action === "regimen_set") {
     if (!asString(payload.compound)) return reject("compound", "required");
-    if (asString(payload.dose_mg) === undefined || asString(payload.dose_mg) === "") return reject("dose_mg", "required");
+    if (!asString(payload.dose_mg)) return reject("dose_mg", "required");
     return checkEnum("compound") ||
       checkRange("dose_mg", 0.05, 50) ||
       checkRange("units", 0, 1000) ||
@@ -388,7 +376,7 @@ function validate(action: string, payload: Record<string, unknown>) {
   if (action === "goal_set") {
     const kind = (asString(payload.kind) ?? "").trim().toLowerCase();
     if (kind !== "calories" && kind !== "protein") return reject("kind", "invalid_enum");
-    if (asString(payload.target) === undefined || asString(payload.target) === "") {
+    if (!asString(payload.target)) {
       return reject("target", "required");
     }
     return kind === "calories"
