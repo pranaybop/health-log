@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.log-write]
 verify_jwt = false
+
+[functions.health-meals]
+verify_jwt = false

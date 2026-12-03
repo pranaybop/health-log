@@ -22,6 +22,7 @@ public enum LogError: Error, Equatable, Sendable {
 public enum LogAPI {
     public static let dashboardURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-dashboard")!
     public static let writeURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-write")!
+    public static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
     static var session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -45,6 +46,23 @@ public enum LogAPI {
         }
         do { return (try Dashboard.decode(data), data) }
         catch { throw LogError.decoding(String(describing: error)) }
+    }
+
+    /// Replace the Apple Health meals (MyFitnessPal) for a window of days with `payload["meals"]`.
+    @discardableResult
+    public static func syncHealthMeals(_ payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let data = try await withRetry(credential) { cred in
+            var req = URLRequest(url: healthMealsURL)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            authorize(&req, cred)
+            req.httpBody = body
+            let (data, response) = try await send(req)
+            try check(response, data)
+            return data
+        }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     static func authorize(_ req: inout URLRequest, _ credential: LogCredential) {

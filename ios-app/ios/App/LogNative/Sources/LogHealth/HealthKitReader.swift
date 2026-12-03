@@ -109,6 +109,30 @@ final class HealthKitReader: @unchecked Sendable {
         }
     }
 
+    /// Food samples (energy and macros) that started in the window, with their meal names, for
+    /// HealthMeals.group.
+    func foodSamples(startKey: String, endKey: String, now: Date = Date()) async -> [HealthFoodSample] {
+        let start = LogTime.startOfDay(startKey)
+        let end = min(now, LogTime.startOfDay(LogTime.shift(endKey, 1)))
+        guard end > start else { return [] }
+        let kinds: [(HKQuantityTypeIdentifier, HKUnit, HealthFoodSample.Kind)] = [
+            (.dietaryEnergyConsumed, Units.kcal, .kcal), (.dietaryProtein, Units.gram, .protein),
+            (.dietaryCarbohydrates, Units.gram, .carbs), (.dietaryFatTotal, Units.gram, .fat), (.dietaryFiber, Units.gram, .fiber),
+        ]
+        var out: [HealthFoodSample] = []
+        for (id, unit, kind) in kinds {
+            for case let q as HKQuantitySample in await samples(HKQuantityType(id), start, end, limit: 2000)
+                where q.startDate >= start && q.startDate < end {
+                let md = q.metadata ?? [:]
+                let meal = (md["Meal"] as? String) ?? (md["meal"] as? String) ?? (md[HKMetadataKeyFoodType] as? String)
+                let src = q.sourceRevision.source
+                out.append(HealthFoodSample(kind: kind, start: q.startDate, value: q.quantity.doubleValue(for: unit),
+                                            meal: meal, sourceName: src.name, sourceBundle: src.bundleIdentifier))
+            }
+        }
+        return out
+    }
+
     /// Samples overlapping [start, end], oldest first, at most `limit`.
     func samples(_ type: HKSampleType, _ start: Date, _ end: Date, limit: Int = HealthAggregate.sampleLimit) async -> [HKSample] {
         guard end > start else { return [] }
