@@ -81,7 +81,6 @@ struct RegimenCard: View {
     }
 
     private var badge: String {
-        if status.finished { return "Done" }
         if status.daysToStart > 0 { return status.daysToStart == 1 ? "Starts tomorrow" : "In \(status.daysToStart) days" }
         if status.loggedToday { return "Logged today" }
         if status.dueToday { return "Due today" }

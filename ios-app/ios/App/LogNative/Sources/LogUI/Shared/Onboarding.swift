@@ -4,7 +4,6 @@ import LogHealth
 
 /// First run for a new account: about you, your medications, Apple Health (optional; an iPhone
 /// alone is enough), how to log food, and daily targets. Nothing is required except a weight.
-/// Everything is saved at the end, so backing out mid-way leaves nothing half done.
 public struct Onboarding: View {
     @Environment(LogStore.self) private var store
     @State private var step = 0

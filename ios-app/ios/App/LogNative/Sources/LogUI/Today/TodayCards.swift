@@ -72,7 +72,6 @@ private struct Strength: Identifiable {
 private let strengths: [Strength] = [Strength(v: 1, label: "Passing thought"), Strength(v: 2, label: "Strong pull"), Strength(v: 3, label: "Craving")]
 private let commonEffects = ["Nausea", "Constipation", "Reflux", "Fatigue", "Headache", "Low appetite"]
 
-/// A past day: what was logged, if anything.
 struct TodayFeelNow: View {
     let m: TodayModel
     @Binding var effectOpen: Bool

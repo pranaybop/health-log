@@ -122,10 +122,9 @@ struct TodayBodyCard: View {
 
 // MARK: Macros and meals
 
-/// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
-/// it opens Log in Grok Bot (unless Account says otherwise); everyone else describes the meal in
-/// the app. openURL calls UIApplication.open and says whether it was accepted, so this doesn't use
-/// canOpenURL and doesn't need LSApplicationQueriesSchemes.
+/// "Log a meal". For the original log it opens Log in Grok Bot (unless Account says otherwise);
+/// everyone else describes the meal in the app. openURL calls UIApplication.open and says whether
+/// it was accepted, so this doesn't use canOpenURL and doesn't need LSApplicationQueriesSchemes.
 struct LogMealButton: View {
     @Environment(\.openURL) private var openURL
     @Environment(LogStore.self) private var store
