@@ -1,27 +1,55 @@
 import SwiftUI
 import LogCore
 
-/// Time at the office (office-report), against 6 hours for each office day. Read-only; shown
-/// only to the owner, once the report has loaded. Days and weeks are in Central time.
+/// Time at the office and at home (office-report), read-only, Central time. The office counts
+/// against 6 hours for each office day; home has no target. Shown only to the owner, once the
+/// report has loaded.
 struct TodayOfficeCard: View {
     let report: OfficeReport
     let now: Date
 
     var body: some View {
-        let today = OfficeCalc.today(report, now: now)
-        let weeks = OfficeCalc.weeks(report, now: now, count: 4)
-        LogCard("Office") {
-            if let since = OfficeCalc.inSince(report) {
-                Text("In since \(LogTime.time(since))")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(LogColor.goodInk)
-                    .padding(.horizontal, 10).padding(.vertical, 3)
-                    .background(LogColor.goodSoft, in: Capsule())
+        LogCard("Office and home") {
+            PlaceSection(place: .office, visits: report.visits, now: now)
+            Rectangle().fill(LogColor.hairline).frame(height: 1)
+            PlaceSection(place: .home, visits: report.home, now: now)
+            TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home has no target. Central time; a night at home is split at midnight.")
+        }
+        .accessibilityIdentifier("today.office")
+    }
+}
+
+private enum Place {
+    case office, home
+    var title: String { self == .office ? "Office" : "Home" }
+    var empty: String { self == .office ? "No office visits yet." : "No home visits yet." }
+    var here: String { self == .office ? "In since" : "Home since" }
+    var hasTarget: Bool { self == .office }
+}
+
+private struct PlaceSection: View {
+    let place: Place
+    let visits: [OfficeVisit]
+    let now: Date
+    @State private var showVisits = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(place.title).font(.headline).foregroundStyle(LogColor.ink).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let since = OfficeCalc.inSince(visits) {
+                    Text("\(place.here) \(LogTime.time(since))")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(LogColor.goodInk)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(LogColor.goodSoft, in: Capsule())
+                }
             }
-        } content: {
-            if report.visits.isEmpty {
-                EmptyNote("No office visits yet.")
+            if visits.isEmpty {
+                EmptyNote(place.empty)
             } else {
-                todayRow(today)
+                let weeks = OfficeCalc.weeks(visits, now: now, count: 4)
+                todayRow(OfficeCalc.today(visits, now: now))
                 if let week = weeks.first { thisWeek(week) }
                 let earlier = weeks.dropFirst().filter { $0.officeDays > 0 }
                 if !earlier.isEmpty {
@@ -32,10 +60,20 @@ struct TodayOfficeCard: View {
                         }
                     }
                 }
-                TodayCaption("Target: 6 h each day you go in. A week's target is 6 h × your office days. Central time.")
+                DisclosureGroup(isExpanded: $showVisits) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(visits.enumerated()), id: \.offset) { i, v in
+                            if i > 0 { Rectangle().fill(LogColor.hairline).frame(height: 1) }
+                            visitRow(v)
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Text("Every visit (\(visits.count))").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.link)
+                }
+                .tint(LogColor.link)
             }
         }
-        .accessibilityIdentifier("today.office")
     }
 
     private func todayRow(_ d: OfficeCalc.Day?) -> some View {
@@ -43,31 +81,46 @@ struct TodayOfficeCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Today").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
                 Spacer()
-                Text(d.map { "\(OfficeCalc.hm($0.minutes)) of 6 h" } ?? "Not in today")
-                    .font(.subheadline).foregroundStyle(d?.metTarget == true ? LogColor.goodInk : LogColor.ink2)
+                Text(todayText(d)).font(.subheadline)
+                    .foregroundStyle(place.hasTarget && d?.metTarget == true ? LogColor.goodInk : LogColor.ink2)
             }
-            if let d { bar(d.share, met: d.metTarget, height: 10) }
+            if place.hasTarget, let d { bar(d.share, met: d.metTarget, height: 10) }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func todayText(_ d: OfficeCalc.Day?) -> String {
+        guard let d else { return place == .office ? "Not in today" : "Not home today" }
+        return place.hasTarget ? "\(OfficeCalc.hm(d.minutes)) of 6 h" : "\(OfficeCalc.hm(d.minutes)) so far"
     }
 
     private func thisWeek(_ w: OfficeCalc.Week) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                StatTile(label: "Office days", value: "\(w.officeDays)", detail: "this week")
-                StatTile(label: "Hours", value: OfficeCalc.hm(w.minutes),
-                         detail: "of \(Int(w.targetMinutes / 60)) h target",
-                         detailColor: w.officeDays > 0 && w.minutes >= w.targetMinutes ? LogColor.goodInk : LogColor.ink2)
-                StatTile(label: "At 6 h", value: "\(w.daysMet) of \(w.officeDays)", detail: "days")
+                StatTile(label: place == .office ? "Office days" : "Days home", value: "\(w.officeDays)", detail: "this week")
+                if place.hasTarget {
+                    StatTile(label: "Hours", value: OfficeCalc.hm(w.minutes),
+                             detail: "of \(Int(w.targetMinutes / 60)) h target",
+                             detailColor: w.officeDays > 0 && w.minutes >= w.targetMinutes ? LogColor.goodInk : LogColor.ink2)
+                    StatTile(label: "At 6 h", value: "\(w.daysMet) of \(w.officeDays)", detail: "days")
+                } else {
+                    StatTile(label: "Hours", value: OfficeCalc.hm(w.minutes), detail: "this week")
+                    StatTile(label: "Per day", value: w.officeDays > 0 ? OfficeCalc.hm(w.minutes / Double(w.officeDays)) : "—",
+                             detail: "average")
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             ForEach(w.days) { d in
                 HStack(spacing: 10) {
                     Text(LogTime.weekdayDate(LogTime.noon(d.key))).font(.footnote).foregroundStyle(LogColor.ink2)
                         .frame(width: 92, alignment: .leading)
-                    bar(d.share, met: d.metTarget, height: 8)
+                    if place.hasTarget {
+                        bar(d.share, met: d.metTarget, height: 8)
+                    } else {
+                        bar(min(1, d.minutes / 1440), met: false, height: 8)
+                    }
                     Text(OfficeCalc.hm(d.minutes)).font(.footnote.monospacedDigit())
-                        .foregroundStyle(d.metTarget ? LogColor.goodInk : LogColor.ink)
+                        .foregroundStyle(place.hasTarget && d.metTarget ? LogColor.goodInk : LogColor.ink)
                         .frame(width: 64, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)
@@ -76,7 +129,25 @@ struct TodayOfficeCard: View {
     }
 
     private func weekText(_ w: OfficeCalc.Week) -> String {
-        "\(MLFmt.count(w.officeDays, "day")) · \(OfficeCalc.hm(w.minutes)) of \(Int(w.targetMinutes / 60)) h"
+        let base = "\(MLFmt.count(w.officeDays, "day")) · \(OfficeCalc.hm(w.minutes))"
+        return place.hasTarget ? "\(base) of \(Int(w.targetMinutes / 60)) h" : base
+    }
+
+    private func visitRow(_ v: OfficeVisit) -> some View {
+        let start = v.arrivedDate
+        let end = v.leftDate
+        let when = start.map { LogTime.weekdayDate($0) } ?? "—"
+        let span = "\(start.map(LogTime.time) ?? "—") – \(v.isOpen ? "now" : end.map(LogTime.time) ?? "—")"
+        return HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(when).font(.footnote.weight(.semibold)).foregroundStyle(LogColor.ink)
+                Text(span).font(.footnote).foregroundStyle(LogColor.ink2)
+            }
+            Spacer()
+            Text(OfficeCalc.hm(OfficeCalc.minutes(v, now: now))).font(.footnote.monospacedDigit()).foregroundStyle(LogColor.ink)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 
     private func bar(_ share: Double, met: Bool, height: CGFloat) -> some View {

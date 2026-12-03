@@ -1,8 +1,9 @@
 import Foundation
 
-/// Time in the office, from the office-report Edge Function (log.office_visits, written by the
-/// Location agent on arrive and leave). Read-only. Days and weeks are in America/Chicago; the
-/// target is 6 hours for each day there was a visit.
+/// Time at the office and at home, from the office-report Edge Function (log.office_visits and
+/// log.home_visits, written by the Location agent on arrive and leave). Read-only. Days and weeks
+/// are in America/Chicago. The office target is 6 hours for each day there was a visit; home has
+/// no target.
 
 public struct OfficeVisit: Codable, Hashable, Sendable, Identifiable {
     @FlexText public var id: String?
@@ -16,7 +17,11 @@ public struct OfficeVisit: Codable, Hashable, Sendable, Identifiable {
 }
 
 public struct OfficeReport: Codable, Hashable, Sendable {
+    /// Office visits.
     public var visits: [OfficeVisit]
+    /// Home visits (older servers didn't send them).
+    public var homeVisits: [OfficeVisit]?
+    public var home: [OfficeVisit] { homeVisits ?? [] }
 
     public static func decode(_ data: Data) throws -> OfficeReport {
         let d = JSONDecoder()
@@ -60,20 +65,35 @@ public enum OfficeCalc {
         public var share: Double { min(1, minutes / targetMinutes) }
     }
 
-    /// Office days, newest first. A visit counts on the day it started.
-    public static func days(_ r: OfficeReport, now: Date) -> [Day] {
+    /// Days with time there, newest first. A visit that crosses midnight (a night at home) is
+    /// split at each Central midnight, so every day gets only its own hours.
+    public static func days(_ visits: [OfficeVisit], now: Date) -> [Day] {
         var map: [String: Day] = [:]
-        for v in r.visits {
+        let cal = calendar
+        for v in visits {
             guard let a = v.arrivedDate else { continue }
-            let k = dayKey(a)
-            var d = map[k] ?? Day(key: k, minutes: 0, visits: 0, open: false)
-            d.minutes += minutes(v, now: now)
-            d.visits += 1
-            d.open = d.open || v.isOpen
-            map[k] = d
+            let total = minutes(v, now: now)
+            let end = a.addingTimeInterval(total * 60)
+            var start = a
+            repeat {
+                let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? end
+                let pieceEnd = min(end, next)
+                let m = pieceEnd.timeIntervalSince(start) / 60
+                let k = dayKey(start)
+                if m > 0 || start == a {
+                    var d = map[k] ?? Day(key: k, minutes: 0, visits: 0, open: false)
+                    d.minutes += max(0, m)
+                    if start == a { d.visits += 1 }
+                    d.open = d.open || (v.isOpen && pieceEnd >= end)
+                    map[k] = d
+                }
+                start = pieceEnd
+            } while start < end
         }
         return map.values.sorted { $0.key > $1.key }
     }
+
+    public static func days(_ r: OfficeReport, now: Date) -> [Day] { days(r.visits, now: now) }
 
     public struct Week: Hashable, Sendable, Identifiable {
         /// Monday, "yyyy-MM-dd".
@@ -95,9 +115,11 @@ public enum OfficeCalc {
         return dayKey(start.addingTimeInterval(12 * 3600))
     }
 
-    /// The last `count` weeks, newest first, including weeks with no office days.
-    public static func weeks(_ r: OfficeReport, now: Date, count: Int = 4) -> [Week] {
-        let all = days(r, now: now)
+    /// The last `count` weeks, newest first, including weeks with no days there.
+    public static func weeks(_ r: OfficeReport, now: Date, count: Int = 4) -> [Week] { weeks(r.visits, now: now, count: count) }
+
+    public static func weeks(_ visits: [OfficeVisit], now: Date, count: Int = 4) -> [Week] {
+        let all = days(visits, now: now)
         var mon = monday(of: dayKey(now))
         var out: [Week] = []
         for _ in 0..<count {
@@ -107,13 +129,17 @@ public enum OfficeCalc {
         return out
     }
 
-    public static func today(_ r: OfficeReport, now: Date) -> Day? {
-        days(r, now: now).first { $0.key == dayKey(now) }
+    public static func today(_ r: OfficeReport, now: Date) -> Day? { today(r.visits, now: now) }
+
+    public static func today(_ visits: [OfficeVisit], now: Date) -> Day? {
+        days(visits, now: now).first { $0.key == dayKey(now) }
     }
 
-    /// When the open visit started, if he's in now.
-    public static func inSince(_ r: OfficeReport) -> Date? {
-        r.visits.first(where: \.isOpen)?.arrivedDate
+    /// When the open visit started, if he's there now.
+    public static func inSince(_ r: OfficeReport) -> Date? { inSince(r.visits) }
+
+    public static func inSince(_ visits: [OfficeVisit]) -> Date? {
+        visits.first(where: \.isOpen)?.arrivedDate
     }
 
     /// "5 h 24 m", "45 m".

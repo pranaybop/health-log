@@ -54,4 +54,30 @@ final class OfficeTests: XCTestCase {
         XCTAssertEqual(OfficeCalc.hm(305), "5 h 5 m")
         XCTAssertEqual(OfficeCalc.hm(45), "45 m")
     }
+
+    func testHomeNightIsSplitAtMidnight() throws {
+        // Home 4:05 PM Mon to 8:15 AM Tue (Central): 7 h 55 m on Monday, 8 h 15 m on Tuesday.
+        let r = try report(#"{"visits":[],"home_visits":[{"id":"h","arrived_at":"2026-11-23T22:05:00Z","left_at":"2026-11-24T14:15:00Z","minutes":970}]}"#)
+        let days = OfficeCalc.days(r.home, now: at("2026-11-24T20:00:00Z"))
+        XCTAssertEqual(days.map(\.key), ["2026-11-24", "2026-11-23"])
+        XCTAssertEqual(days[0].minutes, 495, accuracy: 0.01)
+        XCTAssertEqual(days[1].minutes, 475, accuracy: 0.01)
+        XCTAssertEqual(days[1].visits, 1)
+        XCTAssertEqual(days[0].visits, 0)
+        XCTAssertTrue(r.visits.isEmpty)
+    }
+
+    func testOpenHomeVisitTodayOnly() throws {
+        // Home since 2:30 PM CT; at 11:20 PM CT that is 8 h 50 m today.
+        let r = try report(#"{"visits":[],"home_visits":[{"id":"h","arrived_at":"2026-11-24T20:30:00Z","left_at":null,"minutes":null}]}"#)
+        let now = at("2026-11-25T05:20:00Z")
+        XCTAssertEqual(OfficeCalc.inSince(r.home), at("2026-11-24T20:30:00Z"))
+        XCTAssertEqual(try XCTUnwrap(OfficeCalc.today(r.home, now: now)).minutes, 530, accuracy: 0.01)
+    }
+
+    func testOlderServerWithoutHome() throws {
+        let r = try report(#"{"visits":[]}"#)
+        XCTAssertNil(r.homeVisits)
+        XCTAssertTrue(r.home.isEmpty)
+    }
 }
