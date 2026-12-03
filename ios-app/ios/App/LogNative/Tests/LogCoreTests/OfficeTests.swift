@@ -80,4 +80,14 @@ final class OfficeTests: XCTestCase {
         XCTAssertNil(r.homeVisits)
         XCTAssertTrue(r.home.isEmpty)
     }
+
+    func testGymVisits() throws {
+        let r = try report(#"{"visits":[],"home_visits":[],"gym_visits":[{"id":"g","arrived_at":"2026-11-24T23:20:00Z","left_at":"2026-11-25T00:35:00Z","minutes":75}]}"#)
+        let now = at("2026-11-25T05:00:00Z")
+        XCTAssertEqual(r.gym.count, 1)
+        XCTAssertEqual(try XCTUnwrap(OfficeCalc.today(r.gym, now: now)).minutes, 75, accuracy: 0.01)
+        XCTAssertNil(OfficeCalc.inSince(r.gym))
+        XCTAssertEqual(OfficeCalc.weeks(r.gym, now: now, count: 1).first?.officeDays, 1)
+        XCTAssertTrue(try report(#"{"visits":[]}"#).gym.isEmpty)
+    }
 }

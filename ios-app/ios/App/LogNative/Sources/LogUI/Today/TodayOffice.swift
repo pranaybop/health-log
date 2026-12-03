@@ -1,29 +1,46 @@
 import SwiftUI
 import LogCore
 
-/// Time at the office and at home (office-report), read-only, Central time. The office counts
-/// against 6 hours for each office day; home has no target. Shown only to the owner, once the
+/// Time at the office, at home and at the gym (office-report), read-only, Central time. The
+/// office counts against 6 hours for each office day; home and the gym have no target. Shown only to the owner, once the
 /// report has loaded.
 struct TodayOfficeCard: View {
     let report: OfficeReport
     let now: Date
 
     var body: some View {
-        LogCard("Office and home") {
+        LogCard("Office, home and gym") {
             PlaceSection(place: .office, visits: report.visits, now: now)
+                .id("place-office")
             Rectangle().fill(LogColor.hairline).frame(height: 1)
             PlaceSection(place: .home, visits: report.home, now: now)
-            TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home has no target. Central time; a night at home is split at midnight.")
+                .id("place-home")
+            Rectangle().fill(LogColor.hairline).frame(height: 1)
+            PlaceSection(place: .gym, visits: report.gym, now: now)
+                .id("place-gym")
+            TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home and the gym have no target. Central time; a visit past midnight is split between the two days.")
         }
         .accessibilityIdentifier("today.office")
     }
 }
 
 private enum Place {
-    case office, home
-    var title: String { self == .office ? "Office" : "Home" }
-    var empty: String { self == .office ? "No office visits yet." : "No home visits yet." }
-    var here: String { self == .office ? "In since" : "Home since" }
+    case office, home, gym
+    var title: String {
+        switch self { case .office: return "Office"; case .home: return "Home"; case .gym: return "Gym" }
+    }
+    var empty: String {
+        switch self { case .office: return "No office visits yet."; case .home: return "No home visits yet."; case .gym: return "No gym visits yet." }
+    }
+    var here: String {
+        switch self { case .office: return "In since"; case .home: return "Home since"; case .gym: return "At the gym since" }
+    }
+    var notToday: String {
+        switch self { case .office: return "Not in today"; case .home: return "Not home today"; case .gym: return "No gym today" }
+    }
+    var daysLabel: String {
+        switch self { case .office: return "Office days"; case .home: return "Days home"; case .gym: return "Gym days" }
+    }
     var hasTarget: Bool { self == .office }
 }
 
@@ -90,14 +107,14 @@ private struct PlaceSection: View {
     }
 
     private func todayText(_ d: OfficeCalc.Day?) -> String {
-        guard let d else { return place == .office ? "Not in today" : "Not home today" }
+        guard let d else { return place.notToday }
         return place.hasTarget ? "\(OfficeCalc.hm(d.minutes)) of 6 h" : "\(OfficeCalc.hm(d.minutes)) so far"
     }
 
     private func thisWeek(_ w: OfficeCalc.Week) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                StatTile(label: place == .office ? "Office days" : "Days home", value: "\(w.officeDays)", detail: "this week")
+                StatTile(label: place.daysLabel, value: "\(w.officeDays)", detail: "this week")
                 if place.hasTarget {
                     StatTile(label: "Hours", value: OfficeCalc.hm(w.minutes),
                              detail: "of \(Int(w.targetMinutes / 60)) h target",
@@ -117,7 +134,8 @@ private struct PlaceSection: View {
                     if place.hasTarget {
                         bar(d.share, met: d.metTarget, height: 8)
                     } else {
-                        bar(min(1, d.minutes / 1440), met: false, height: 8)
+                        // Home against a whole day; the gym against 2 hours.
+                        bar(min(1, d.minutes / (place == .gym ? 120 : 1440)), met: false, height: 8)
                     }
                     Text(OfficeCalc.hm(d.minutes)).font(.footnote.monospacedDigit())
                         .foregroundStyle(place.hasTarget && d.metTarget ? LogColor.goodInk : LogColor.ink)

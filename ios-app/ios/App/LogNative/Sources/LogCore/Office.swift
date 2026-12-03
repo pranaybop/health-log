@@ -1,9 +1,9 @@
 import Foundation
 
-/// Time at the office and at home, from the office-report Edge Function (log.office_visits and
-/// log.home_visits, written by the Location agent on arrive and leave). Read-only. Days and weeks
-/// are in America/Chicago. The office target is 6 hours for each day there was a visit; home has
-/// no target.
+/// Time at the office, at home and at the gym, from the office-report Edge Function
+/// (log.office_visits, log.home_visits, log.gym_visits, written by the Location agent on arrive
+/// and leave). Read-only. Days and weeks are in America/Chicago. The office target is 6 hours for
+/// each day there was a visit; home and the gym have no target.
 
 public struct OfficeVisit: Codable, Hashable, Sendable, Identifiable {
     @FlexText public var id: String?
@@ -22,6 +22,9 @@ public struct OfficeReport: Codable, Hashable, Sendable {
     /// Home visits (older servers didn't send them).
     public var homeVisits: [OfficeVisit]?
     public var home: [OfficeVisit] { homeVisits ?? [] }
+    /// Gym visits (older servers didn't send them).
+    public var gymVisits: [OfficeVisit]?
+    public var gym: [OfficeVisit] { gymVisits ?? [] }
 
     public static func decode(_ data: Data) throws -> OfficeReport {
         let d = JSONDecoder()
