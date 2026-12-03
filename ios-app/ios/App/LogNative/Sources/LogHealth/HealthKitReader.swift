@@ -23,6 +23,7 @@ final class HealthKitReader: @unchecked Sendable {
         static let cm = HKUnit.meterUnit(with: .centi)
         static let minute = HKUnit.minute()
         static let liter = HKUnit.liter()
+        static let gram = HKUnit.gram()
         static let mmHg = HKUnit.millimeterOfMercury()
     }
 
@@ -40,6 +41,8 @@ final class HealthKitReader: @unchecked Sendable {
             .heartRate, .respiratoryRate, .oxygenSaturation, .bloodPressureSystolic, .bloodPressureDiastolic,
             .bloodGlucose, .bodyTemperature, .basalBodyTemperature, .appleSleepingWristTemperature, .height,
             .flightsClimbed, .distanceCycling, .basalEnergyBurned, .dietaryWater, .dietaryEnergyConsumed,
+            // Food from MyFitnessPal and other apps that write nutrition to Health.
+            .dietaryProtein, .dietaryCarbohydrates, .dietaryFatTotal, .dietaryFiber,
         ]
         for id in moreIds { types.insert(HKQuantityType(id)) }
         types.insert(HKCategoryType(.mindfulSession))
@@ -267,6 +270,10 @@ final class HealthKitReader: @unchecked Sendable {
         async let heartRate = self.stats(.heartRate, Units.perMinute, [.discreteAverage, .discreteMin, .discreteMax], start, end, a, b)
         async let water = self.stats(.dietaryWater, Units.liter, [.cumulativeSum], start, end, a, b)
         async let dietary = self.stats(.dietaryEnergyConsumed, Units.kcal, [.cumulativeSum], start, end, a, b)
+        async let protein = self.stats(.dietaryProtein, Units.gram, [.cumulativeSum], start, end, a, b)
+        async let carbs = self.stats(.dietaryCarbohydrates, Units.gram, [.cumulativeSum], start, end, a, b)
+        async let fat = self.stats(.dietaryFatTotal, Units.gram, [.cumulativeSum], start, end, a, b)
+        async let fiber = self.stats(.dietaryFiber, Units.gram, [.cumulativeSum], start, end, a, b)
         async let exercise = self.quantity(.appleExerciseTime, Units.minute, "minute", start, end, on: d)
         async let stand = self.standHours(start, end, on: d)
         async let vo2 = self.quantity(.vo2Max, Units.vo2, "mL/min/kg", start, end, on: d)
@@ -297,6 +304,10 @@ final class HealthKitReader: @unchecked Sendable {
         s.heartRate = await heartRate
         s.water = await water
         s.dietary = await dietary
+        s.protein = await protein
+        s.carbs = await carbs
+        s.fat = await fat
+        s.fiber = await fiber
         let reads: [Read] = [
             await exercise, await stand, await vo2, await hrv, await sleepRead, await basal, await flights, await cycling,
             await glucose, await bodyTemp, await basalTemp, await wristTemp, await resp, await spo2, await bpRead,

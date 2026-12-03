@@ -77,6 +77,10 @@ public struct HealthWindowSamples: Sendable {
     public var heartRate: [String: HealthDayStat] = [:]
     public var water: [String: HealthDayStat] = [:]
     public var dietary: [String: HealthDayStat] = [:]
+    public var protein: [String: HealthDayStat] = [:]
+    public var carbs: [String: HealthDayStat] = [:]
+    public var fat: [String: HealthDayStat] = [:]
+    public var fiber: [String: HealthDayStat] = [:]
     // Samples, oldest first.
     public var exercise: [HealthSample] = []
     public var stand: [HealthSample] = []

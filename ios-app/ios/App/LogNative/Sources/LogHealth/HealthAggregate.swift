@@ -255,6 +255,11 @@ public enum HealthAggregate {
         for (k, v) in sourceMax(w.cycling, from, to) where v > 0 { metrics.put(k, "cycling_mi", r2(v * mToMi), "mi") }
         for (k, v) in sortedDays(w.water) { if let s = v.sum, s > 0 { metrics.put(k, "water_oz", jsRound(s * lToFlOz), "fl oz") } }
         for (k, v) in sortedDays(w.dietary) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_kcal", jsRound(s), "kcal") } }
+        // Macros only on days with food calories, so the app can use them as that day's food.
+        for (k, v) in sortedDays(w.protein) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_protein_g", r1(s), "g") } }
+        for (k, v) in sortedDays(w.carbs) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_carbs_g", r1(s), "g") } }
+        for (k, v) in sortedDays(w.fat) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_fat_g", r1(s), "g") } }
+        for (k, v) in sortedDays(w.fiber) where w.dietary[k]?.sum ?? 0 > 0 { if let s = v.sum { metrics.put(k, "dietary_fiber_g", r1(s), "g") } }
         for (k, items) in byDay(w.glucose, from, to) {
             let vals = items.map(\.value).filter { $0.isFinite }
             guard !vals.isEmpty, let mean = finiteMean(vals) else { continue }

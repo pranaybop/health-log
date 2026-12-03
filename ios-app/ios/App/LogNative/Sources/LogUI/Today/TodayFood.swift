@@ -80,7 +80,9 @@ struct TodayFoodCard: View {
 
     private func caption(_ t: TodayTargets) -> String {
         let meals: String
-        if let row = m.totals {
+        if let row = m.totals, row.fromHealth {
+            meals = "From Apple Health (MyFitnessPal and other apps)"
+        } else if let row = m.totals {
             let n = Int(row.mealCount ?? Double(m.meals.count))
             meals = "\(MLFmt.count(n, "meal")) logged"
         } else {
