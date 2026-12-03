@@ -170,7 +170,7 @@ public final class LogStore {
         }
     }
 
-    /// Signed in with Google, Apple or email: keep the session, link the passcode log if this phone
+    /// Signed in with Google or email: keep the session, link the passcode log if this phone
     /// has the passcode and the account is new, then load. Returns an error sentence, or nil.
     @discardableResult
     public func signIn(_ result: LogAuth.Result) async -> String? {

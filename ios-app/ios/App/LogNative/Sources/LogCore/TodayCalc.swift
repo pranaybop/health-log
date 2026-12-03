@@ -14,8 +14,8 @@ public struct WeightJourney: Hashable, Sendable {
     public var current: WeightPoint
     public var startLb: Double
     public var goalLb: Double?
-    /// The first weigh-in on or after the tirzepatide start, else the first weigh-in.
-    /// Trends reads it for "change since tirzepatide" in the prescriber report.
+    /// The first weigh-in on or after the journey start, else the first weigh-in.
+    /// Trends reads it for the prescriber report.
     public var sinceTirz: WeightPoint
     /// current - start (negative = down).
     public var changeStart: Double { current.lb - startLb }

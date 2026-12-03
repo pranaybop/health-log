@@ -174,9 +174,8 @@ public final class NativeHealthSync: @unchecked Sendable {
 
     // MARK: History backfill
 
-    /// Walk back through history from yesterday, sending metrics,
-    /// weigh-ins, body composition and workouts (not daily totals: older days of those came from
-    /// the Health export). Saves the cursor after every window; pauses if the app leaves the
+    /// Walk back through history from yesterday, sending daily totals, metrics,
+    /// weigh-ins, body composition and workouts. Saves the cursor after every window; pauses if the app leaves the
     /// foreground and carries on next time. `restart` starts again from yesterday ("Backfill again").
     public func backfill(restart: Bool) async {
         let leaving = await Self.inBackground()
@@ -190,7 +189,7 @@ public final class NativeHealthSync: @unchecked Sendable {
                 try Task.checkCancellation()
                 if await Self.inBackground() { break }
                 let startKey = HealthBackfillState.windowStart(end: endKey, size: b.windowSize)
-                let batch = await collectSafe(startKey, endKey, includeDays: false, weightStart: nil, skipWeights: false)
+                let batch = await collectSafe(startKey, endKey, includeDays: true, weightStart: nil, skipWeights: false)
                 let got = try await send(batch, passcode: code)
                 b.record(startKey: startKey, endKey: endKey, batch: batch, stored: got.values)
                 let progress = b

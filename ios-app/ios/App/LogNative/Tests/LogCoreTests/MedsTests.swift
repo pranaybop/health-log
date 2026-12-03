@@ -72,14 +72,50 @@ final class MedsTests: XCTestCase {
         XCTAssertEqual(lp.projected.last?.at, LogTime.parse("2026-12-13T16:00:00Z"))
     }
 
-    /// With no plan, the next shot is the usual gap after the last (7 days here), repeated, and
-    /// not on or past the planned switch.
+    /// With no plan, the next shot repeats the last shot's compound and amount on the usual gap
+    /// (7 days here), and not on or past the planned switch.
     func testNoPlanUsesUsualGap() throws {
         let bare = try dashboard(plan: [])
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(bare, now: now))
         XCTAssertEqual(lp.projected.map(\.at), [LogTime.parse("2026-11-29T16:00:00Z")!, LogTime.parse("2026-12-06T16:00:00Z")!])
         XCTAssertEqual(lp.projected.map(\.mg), [3, 3])
+        XCTAssertEqual(lp.projected.map(\.compound), ["tirzepatide", "tirzepatide"])
+    }
+
+    /// No open plan row: repeat the last shot, not the protocol's typical dose or a stand-in 3 mg.
+    func testNoPlanRepeatsLastShot() throws {
+        let saved = LogTime.switchStart
+        LogTime.switchStart = nil
+        defer { LogTime.switchStart = saved }
+        let json = """
+        {"doses":[
+          {"taken_at":"2026-11-15T16:00:00Z","compound":"semaglutide","dose_mg":0.5},
+          {"taken_at":"2026-11-22T16:00:00Z","compound":"semaglutide","dose_mg":1}
+        ],"protocol":[{"compound":"semaglutide","status":"active","typical_dose_mg":5}]}
+        """
+        let board = try Dashboard.decode(Data(json.utf8))
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let shots = Analytics.projectedShots(board, now: now, until: now.addingTimeInterval(21 * 86400))
+        XCTAssertEqual(shots.map(\.at), [
+            LogTime.parse("2026-11-29T16:00:00Z")!,
+            LogTime.parse("2026-12-06T16:00:00Z")!,
+            LogTime.parse("2026-12-13T16:00:00Z")!,
+        ])
+        XCTAssertEqual(shots.map(\.mg), [1, 1, 1])
+        XCTAssertEqual(shots.map(\.compound), ["semaglutide", "semaglutide", "semaglutide"])
+    }
+
+    /// A last shot with no compound or a zero amount is not projected.
+    func testNoPlanSkipsMissingCompoundOrAmount() throws {
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        func shots(_ doses: String) throws -> [Shot] {
+            let board = try Dashboard.decode(Data(#"{"doses":[\#(doses)]}"#.utf8))
+            return Analytics.projectedShots(board, now: now, until: now.addingTimeInterval(21 * 86400))
+        }
+        XCTAssertTrue(try shots(#"{"taken_at":"2026-11-22T16:00:00Z","dose_mg":2}"#).isEmpty)
+        XCTAssertTrue(try shots(#"{"taken_at":"2026-11-22T16:00:00Z","compound":"","dose_mg":2}"#).isEmpty)
+        XCTAssertTrue(try shots(#"{"taken_at":"2026-11-22T16:00:00Z","compound":"semaglutide","dose_mg":0}"#).isEmpty)
     }
 
     /// No planned switch must not sample out to the far future.

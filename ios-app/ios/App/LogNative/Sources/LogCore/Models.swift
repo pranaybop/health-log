@@ -102,20 +102,15 @@ public struct MetricPoint: Codable, Hashable, Sendable {
 public struct Workout: Codable, Hashable, Sendable, Identifiable {
     @FlexText public var id: String?
     public var startedAt: String?
-    public var endedAt: String?
     public var activity: String?
     @Flex public var durationMin: Double?
     @Flex public var distanceMi: Double?
-    @Flex public var activeKcal: Double?
     @Flex public var avgHr: Double?
-    public var indoor: Bool?
-    public var source: String?
     public var startedDate: Date? { LogTime.parse(startedAt) }
 }
 
 public struct HealthSpan: Codable, Hashable, Sendable {
     public var firstDay: String?
-    @Flex public var days: Double?
 }
 
 public struct Checkin: Codable, Hashable, Sendable {

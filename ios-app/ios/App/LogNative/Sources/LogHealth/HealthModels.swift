@@ -172,11 +172,11 @@ public struct HealthBatch: Equatable, Sendable {
 
     public init() {}
 
-    /// Rows the backfill counts as "found" (it doesn't send daily totals).
-    public var found: Int { metrics.count + weights.count + body.count + workouts.count }
+    public var found: Int { days.count + metrics.count + weights.count + body.count + workouts.count }
 
     public var foundDays: [String] {
-        let keys = metrics.map(\.day)
+        let keys = days.map(\.day)
+            + metrics.map(\.day)
             + weights.map { LogTime.dayKey($0.at) }
             + body.map { LogTime.dayKey($0.at) }
             + workouts.map { LogTime.dayKey($0.at) }
@@ -198,8 +198,7 @@ public struct HealthSyncResult: Sendable {
 
     /// Everything stored, daily totals included.
     public var stored: Int { days + weights + body + workouts + metrics }
-    /// What the backfill counts as values (it doesn't send daily totals).
-    public var values: Int { weights + body + workouts + metrics }
+    public var values: Int { stored }
 
     public mutating func add(_ other: HealthSyncResult) {
         days += other.days
