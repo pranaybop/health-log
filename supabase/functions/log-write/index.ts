@@ -34,6 +34,8 @@ const ACTIONS = new Set([
   "meal_log",
   "meal_update",
   "meal_delete",
+  "workout_log",
+  "workout_delete",
   "account_setup",
   "regimen_set",
   "regimen_end",
@@ -50,6 +52,8 @@ const PAYLOAD_RPC: Record<string, string> = {
   food_thought_delete: "log_food_thought_delete_for",
   side_effect_delete: "log_side_effect_delete_for",
   measurement_delete: "log_measurement_delete_for",
+  workout_log: "log_workout_log_for",
+  workout_delete: "log_workout_delete_for",
   account_setup: "log_account_setup_for",
   regimen_set: "log_regimen_set_for",
   regimen_end: "log_regimen_end_for",
@@ -434,12 +438,21 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("fiber_g", 0, 150) ||
       checkTime("eaten_at");
   }
+  if (action === "workout_log") {
+    const activity = (asString(payload.activity) ?? "").trim();
+    if (!activity || activity.length > 80) return reject("activity", "invalid_activity");
+    if (!asString(payload.duration_min)) return reject("duration_min", "required");
+    return checkRange("duration_min", 1, 600) ||
+      checkRange("active_kcal", 0, 5000) ||
+      checkTime("started_at");
+  }
   if (
     action === "weight_delete" ||
     action === "meal_delete" ||
     action === "food_thought_delete" ||
     action === "side_effect_delete" ||
-    action === "measurement_delete"
+    action === "measurement_delete" ||
+    action === "workout_delete"
   ) {
     const id = asString(payload.id) ?? "";
     if (!UUID_RE.test(id)) return reject("id", "invalid_id");
