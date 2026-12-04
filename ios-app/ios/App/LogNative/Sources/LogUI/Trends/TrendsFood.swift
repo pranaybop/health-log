@@ -88,7 +88,7 @@ struct TrMaintenanceCard: View {
         for p in m.logged { eatMap[p.key] = p.value }
         let refs: [TrRef] = target.map { [TrRef(value: $0, label: "Target \(TrendsCalc.num($0))")] } ?? []
         var legend: [TrLegendItem] = []
-        if !m.burn.isEmpty { legend.append(TrLegendItem(key: .line(LogColor.s1), label: "Burned, Apple Watch (7-day average)")) }
+        if m.burn.count > 2 { legend.append(TrLegendItem(key: .line(LogColor.s1), label: "Burned, Apple Watch (7-day average)")) }
         if !m.logged.isEmpty { legend.append(TrLegendItem(key: .dot(LogColor.s2), label: "Food logged")) }
         if target != nil { legend.append(TrLegendItem(key: .ref, label: "Calorie target")) }
         var rows: [(String, String)] = [
