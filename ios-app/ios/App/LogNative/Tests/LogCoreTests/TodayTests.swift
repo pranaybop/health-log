@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class TodayTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
@@ -105,5 +106,40 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(q.streak, 0)
         XCTAssertFalse(q.hitToday)
         XCTAssertEqual(q.remaining, 88)
+    }
+
+    func testPagerWindowBoundsAndShift() {
+        XCTAssertEqual(TodayPagerWindow.range(minOffset: -500, selected: 0, radius: 21), -21...0)
+        XCTAssertEqual(TodayPagerWindow.range(minOffset: -10, selected: 0, radius: 21), -10...0)
+        XCTAssertEqual(TodayPagerWindow.range(minOffset: -500, selected: -100, radius: 21), -121...(-79))
+        XCTAssertEqual(TodayPagerWindow.range(minOffset: 0, selected: -5, radius: 21), 0...0)
+
+        let start = TodayPagerWindow.range(minOffset: -500, selected: 0, radius: 21)
+        XCTAssertFalse(TodayPagerWindow.needsShift(current: start, minOffset: -500, selected: 0))
+        XCTAssertFalse(TodayPagerWindow.needsShift(current: start, minOffset: -500, selected: -10))
+        XCTAssertTrue(TodayPagerWindow.needsShift(current: start, minOffset: -500, selected: -16))
+        XCTAssertTrue(TodayPagerWindow.needsShift(current: start, minOffset: -500, selected: -90))
+
+        let short = TodayPagerWindow.range(minOffset: -10, selected: 0, radius: 21)
+        XCTAssertFalse(TodayPagerWindow.needsShift(current: short, minOffset: -10, selected: -10))
+    }
+
+    func testPinnedHeaderInitials() {
+        XCTAssertEqual(TodayPinnedHeader.initials(for: "Pranay Boppana"), "PB")
+        XCTAssertEqual(TodayPinnedHeader.initials(for: "pranay"), "P")
+        XCTAssertEqual(TodayPinnedHeader.initials(for: "  Pranay  K  Boppana "), "PB")
+        XCTAssertNil(TodayPinnedHeader.initials(for: "   "))
+        XCTAssertNil(TodayPinnedHeader.initials(for: nil))
+    }
+
+    @MainActor
+    func testTodayModelCacheServesMultipleDayOffsets() {
+        let today = TodayModelCache.model(for: d, offset: 0, now: clock)
+        let yesterday = TodayModelCache.model(for: d, offset: -1, now: clock)
+        XCTAssertEqual(today.key, "2026-11-24")
+        XCTAssertEqual(yesterday.key, "2026-11-23")
+        XCTAssertTrue(today.isToday)
+        XCTAssertFalse(yesterday.isToday)
+        XCTAssertEqual(today.points.count, yesterday.points.count)
     }
 }
