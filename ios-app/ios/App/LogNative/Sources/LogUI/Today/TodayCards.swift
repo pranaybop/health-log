@@ -111,7 +111,7 @@ struct TodayFeelNow: View {
                     ForEach(strengths) { s in
                         Button {
                             Task {
-                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased()).") {
+                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased())).") {
                                     await CravingNudge.post(strength: Int(s.v), dashboard: m.d)
                                 }
                             }

@@ -48,7 +48,7 @@ struct TodayReadiness: View {
         case 7...: return "Ready to push"
         case 5.5..<7: return "A normal day for you"
         case 4..<5.5: return "A bit below your normal"
-        default: return "Take it easier today"
+        default: return "Take it easier"
         }
     }
 
