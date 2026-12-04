@@ -29,7 +29,6 @@ public struct LogScreen: View {
                 .id("checkin")
                 MLWeighInCard().id("weigh")
                 MLEarnItCard().id("earn")
-                ReminderSettingsCard().id("reminders")
                 Text("More to log")
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(LogColor.ink)
@@ -45,6 +44,14 @@ public struct LogScreen: View {
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
+                Text("Settings")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(LogColor.ink)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 10)
+                    .accessibilityAddTraits(.isHeader)
+                    .id("settings")
+                ReminderSettingsCard().id("reminders")
                 LogCard("Apple Health") {
                     Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
                     HealthSyncPanel()

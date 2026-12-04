@@ -99,9 +99,8 @@ struct TodayBodyCard: View {
                     TileData(label: "Resting HR", value: h.restingHr.map { Fmt.num($0, 0) } ?? "—", detail: "bpm"),
                     TileData(label: "HRV", value: h.hrvMs.map { Fmt.num($0, 0) } ?? "—", detail: "ms"),
                 ])
-                TodayCaption(caption(h))
-                if m.isToday {
-                    HealthSyncPanel(compact: true)
+                if let note = caption(h) {
+                    TodayCaption(note)
                 }
             }
         }
@@ -113,10 +112,10 @@ struct TodayBodyCard: View {
         return m.d.dailyHealth.last(where: { $0.steps != nil || $0.sleepHours != nil || $0.restingHr != nil })
     }
 
-    private func caption(_ h: DailyHealth) -> String {
+    private func caption(_ h: DailyHealth) -> String? {
         if !m.isToday { return "From Apple Health." }
-        if h.day == m.today { return "From Apple Health, today so far." }
-        return "From Apple Health, \(LogTime.shortDate(key: h.day)). Sync to bring in newer days."
+        if h.day == m.today { return nil }
+        return "Latest Apple Health day: \(LogTime.shortDate(key: h.day)). Pull down to refresh."
     }
 }
 
