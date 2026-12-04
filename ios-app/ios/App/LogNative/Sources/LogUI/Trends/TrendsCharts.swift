@@ -118,12 +118,8 @@ struct TrTimeChart: View {
         s.points.filter { $0.at >= t0 && $0.at <= end && $0.value.isFinite }
     }
 
-    var scale: TrNiceScale? {
-        var vals: [Double] = []
-        let viewLo = viewFrom.addingTimeInterval(-86400), viewHi = viewTo.addingTimeInterval(86400)
-        for s in series { vals += visible(s).filter { $0.at >= viewLo && $0.at <= viewHi }.map(\.value) }
-        if vals.isEmpty { for s in series { vals += visible(s).map(\.value) } }
-        for r in refs where r.inDomain && r.value.isFinite { vals.append(r.value) }
+    static func yScale(_ points: [Double], extra: [Double] = [], ticks: Int, yMin: Double? = nil, yMax: Double? = nil, yFloor: Double? = nil) -> TrNiceScale? {
+        var vals = points.filter(\.isFinite) + extra.filter(\.isFinite)
         guard let mn = vals.min(), let mx = vals.max() else { return nil }
         var lo = yMin ?? mn
         var hi = yMax ?? mx
@@ -131,10 +127,18 @@ struct TrTimeChart: View {
         if yMin == nil { lo -= pad }
         if let yFloor { lo = max(yFloor, lo) }
         if yMax == nil { hi += pad }
-        var sc = TrNiceScale(lo, hi, count: yTicks)
+        var sc = TrNiceScale(lo, hi, count: ticks)
         if let yMin { sc.lo = yMin }
         if let yMax { sc.hi = max(yMax, sc.lo + 1e-6) }
         return sc
+    }
+
+    var scale: TrNiceScale? {
+        var vals: [Double] = []
+        let viewLo = viewFrom.addingTimeInterval(-86400), viewHi = viewTo.addingTimeInterval(86400)
+        for s in series { vals += visible(s).filter { $0.at >= viewLo && $0.at <= viewHi }.map(\.value) }
+        if vals.isEmpty { for s in series { vals += visible(s).map(\.value) } }
+        return Self.yScale(vals, extra: refs.filter { $0.inDomain && $0.value.isFinite }.map(\.value), ticks: yTicks, yMin: yMin, yMax: yMax, yFloor: yFloor)
     }
 
     static func nearest(_ pts: [TrendsCalc.Point], _ t: Date) -> TrendsCalc.Point? {

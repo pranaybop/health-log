@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class TrendsTests: XCTestCase {
     typealias T = Analytics.Trends
@@ -30,6 +31,29 @@ final class TrendsTests: XCTestCase {
             "15 food days logged, averaging 2,037 calories.",
             "Dose feel logged on 19 days.",
         ])
+    }
+
+    func testWeightChartProjectionAndGoalLine() {
+        let lastAt = LogTime.parse("2026-11-24T12:00:00Z")!
+        let last = WeightPoint(at: lastAt, lb: 200, trend: 199)
+        let proj = T.Projection(fit: T.LineFit(slope: -0.4, intercept: 200), weekly: -2.8, last: last, base: lastAt)
+        let shown = TrWeightCard.projection(proj, rangeID: "1m", scrolls: false, lastAt: lastAt)
+        XCTAssertNotNil(shown.proj)
+        XCTAssertEqual(shown.end, lastAt.addingTimeInterval(42 * 86400))
+        XCTAssertEqual(shown.points.first?.at, lastAt)
+        XCTAssertEqual(shown.points.last?.at, lastAt.addingTimeInterval(42 * 86400))
+        XCTAssertEqual(shown.points.count, 43)
+
+        let scrolled = TrWeightCard.projection(proj, rangeID: "3m", scrolls: true, lastAt: lastAt)
+        XCTAssertNil(scrolled.proj)
+        XCTAssertNil(scrolled.end)
+        XCTAssertTrue(scrolled.points.isEmpty)
+        XCTAssertNil(TrWeightCard.projection(proj, rangeID: "1y", scrolls: false, lastAt: lastAt).proj)
+
+        XCTAssertFalse(TrWeightCard.showsGoalLine(goal: 160, inDomain: false, onScreen: [200, 210, 205]))
+        XCTAssertTrue(TrWeightCard.showsGoalLine(goal: 205, inDomain: false, onScreen: [200, 210, 205]))
+        XCTAssertTrue(TrWeightCard.showsGoalLine(goal: 170, inDomain: true, onScreen: [200, 210]))
+        XCTAssertFalse(TrWeightCard.showsGoalLine(goal: .nan, inDomain: true, onScreen: [200]))
     }
 
     func testWeightPaceAndProjection() {

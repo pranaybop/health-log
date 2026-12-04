@@ -106,19 +106,12 @@ struct TrWeightCard: View {
         let chartFrom = scrolls ? earliest : startT
         let drawn = scrolls ? m.sm.filter { $0.at >= earliest } : inRange
 
-        // Straight-line projection from the post-dose trend, on the short ranges only.
-        let proj = (r.id == "1m" || r.id == "3m") ? m.proj : nil
-        var t1 = end
-        var projPts: [TrendsCalc.Point] = []
-        if let p = proj {
-            let projEnd = last.at.addingTimeInterval(42 * 86400)
-            t1 = projEnd
-            var t = p.last.at
-            while t <= projEnd {
-                projPts.append(TrendsCalc.Point(at: t, value: p.value(at: t)))
-                t = t.addingTimeInterval(86400)
-            }
-        }
+        // 1M and 3M draw the six-week line only when that range fits. A scrolling window ends
+        // today, so the line would sit in empty space past the window.
+        let projected = Self.projection(m.proj, rangeID: r.id, scrolls: scrolls, lastAt: last.at)
+        let weightEnd = projected.end ?? end
+        let projPts = projected.points
+        let proj = projected.proj
 
         // The compare-with series, drawn as its own chart under the weight (one scale per chart).
         let ov = overlay
@@ -134,12 +127,16 @@ struct TrWeightCard: View {
         ]
         if proj != nil { series.append(TrSeries(id: "proj", kind: .line, color: LogColor.s1, points: projPts, dashed: true)) }
         var refs: [TrRef] = []
+        var showGoal = false
         if let goal = m.goal {
-            refs.append(TrRef(value: goal, label: "Goal \(TrendsCalc.num(goal))", inDomain: r.id != "all" ? abs(goal - last.trend) < 30 : true))
+            let inDomain = r.id == "all" || abs(goal - last.trend) < 30
+            refs.append(TrRef(value: goal, label: "Goal \(TrendsCalc.num(goal))", inDomain: inDomain))
+            let onScreen = inRange.map(\.lb) + inRange.map(\.trend) + projPts.map(\.value)
+            showGoal = Self.showsGoalLine(goal: goal, inDomain: inDomain, onScreen: onScreen)
         }
         var marks: [TrMark] = []
         if m.glp1 >= chartFrom { marks.append(TrMark(at: m.glp1, label: LogTime.journeyName)) }
-        if let reta = m.reta, reta >= chartFrom && reta <= t1 { marks.append(TrMark(at: reta, label: "Reta")) }
+        if let reta = m.reta, reta >= chartFrom && reta <= weightEnd { marks.append(TrMark(at: reta, label: "Reta")) }
 
         let byTime = m.byTime
         let scrub: (TrendsCalc.Point, [String: TrendsCalc.Point]) -> TrScrub = { p, _ in
@@ -164,7 +161,7 @@ struct TrWeightCard: View {
             TrLegendItem(key: .line(LogColor.s1), label: "Smoothed trend"),
         ]
         if proj != nil { legend.append(TrLegendItem(key: .dashed(LogColor.s1), label: "Straight-line projection")) }
-        if m.goal != nil { legend.append(TrLegendItem(key: .ref, label: "Goal")) }
+        if showGoal { legend.append(TrLegendItem(key: .ref, label: "Goal")) }
 
         var ovNote: String?
         if let ov {
@@ -198,7 +195,7 @@ struct TrWeightCard: View {
             .onAppear { if !ranges.contains(where: { $0.id == rangeID }) { rangeID = "3m" } }
 
             if inRange.count >= 2 {
-                TrTimeChart(t0: chartFrom, t1: t1, series: series, refs: refs, marks: marks, height: 220, yTicks: 5,
+                TrTimeChart(t0: chartFrom, t1: weightEnd, series: series, refs: refs, marks: marks, height: 220, yTicks: 5,
                             snap: "trend", readout: readout, scrub: scrub, aria: "Weight, \(r.label) range",
                             scrollWindow: scrolls ? end.timeIntervalSince(startT) : nil,
                             scrollInitialEnd: end)
@@ -225,10 +222,10 @@ struct TrWeightCard: View {
             if let ov, !ovPts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     TrSubHead("\(ov.title), \(ovWeekly ? "weekly average" : "7-day average")", key: .line(TrColor.series(ov.color)))
-                    TrTimeChart(t0: startT, t1: t1,
+                    TrTimeChart(t0: startT, t1: end,
                                 series: [TrSeries(id: "ov", kind: .line, color: TrColor.series(ov.color), points: ovPts.map { TrendsCalc.Point(at: $0.at, value: $0.value, key: $0.key) }, endDot: true)],
                                 height: 110, yTicks: 3, yFloor: ov.zero ? 0 : nil, fmtY: { ov.axis($0) }, snap: "ov",
-                                readout: (ov.text(ovPts[ovPts.count - 1].value), "Latest \(avgWord). Same dates as the weight chart."),
+                                readout: (ov.text(ovPts[ovPts.count - 1].value), "Latest \(avgWord), through today."),
                                 scrub: { p, _ in (ov.text(p.value), "\(ovWeekly ? "Week of \(TrendsCalc.short(p.key))" : LogTime.weekdayDate(p.at)), \(avgWord)") },
                                 aria: "\(ov.title) under the weight chart")
                 }
@@ -256,6 +253,24 @@ struct TrWeightCard: View {
             }
             TrDisclosure(title: "Recent weigh-ins", headers: ["Date", "Weight", "Trend"], rows: m.recent)
         }
+    }
+
+    static func projection(_ proj: TrendsCalc.Projection?, rangeID: String, scrolls: Bool, lastAt: Date) -> (proj: TrendsCalc.Projection?, end: Date?, points: [TrendsCalc.Point]) {
+        guard rangeID == "1m" || rangeID == "3m", !scrolls, let proj else { return (nil, nil, []) }
+        let projEnd = lastAt.addingTimeInterval(42 * 86400)
+        var points: [TrendsCalc.Point] = []
+        var t = proj.last.at
+        while t <= projEnd {
+            points.append(TrendsCalc.Point(at: t, value: proj.value(at: t)))
+            t = t.addingTimeInterval(86400)
+        }
+        return (proj, projEnd, points)
+    }
+
+    /// The goal rule is drawn when the axis includes it, or when it already sits inside the weights on screen.
+    static func showsGoalLine(goal: Double, inDomain: Bool, onScreen: [Double]) -> Bool {
+        guard goal.isFinite, let sc = TrTimeChart.yScale(onScreen, extra: inDomain ? [goal] : [], ticks: 5) else { return false }
+        return goal >= sc.lo && goal <= sc.hi
     }
 }
 

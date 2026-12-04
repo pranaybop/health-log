@@ -75,9 +75,10 @@ struct TrMaintenanceCard: View {
             : m.watch != nil ? "Apple Watch, burned per day over the last 4 full weeks"
             : "Needs a week of Apple Watch days or two weeks of food logs"
         var series: [TrSeries] = []
+        let burnAverage = m.burn.count > 2
         if !m.burn.isEmpty {
             series.append(TrSeries(id: "burn", kind: .dots, color: LogColor.s1, points: m.burn, faint: true, radius: 2.5))
-            if m.burn.count > 2 {
+            if burnAverage {
                 series.append(TrSeries(id: "burnS", kind: .smooth, color: LogColor.s1, points: TrendsCalc.rolling(m.burn, days: 7), endDot: true))
             }
         }
@@ -88,7 +89,7 @@ struct TrMaintenanceCard: View {
         for p in m.logged { eatMap[p.key] = p.value }
         let refs: [TrRef] = target.map { [TrRef(value: $0, label: "Target \(TrendsCalc.num($0))")] } ?? []
         var legend: [TrLegendItem] = []
-        if !m.burn.isEmpty { legend.append(TrLegendItem(key: .line(LogColor.s1), label: "Burned, Apple Watch (7-day average)")) }
+        if burnAverage { legend.append(TrLegendItem(key: .line(LogColor.s1), label: "Burned, Apple Watch (7-day average)")) }
         if !m.logged.isEmpty { legend.append(TrLegendItem(key: .dot(LogColor.s2), label: "Food logged")) }
         if target != nil { legend.append(TrLegendItem(key: .ref, label: "Calorie target")) }
         var rows: [(String, String)] = [
