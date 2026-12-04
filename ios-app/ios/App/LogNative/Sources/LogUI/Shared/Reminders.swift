@@ -146,18 +146,7 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
         #if DEBUG
         if ScriptedReminders.active { return ScriptedReminders.authorize() }
         #endif
-        let center = UNUserNotificationCenter.current()
-        let status = await center.notificationSettings().authorizationStatus
-        switch status {
-        case .authorized, .provisional, .ephemeral:
-            return true
-        case .denied:
-            return false
-        case .notDetermined:
-            return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-        @unknown default:
-            return false
-        }
+        return await NotificationAuth.authorize()
     }
 
     public func authorization() async -> UNAuthorizationStatus {
@@ -315,6 +304,12 @@ final class ReminderModel {
     func setCheckin(_ on: Bool) async { await set(on) { $0.checkin = on } }
     func setWeigh(_ on: Bool) async { await set(on) { $0.weighIn = on } }
 
+    func setCravingTips(_ on: Bool) async -> Bool {
+        if on { allowed = await ReminderScheduler.shared.authorize(); guard allowed == true else { return false } }
+        CravingNudge.enabled = on
+        return on
+    }
+
     func enableShot() async {
         guard await ReminderScheduler.shared.authorize() else {
             allowed = false
@@ -453,7 +448,9 @@ struct CravingTipsRow: View {
     @State private var on = CravingNudge.enabled
 
     var body: some View {
-        Toggle(isOn: Binding(get: { on }, set: { on = $0; CravingNudge.enabled = $0 })) {
+        Toggle(isOn: Binding(get: { on }, set: { value in
+            Task { @MainActor in on = await ReminderModel.shared.setCravingTips(value) }
+        })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Craving tips").foregroundStyle(LogColor.ink)
                 Text("When you log a strong pull or craving: why you might be hungry, and one thing to try")

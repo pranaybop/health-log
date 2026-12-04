@@ -2,9 +2,18 @@ import Foundation
 import UserNotifications
 import LogCore
 
-/// Posts CravingCoach's tip as a notification when a strong pull or craving is logged, from
-/// Today, the hunger Live Activity, or Siri. Off with Log › Reminders › Craving tips; silent
-/// when notifications aren't allowed (it never asks by itself).
+public enum NotificationAuth {
+    public static func authorize() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return true
+        case .notDetermined: return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        default: return false
+        }
+    }
+}
+
+/// CravingCoach's tip when a strong pull or craving is logged. Off under Log › Reminders › Craving tips.
 public enum CravingNudge {
     public static let enabledKey = "log.cravingTips"
 
@@ -15,9 +24,7 @@ public enum CravingNudge {
 
     public static func post(strength: Int, dashboard: Dashboard?, now: Date = Date()) async {
         guard enabled, let tip = CravingCoach.tip(dashboard, strength: strength, now: now) else { return }
-        let center = UNUserNotificationCenter.current()
-        let status = await center.notificationSettings().authorizationStatus
-        guard status == .authorized || status == .provisional || status == .ephemeral else { return }
+        guard await NotificationAuth.authorize() else { return }
         let c = UNMutableNotificationContent()
         c.title = tip.title
         c.body = tip.body
@@ -25,6 +32,6 @@ public enum CravingNudge {
         c.threadIdentifier = "log.craving"
         let req = UNNotificationRequest(identifier: "log.craving.\(Int(now.timeIntervalSince1970))", content: c,
                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
-        try? await center.add(req)
+        try? await UNUserNotificationCenter.current().add(req)
     }
 }

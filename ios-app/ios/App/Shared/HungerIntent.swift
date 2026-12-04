@@ -3,6 +3,14 @@ import AppIntents
 import LogCore
 import LogActivity
 
+func logFoodThought(_ strength: Int, _ credential: LogCredential) async throws {
+    let r = try await LogAPI.write("food_thought", payload: ["strength": strength], credential: credential)
+    if (r["ok"] as? Bool) == false { throw LogError.server("Log didn't take that.") }
+    await HungerActivity.appendNow(strength: strength)
+    await LogStore.shared.refresh()
+    await CravingNudge.post(strength: strength, dashboard: await LogStore.shared.dashboard)
+}
+
 /// The hunger Live Activity's buttons: log a food thought (the same food_thought write as
 /// Today's "Thinking about food?" buttons). Compiled into both the app and the LogWidgets
 /// extension so the system can find it; as a LiveActivityIntent it always runs in the app's
@@ -20,12 +28,7 @@ struct LogFoodThoughtIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         let s = max(1, min(3, strength))
         guard let credential = await LogCredentials.shared.current() else { return .result() }
-        _ = try? await LogAPI.write("food_thought", payload: ["strength": s], credential: credential)
-        await HungerActivity.appendNow(strength: s)
-        // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
-        await LogStore.shared.refresh()
-        let d = await MainActor.run { LogStore.shared.dashboard }
-        await CravingNudge.post(strength: s, dashboard: d)
+        try await logFoodThought(s, credential)
         return .result()
     }
 }
