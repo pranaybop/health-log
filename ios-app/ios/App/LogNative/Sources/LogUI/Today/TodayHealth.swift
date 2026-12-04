@@ -122,7 +122,7 @@ struct TodayBodyCard: View {
 // MARK: Macros and meals
 
 /// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
-/// it opens Log in Grok Bot (unless Account says otherwise); everyone else describes the meal in
+/// it opens Log in OpenBot (unless Account says otherwise); everyone else describes the meal in
 /// the app. openURL calls UIApplication.open and says whether it was accepted, so this doesn't use
 /// canOpenURL and doesn't need LSApplicationQueriesSchemes.
 struct LogMealButton: View {
@@ -142,7 +142,7 @@ struct LogMealButton: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(LogColor.accent)
-            .accessibilityHint(store.mealLoggingInApp ? "Describe a meal to log it" : "Opens Log in Grok Bot")
+            .accessibilityHint(store.mealLoggingInApp ? "Describe a meal to log it" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             if unavailable {
                 Text(LogBot.unavailableMessage)
