@@ -21,7 +21,12 @@ public enum StorageCleanup {
             paths.append(caches.appendingPathComponent("mlx", isDirectory: true))
         }
         if let tmp = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil) {
-            paths.append(contentsOf: tmp)
+            for url in tmp {
+                let name = url.lastPathComponent
+                let export = (name.hasPrefix("log-prescriber-") && name.hasSuffix(".csv"))
+                    || (name.hasPrefix("log-") && name.hasSuffix(".json"))
+                if export { paths.append(url) }
+            }
         }
         for p in paths where fm.fileExists(atPath: p.path) {
             try? fm.removeItem(at: p)

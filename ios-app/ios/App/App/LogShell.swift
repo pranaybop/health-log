@@ -61,7 +61,7 @@ final class ShellTabBarController: UITabBarController {
         selectedIndex = start
 
         Task { await store.start() }
-        // Refresh on foreground return, after writes, and every 5 minutes while open (ETag/304 skips unchanged data).
+        // Refresh on foreground return and every 5 minutes while open (ETag/304 skips unchanged data).
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -87,9 +87,11 @@ final class ShellTabBarController: UITabBarController {
         guard appLock == nil else { return }
         let cover = NativeScreens.makeAppLock { [weak self] in
             self?.appUnlockedOnce = true
+            self?.removePrivacyCover()
+            // Sign-in is presented on this cover. Dismissing the cover dismisses it too.
+            if let cover = self?.appLock, self?.lockScreen?.presentingViewController === cover { return }
             self?.appLock?.dismiss(animated: true)
             self?.appLock = nil
-            self?.removePrivacyCover()
         }
         appLock = cover
         var top: UIViewController = self
@@ -159,13 +161,20 @@ final class ShellTabBarController: UITabBarController {
     private func presentLock() {
         guard lockScreen == nil, view.window != nil else { return }
         let lock = NativeScreens.makeLockScreen(store: store)
-        lockScreen = lock
-        present(lock, animated: false)
+        var top: UIViewController = self
+        while let presented = top.presentedViewController { top = presented }
+        top.present(lock, animated: false)
+        if lock.presentingViewController != nil { lockScreen = lock }
     }
 
     private func dismissLock() {
         guard let lock = lockScreen, !store.needsOnboarding, !store.isLocked else { return }
-        lock.dismiss(animated: true)
+        if let cover = appLock, lock.presentingViewController === cover {
+            appLock = nil
+            cover.dismiss(animated: true)
+        } else {
+            lock.dismiss(animated: true)
+        }
         lockScreen = nil
     }
 }
