@@ -22,7 +22,7 @@ public struct TodayScreen: View {
     private var now: Date { TodayDebug.now ?? Date() }
 
     public var body: some View {
-        let model: TodayModel? = store.dashboard.map { TodayModel($0, offset: dayOffset, now: now) }
+        let model: TodayModel? = store.dashboard.map { TodayModelCache.model(for: $0, offset: dayOffset, now: now) }
         ScrollViewReader { proxy in
             ScreenScaffold(model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today",
                            subtitle: model.map { LogTime.longDate(LogTime.noon($0.key), now: $0.now) }) {
@@ -59,7 +59,7 @@ public struct TodayScreen: View {
     // MARK: Layout
 
     @ViewBuilder private func content(_ m: TodayModel) -> some View {
-        TodayWeekStrip(key: m.key, today: m.today, earliest: m.earliest, logged: Analytics.loggedDays(m.d), now: m.now,
+        TodayWeekStrip(key: m.key, today: m.today, earliest: m.earliest, logged: m.loggedDays, now: m.now,
                        select: { k in go(to: LogTime.dayDiff(k, m.today), m) },
                        openMonth: { monthOpen = true })
             .id("week")
@@ -299,13 +299,31 @@ public struct TodayScreen: View {
     }
 }
 
-/// What the Today cards need for the day showing, worked out once per redraw.
+/// Caches TodayModel by payload + dayOffset + minute so UI state changes (toasts, sheets,
+/// toggles) don't re-run smoothing, calorie plan, and logged-day scans on every render.
+@MainActor
+enum TodayModelCache {
+    private static var stamp = ""
+    private static var cached: TodayModel?
+
+    static func model(for d: Dashboard, offset: Int, now: Date) -> TodayModel {
+        let key = "\(d.asOf ?? "")|\(d.weights.count)|\(d.meals.count)|\(d.doses.count)|\(d.foodThoughts.count)|\(d.sideEffects.count)|\(d.checkins.count)|\(d.dailyTotals.count)|\(d.goals.count)|\(offset)|\(LogTime.today(now))|\(Int(now.timeIntervalSince1970 / 60))"
+        if key == stamp, let cached { return cached }
+        let m = TodayModel(d, offset: offset, now: now)
+        stamp = key
+        cached = m
+        return m
+    }
+}
+
+/// What the Today cards need for the day showing, worked out once per payload/day.
 struct TodayModel {
     let d: Dashboard
     let now: Date
     let today: String
     let key: String
     let earliest: String
+    let loggedDays: Set<String>
     /// Offsets run from minOffset (the first logged day) to 0 (today).
     let minOffset: Int
     let offset: Int
@@ -330,6 +348,7 @@ struct TodayModel {
         self.today = today
         let earliest = Analytics.earliestDay(d, now: now)
         self.earliest = earliest
+        self.loggedDays = Analytics.loggedDays(d)
         let minOffset = min(0, LogTime.dayDiff(earliest, today))
         self.minOffset = minOffset
         let offset = max(minOffset, min(0, requested))

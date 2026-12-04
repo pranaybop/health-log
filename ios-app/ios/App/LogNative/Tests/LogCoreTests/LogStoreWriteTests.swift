@@ -22,6 +22,7 @@ final class LogStoreWriteTests: XCTestCase {
         store.healthSync = nil
         store.isRefreshing = false
         store.refreshAgain = false
+        store.lastETag = nil
         store.credentialOverride = .passcode("test")
         store.isLocked = false
     }
@@ -30,6 +31,7 @@ final class LogStoreWriteTests: XCTestCase {
         store.healthSync = nil
         store.credentialOverride = nil
         store.refreshAgain = false
+        store.lastETag = nil
         store.isRefreshing = false
         store.isLocked = true
         ScriptedURL.reset()
@@ -129,6 +131,30 @@ final class LogStoreWriteTests: XCTestCase {
         extra?.finish(.success((200, dashboard("2026-11-28T03:00:00Z"))))
         XCTAssertNil(extra)
         XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T02:00:00Z")
+    }
+
+    /// Saves ETag on 200, sends If-None-Match on the next refresh, and keeps current dashboard on 304.
+    func testRefreshUsesETagAndHandles304NotModified() async throws {
+        let r1 = Task { await self.store.refresh() }
+        let job1 = try await nextJob()
+        XCTAssertEqual(job1.url.lastPathComponent, "log-dashboard")
+        XCTAssertNil(job1.headers["If-None-Match"])
+        job1.finishWithHeaders(.success((200, dashboard("2026-11-28T10:00:00Z"), ["ETag": "W/\"abc123\""])))
+        await r1.value
+        XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T10:00:00Z")
+        XCTAssertEqual(store.lastETag, "W/\"abc123\"")
+        XCTAssertFalse(store.refreshFailed)
+        XCTAssertFalse(store.fromCache)
+
+        let r2 = Task { await self.store.refresh() }
+        let job2 = try await nextJob()
+        XCTAssertEqual(job2.url.lastPathComponent, "log-dashboard")
+        XCTAssertEqual(job2.headers["If-None-Match"], "W/\"abc123\"")
+        job2.finishWithHeaders(.success((304, Data(), ["ETag": "W/\"abc123\""])))
+        await r2.value
+        XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T10:00:00Z")
+        XCTAssertFalse(store.refreshFailed)
+        XCTAssertFalse(store.fromCache)
     }
 
     /// Weigh-ins and doses queue offline and preserve the time they were logged.
@@ -283,7 +309,16 @@ private final class Gate: @unchecked Sendable {
 private final class ScriptedURL: URLProtocol, @unchecked Sendable {
     struct Job {
         let url: URL
-        let finish: (Result<(Int, Data), Error>) -> Void
+        let headers: [String: String]
+        let finishWithHeaders: (Result<(Int, Data, [String: String]), Error>) -> Void
+        var finish: (Result<(Int, Data), Error>) -> Void {
+            { result in
+                switch result {
+                case .success(let (s, d)): finishWithHeaders(.success((s, d, [:])))
+                case .failure(let e): finishWithHeaders(.failure(e))
+                }
+            }
+        }
     }
 
     private final class Waiter {
@@ -357,13 +392,16 @@ private final class ScriptedURL: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
-        let job = Job(url: url) { result in
+        let reqHeaders = request.allHTTPHeaderFields ?? [:]
+        let job = Job(url: url, headers: reqHeaders) { result in
             DispatchQueue.global(qos: .userInitiated).async {
                 switch result {
                 case .failure(let error):
                     client?.urlProtocol(self, didFailWithError: error)
-                case .success(let (status, data)):
-                    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+                case .success(let (status, data, extraHeaders)):
+                    var allHeaders = ["Content-Type": "application/json"]
+                    for (k, v) in extraHeaders { allHeaders[k] = v }
+                    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: allHeaders)!
                     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                     client?.urlProtocol(self, didLoad: data)
                     client?.urlProtocolDidFinishLoading(self)
