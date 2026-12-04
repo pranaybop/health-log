@@ -43,6 +43,14 @@ struct TodayFoodCard: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let totals = m.totals, (totals.proteinG ?? 0) > 0 || (totals.carbsG ?? 0) > 0 || (totals.fatG ?? 0) > 0 {
+                    MacroDotRow(
+                        proteinG: totals.proteinG ?? 0,
+                        carbsG: totals.carbsG ?? 0,
+                        fatG: totals.fatG ?? 0,
+                        proteinTarget: t.protein
+                    )
+                }
                 if m.isToday {
                     TodayTargetCoach(m: m, targets: t) { c, p in
                         message = nil

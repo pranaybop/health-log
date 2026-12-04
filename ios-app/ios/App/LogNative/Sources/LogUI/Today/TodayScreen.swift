@@ -14,6 +14,8 @@ public struct TodayScreen: View {
     @State private var checkinDay: CheckinDay?
     @State private var monthOpen = false
     @State private var showAccount = false
+    @State private var showAsk = false
+    @State private var showQuickMeal = false
     @State private var toast: ToastItem?
     @State private var busy = false
     @State private var saves = 0
@@ -49,9 +51,25 @@ public struct TodayScreen: View {
         }
         .background(LogColor.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let model {
+                TodayFloatingDock(
+                    openAsk: { showAsk = true },
+                    logMeal: { showQuickMeal = true },
+                    openCheckin: { checkinDay = CheckinDay(key: model.key, isToday: model.isToday) },
+                    openLogTab: { TodayTabs.select(3) }
+                )
+            }
+        }
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
+        .sheet(isPresented: $showAsk) {
+            if let dashboard = store.dashboard {
+                TodayAskSheet(dashboard: dashboard).environment(store)
+            }
+        }
+        .sheet(isPresented: $showQuickMeal) { MealSheet().environment(store) }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
         .sheet(isPresented: $monthOpen) {
             if let model {
@@ -121,14 +139,13 @@ public struct TodayScreen: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: LogMetric.stack) {
-                    TodayWeekStrip(key: m.key, today: m.today, earliest: m.earliest, logged: m.loggedDays, now: m.now,
-                                   select: { k in go(to: LogTime.dayDiff(k, m.today), m) })
-                        .id("week")
-                    dayBody(m)
+                    dayBody(m, scrollTo: { id in
+                        withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
+                    })
                 }
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.top, 4)
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             }
             .refreshable { await store.refresh(syncHealth: true) }
             .task(id: m.offset == dayOffset) {
@@ -139,57 +156,95 @@ public struct TodayScreen: View {
         }
     }
 
-    private func dayBody(_ m: TodayModel) -> some View {
-        VStack(alignment: .leading, spacing: LogMetric.stack) {
+    private func dayBody(_ m: TodayModel, scrollTo: @escaping (String) -> Void) -> some View {
+        let readiness = ReadinessCache.day(m.key, in: m.d)
+        return VStack(alignment: .leading, spacing: LogMetric.stack) {
+            TodayHeroRings(
+                m: m,
+                readiness: readiness,
+                onTapCalories: { scrollTo("food") },
+                onTapReadiness: {
+                    if readiness != nil {
+                        TrendsRouter.open("body", card: "readiness")
+                    } else {
+                        scrollTo("readiness")
+                    }
+                },
+                onTapSleep: { scrollTo("sleep") },
+                onTapDrug: { TodayTabs.select(1) }
+            )
+            .id("rings")
+
+            TodayDailySummary(m: m, readiness: readiness, updatedAt: store.dataTime) {
+                showAsk = true
+            }
+            .id("summary")
+
+            TodaySectionHeader("Weight")
             TodayHero(m: m).id("hero")
             if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
                 TodayMaintenanceCard(hold: hold).id("maintenance")
             }
-            if let r = ReadinessCache.day(m.key, in: m.d) {
+
+            if let r = readiness {
+                TodaySectionHeader("Recovery & Readiness")
                 TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d), isToday: m.isToday)
                     .id("readiness")
             } else {
                 // Readiness already lists these signals against your normal.
                 let checks = Analytics.offNormal(m.d, on: m.key)
                 if TodayOffNormal.shows(checks) {
+                    TodaySectionHeader("Recovery & Readiness")
                     TodayOffNormal(checks: checks).id("offnormal")
                 }
             }
+
             if m.isToday {
                 TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
             }
+
+            TodaySectionHeader("Nutrition")
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
+            if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
+                UnderEatingCard(low: low).id("undereating")
+            }
+
             if m.isToday {
+                TodaySectionHeader("Office & Habits")
                 TodayHabitsCard(m: m).id("habits")
             }
             if m.isToday, let office = store.office {
                 TodayOfficeCard(report: office, now: m.now).id("office")
             }
-            if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
-                UnderEatingCard(low: low).id("undereating")
-            }
-            if m.isToday {
-                ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
-                    RegimenCard(status: s, compact: true).id("regimen")
-                }
-            }
-            if TodayCheckinNudge.shows(m) {
-                TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
-            }
-            if TodayFeelNow.shows(m) {
-                TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
-            }
-            if m.isToday {
-                TodayRemindersPrompt().id("reminders")
-                TodayMedSummary(m: m).id("meds")
-                if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
-                    TodaySwitchReview(r: r).id("switchReview")
-                }
-            } else if TodayDayMeds.shows(m) {
-                TodayDayMeds(m: m).id("meds")
-            }
+
             Group {
+                if m.isToday {
+                    ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
+                        RegimenCard(status: s, compact: true).id("regimen")
+                    }
+                }
+                if TodayCheckinNudge.shows(m) {
+                    TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
+                }
+                if TodayFeelNow.shows(m) {
+                    TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
+                }
+                if m.isToday {
+                    TodayRemindersPrompt().id("reminders")
+                    TodaySectionHeader("Medication")
+                    TodayMedSummary(m: m).id("meds")
+                    if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
+                        TodaySwitchReview(r: r).id("switchReview")
+                    }
+                } else if TodayDayMeds.shows(m) {
+                    TodaySectionHeader("Medication")
+                    TodayDayMeds(m: m).id("meds")
+                }
+            }
+
+            Group {
+                TodaySectionHeader("Health Monitor")
                 TodaySleepCard(m: m).id("sleep")
                 TodayBodyCard(m: m).id("body")
             }

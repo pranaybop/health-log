@@ -26,6 +26,10 @@ public struct LogCard<Content: View, Accessory: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(LogMetric.cardPad)
         .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+        )
     }
 }
 

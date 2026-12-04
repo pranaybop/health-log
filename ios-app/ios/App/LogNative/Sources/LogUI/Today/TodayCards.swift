@@ -381,7 +381,16 @@ struct TodayMedSummary: View {
         LogCard("Medication") {
             TodayLink("Details") { TodayTabs.select(1) }
         } content: {
+            let peak = TodayHeroMetrics.drugPeakReference(d: d, current: level, refTime: m.now)
             MedLevel(level: level, detail: "Estimated in your system now, from a half-life model")
+            if level > 0.04, peak > 0 {
+                let share = min(1, level / peak)
+                SegmentedMeterBar(
+                    share: share,
+                    color: LogColor.ringDrug,
+                    valueLabel: "\(Int((share * 100).rounded()))%"
+                )
+            }
             VStack(spacing: 0) {
                 if let last, last.id != nil {
                     Button { editing = true } label: {
