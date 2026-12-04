@@ -32,7 +32,7 @@ struct MLWorkoutForm: View {
     }
 
     var body: some View {
-        MLFold("Workout", hint: "Strength or cardio when Watch wasn’t worn", open: $open) {
+        MLFold("Workout", hint: "Strength or cardio when Watch wasn’t worn", icon: "figure.strengthtraining.traditional", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Activity") {
                     Picker("Activity", selection: $activity) {
@@ -69,7 +69,8 @@ struct MLWorkoutForm: View {
                                     Image(systemName: "trash")
                                         .font(.footnote.weight(.semibold))
                                         .foregroundStyle(LogColor.critInk)
-                                        .padding(6)
+                                        .frame(width: 36, height: 36)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(busy)

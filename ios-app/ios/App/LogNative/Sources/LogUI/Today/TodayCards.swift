@@ -104,14 +104,16 @@ struct TodayFeelNow: View {
             }
         } else {
             LogCard("Thinking about food?") {
-                TodayLink(effectOpen ? "Close" : "Side effect?") { effectOpen.toggle() }
+                TodayLink(effectOpen ? "Close" : "Side effect?") {
+                    withAnimation(.snappy(duration: 0.25)) { effectOpen.toggle() }
+                }
             } content: {
                 TodayCaption("Tap when it happens. It shows when food noise peaks in your week.")
                 HStack(spacing: 8) {
                     ForEach(strengths) { s in
                         Button {
                             Task {
-                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased()).") {
+                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased())).") {
                                     await CravingNudge.post(strength: Int(s.v), dashboard: m.d)
                                 }
                             }
@@ -124,6 +126,11 @@ struct TodayFeelNow: View {
                                 .padding(.horizontal, 6)
                                 .background(s.v == 3 ? AnyShapeStyle(LogColor.s2.opacity(0.18)) : AnyShapeStyle(LogColor.surface2),
                                             in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous)
+                                        .strokeBorder(s.v == 3 ? LogColor.s2.opacity(0.35) : LogColor.cardBorder.opacity(0.45), lineWidth: 0.75)
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy)
@@ -234,11 +241,13 @@ private struct QuickEffect: View {
                             .foregroundStyle(picked == e ? LogColor.surface : LogColor.ink)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(picked == e ? LogColor.ink : LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(picked == e ? .isSelected : [])
                 }
             }
+            .sensoryFeedback(.selection, trigger: picked)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Something else").font(.subheadline.weight(.medium)).foregroundStyle(LogColor.ink2)
                 TextField("Or type one", text: $typed)
@@ -266,11 +275,16 @@ private struct QuickEffect: View {
             if let error {
                 Text(error).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.critInk)
             }
-            Button("Save side effect") { submit() }
-                .buttonStyle(.borderedProminent)
-                .tint(LogColor.accent)
-                .font(.body.weight(.semibold))
-                .disabled(busy)
+            Button { submit() } label: {
+                Text("Save side effect")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(LogColor.accent)
+            .disabled(busy)
         }
         .onAppear {
             if TodayDebug.open == "effect" { picked = "Nausea" }

@@ -55,11 +55,16 @@ struct WeightEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit weigh-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
+                }
             }
             .confirmationDialog("Delete this weigh-in?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
@@ -189,11 +194,16 @@ struct MealEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
+                }
             }
             .confirmationDialog("Delete this meal?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
@@ -266,7 +276,8 @@ struct RemovableEntryRow: View {
                 Image(systemName: "trash")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(LogColor.critInk)
-                    .padding(6)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(busy)

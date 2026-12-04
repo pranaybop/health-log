@@ -53,6 +53,7 @@ struct TodayPinnedHeader: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
                         .background(LogColor.accentSoft, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -70,11 +71,12 @@ struct TodayPinnedHeader: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(LogColor.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75))
                 .accessibilityElement(children: .combine)
             }
 
             Button(action: openAccount) {
-                avatarView
+                AccountAvatarBadge(displayName: displayName)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Account")
@@ -84,25 +86,6 @@ struct TodayPinnedHeader: View {
         .padding(.bottom, 10)
         .background(LogColor.bg)
         .animation(.snappy(duration: 0.25), value: dayLabel + dateText)
-    }
-
-    @ViewBuilder private var avatarView: some View {
-        let letters = Self.initials(for: displayName)
-        ZStack {
-            Circle()
-                .fill(LogColor.surface)
-                .overlay(Circle().strokeBorder(LogColor.hairline.opacity(0.6), lineWidth: 0.75))
-            if let letters {
-                Text(letters)
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(LogColor.link)
-            } else {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LogColor.link)
-            }
-        }
-        .frame(width: 34, height: 34)
     }
 
     /// Two-letter monogram from displayName ("Pranay Boppana" -> "PB", "Pranay" -> "P"), or nil when blank.

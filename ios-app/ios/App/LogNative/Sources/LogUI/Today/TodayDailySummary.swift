@@ -147,6 +147,7 @@ struct TodayAskSheet: View {
                 AskSectionView(dashboard: dashboard)
                     .padding(LogMetric.gutter)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Ask Log")
             .navigationBarTitleDisplayMode(.inline)

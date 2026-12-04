@@ -28,8 +28,10 @@ struct TodayFoodCard: View {
             LogCard(m.isToday ? "Food today" : "Food") {
                 if m.isToday {
                     TodayLink(editing ? "Close" : (t.isEmpty ? "Set targets" : "Edit targets")) {
-                        editing.toggle()
-                        message = nil
+                        withAnimation(.snappy(duration: 0.25)) {
+                            editing.toggle()
+                            message = nil
+                        }
                     }
                 }
             } content: {
@@ -207,16 +209,29 @@ private struct TargetsEditor: View {
                 Text(error).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.critInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 12) {
-                Button(busy ? "Saving…" : "Save targets") { submit() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(LogColor.accent)
-                    .disabled(busy)
-                Button("Cancel", action: cancel)
-                    .buttonStyle(.bordered)
-                    .tint(LogColor.ink2)
+            HStack(spacing: 10) {
+                Button { submit() } label: {
+                    Text(busy ? "Saving…" : "Save targets")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(LogColor.accent)
+                .disabled(busy)
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { cancel() }
+                } label: {
+                    Text("Cancel")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(LogColor.ink2)
             }
-            .font(.body.weight(.semibold))
         }
         .padding(.top, 4)
         .onAppear {

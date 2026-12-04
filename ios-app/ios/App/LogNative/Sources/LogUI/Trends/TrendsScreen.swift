@@ -119,19 +119,26 @@ struct TrSectionPicker: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(TrSection.all) { s in
+                        let on = s.id == active
                         Button { onPick(s.id) } label: {
                             Text(s.label)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(s.id == active ? Color.white : LogColor.ink)
+                                .foregroundStyle(on ? Color.white : LogColor.ink)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(s.id == active ? LogColor.accent : LogColor.surface, in: Capsule())
+                                .background(on ? LogColor.accent : LogColor.surface, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(on ? Color.clear : LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+                                )
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .id("chip-\(s.id)")
-                        .accessibilityAddTraits(s.id == active ? [.isSelected] : [])
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
                     }
                 }
+                .animation(.snappy(duration: 0.2), value: active)
                 .padding(.vertical, 2)
             }
             .scrollClipDisabled()
