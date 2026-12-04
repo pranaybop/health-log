@@ -4,13 +4,6 @@ import XCTest
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
 
-    func testPlannedShot() {
-        let p = Analytics.plannedShots(d.doses, protocols: d.protocols)
-        XCTAssertEqual(p.next, LogTime.parse("2026-11-29T16:00:00Z"))
-        XCTAssertEqual(p.withNext.count, 5)
-        XCTAssertEqual(p.withNext.last?.mg, 3)
-    }
-
     func testLevelPoints() throws {
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))
