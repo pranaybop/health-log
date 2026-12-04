@@ -41,7 +41,10 @@ Deno.serve(async (req: Request) => {
       console.error("log_health_meals_sync_for", error.message);
       return json(500, { ok: false, error: "query_failed" });
     }
-    return json(200, data);
+    // Same as log-write: {ok:false} is a failed sync. A 200 makes the phone treat it as stored.
+    const result = data ?? { ok: false, error: "empty_result" };
+    const ok = !!(result as { ok?: boolean }).ok;
+    return json(ok ? 200 : 400, result);
   } catch (err) {
     console.error("health-meals", err);
     return json(500, { ok: false, error: "server_error" });

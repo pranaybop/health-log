@@ -76,6 +76,10 @@ function reject(field: string, error: string) {
   return { ok: false as const, error, field };
 }
 
+// One ceiling for meal_log and meal_update, matching public.log_meal_for.
+// A tighter edit ceiling rejected meals that had already been logged.
+const MEAL_MAX = { calories: 5000, protein_g: 500, carbs_g: 1000, fat_g: 500, fiber_g: 200 } as const;
+
 function validate(action: string, payload: Record<string, unknown>) {
   const dayRe = /^\d{4}-\d{2}-\d{2}$/;
   const enums = {
@@ -361,7 +365,7 @@ function validate(action: string, payload: Record<string, unknown>) {
       if (!isPlainObject(it)) return reject("items", "invalid_entry");
       const name = (asString(it.item) ?? "").trim();
       if (!name || name.length > 200) return reject("items", "invalid_entry");
-      for (const [k, max] of [["calories", 5000], ["protein_g", 500], ["carbs_g", 1000], ["fat_g", 500], ["fiber_g", 200]] as const) {
+      for (const [k, max] of Object.entries(MEAL_MAX)) {
         const raw = asString(it[k]);
         if (raw === undefined || raw === "") continue;
         const n = Number(raw);
@@ -394,7 +398,8 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("every_days", 1, 28, true) ||
       checkRange("days_on", 1, 28, true) ||
       checkRange("days_off", 1, 28, true) ||
-      checkRange("concentration_mg_per_ml", 0, 1000) ||
+      // checkRange includes its minimum. SQL rejects concentration <= 0.
+      checkRange("concentration_mg_per_ml", Number.MIN_VALUE, 1000) ||
       checkDate("start_on") ||
       checkDate("end_on");
   }
@@ -431,11 +436,11 @@ function validate(action: string, payload: Record<string, unknown>) {
     }
     if ((asString(payload.quantity) ?? "").length > 100) return reject("quantity", "too_long");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
-    return checkRange("calories", 0, 5000) ||
-      checkRange("protein_g", 0, 400) ||
-      checkRange("carbs_g", 0, 800) ||
-      checkRange("fat_g", 0, 300) ||
-      checkRange("fiber_g", 0, 150) ||
+    return checkRange("calories", 0, MEAL_MAX.calories) ||
+      checkRange("protein_g", 0, MEAL_MAX.protein_g) ||
+      checkRange("carbs_g", 0, MEAL_MAX.carbs_g) ||
+      checkRange("fat_g", 0, MEAL_MAX.fat_g) ||
+      checkRange("fiber_g", 0, MEAL_MAX.fiber_g) ||
       checkTime("eaten_at");
   }
   if (action === "workout_log") {
