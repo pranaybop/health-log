@@ -1,8 +1,12 @@
 import SwiftUI
 import LogCore
 
+/// Every dose as a step on a line; a filled dot marks where the dose changed. Tapping a step
+/// opens it to edit or delete, like Dosing history.
 struct MLTitrationCard: View {
     let data: Dashboard
+    @Environment(LogStore.self) private var store
+    @State private var editing: Dose?
 
     var body: some View {
         let steps = Analytics.titrationHistory(data.doses)
@@ -11,30 +15,63 @@ struct MLTitrationCard: View {
                 EmptyNote("No doses yet.")
             } else {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(steps) { s in row(s) }
+                    ForEach(Array(steps.enumerated()), id: \.element.id) { i, s in
+                        let prev = i > 0 ? steps[i - 1].mg : nil
+                        if s.dose.id != nil {
+                            Button { editing = s.dose } label: { row(s, prev: prev, first: i == 0) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens this dose to edit or delete")
+                        } else {
+                            row(s, prev: prev, first: i == 0)
+                        }
+                    }
                 }
                 .padding(.leading, 18)
                 .background(alignment: .topLeading) {
                     Rectangle().fill(LogColor.hairline).frame(width: 2)
                         .padding(.leading, 4).padding(.vertical, 6)
                 }
+                Caption("Tap a dose to edit or delete it. A blue dot marks a new dose.")
             }
+        }
+        .sheet(item: Binding(get: { editing.map(EditingDose.init) }, set: { editing = $0?.dose })) {
+            DoseEditSheet(dose: $0.dose).environment(store)
         }
     }
 
-    private func row(_ s: TitrationStep) -> some View {
+    private struct EditingDose: Identifiable {
+        let dose: Dose
+        var id: String { dose.id ?? "" }
+    }
+
+    /// "Started", "Up from 2.0 mg", "Down from 3.0 mg", or nil when the dose didn't change.
+    private func note(_ s: TitrationStep, prev: Double?, first: Bool) -> String? {
+        guard s.changed, let mg = s.mg else { return nil }
+        if first { return "Started" }
+        guard let prev else { return "New dose" }
+        if mg > prev { return "Up from \(Fmt.num(prev, 1)) mg" }
+        if mg < prev { return "Down from \(Fmt.num(prev, 1)) mg" }
+        return "New dose"
+    }
+
+    private func row(_ s: TitrationStep, prev: Double?, first: Bool) -> some View {
         let d = s.dose
         let what = d.skipped == true ? "Skipped \(MLFmt.cap(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.cap(d.compound))"
-        return VStack(alignment: .leading, spacing: 1) {
-            Text(d.takenDate.map(MLFmt.day) ?? "—").font(.footnote).foregroundStyle(LogColor.ink2)
-            HStack(spacing: 8) {
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(d.takenDate.map(MLFmt.day) ?? "—").font(.footnote).foregroundStyle(LogColor.ink2)
                 Text(what).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
-                if s.changed && s.mg != nil { MLBadge("Change", .steady) }
+                let bits = [note(s, prev: prev, first: first), d.site.flatMap { $0.isEmpty ? nil : MLFmt.site($0) }].compactMap { $0 }
+                if !bits.isEmpty {
+                    Text(bits.joined(separator: " · ")).font(.footnote).foregroundStyle(LogColor.ink2)
+                }
             }
-            if let site = d.site, !site.isEmpty {
-                Text(MLFmt.site(site)).font(.footnote).foregroundStyle(LogColor.ink2)
+            Spacer(minLength: 8)
+            if d.id != nil {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.axis)
             }
         }
+        .contentShape(Rectangle())
         .overlay(alignment: .topLeading) {
             Circle().fill(s.changed ? LogColor.s3 : LogColor.axis)
                 .frame(width: 10, height: 10)
