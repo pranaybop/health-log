@@ -41,15 +41,12 @@ struct TodayCheckinNudge: View {
         }
     }
 
-    private static let vs = ["less": "Less", "usual": "Usual", "more": "More"]
-    private static let feel = ["strong": "Strong", "fading": "Fading", "not_feeling_it": "Not feeling it"]
-
     /// "Ate more, moved usual, dose feels strong. Mood 9, food noise 3, energy 8, sleep 4 out of 10."
     static func summary(_ c: Checkin) -> String {
         var bits: [String] = []
-        if let a = c.ateVsUsual, !a.isEmpty { bits.append("ate \((vs[a] ?? a).lowercased())") }
-        if let a = c.movedVsUsual, !a.isEmpty { bits.append("moved \((vs[a] ?? a).lowercased())") }
-        if let f = c.doseFeel, !f.isEmpty { bits.append("dose feels \((feel[f] ?? f).lowercased())") }
+        if let a = c.ateVsUsual, !a.isEmpty { bits.append("ate \((CheckinForm.label(CheckinForm.vsUsual, a) ?? a).lowercased())") }
+        if let a = c.movedVsUsual, !a.isEmpty { bits.append("moved \((CheckinForm.label(CheckinForm.vsUsual, a) ?? a).lowercased())") }
+        if let f = c.doseFeel, !f.isEmpty { bits.append("dose feels \((CheckinForm.label(CheckinForm.feelOptions, f) ?? f).lowercased())") }
         var scores: [String] = []
         if let v = c.mood { scores.append("mood \(Fmt.mg(v))") }
         if let v = c.foodNoise { scores.append("food noise \(Fmt.mg(v))") }
@@ -329,15 +326,15 @@ private struct SignalRow: View {
             Text(c.spec.label).font(.subheadline).foregroundStyle(LogColor.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(Self.fmt(c, c.value)).font(.logNumber(15, weight: .semibold)).foregroundStyle(LogColor.ink)
-                Text("normal \(Self.fmt(c, c.median))").font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
+                Text(c.text(c.value)).font(.logNumber(15, weight: .semibold)).foregroundStyle(LogColor.ink)
+                Text("normal \(c.text(c.median))").font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
             }
             .fixedSize()
             Group {
                 if c.off {
                     HStack(spacing: 3) {
                         Image(systemName: c.spec.up ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill").font(.system(size: 8, weight: .bold))
-                        Text(Self.diff(c))
+                        Text(c.diffText)
                     }
                 } else {
                     Text("Normal")
@@ -353,17 +350,6 @@ private struct SignalRow: View {
         }
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
-    }
-
-    private static func unit(_ c: SignalCheck) -> String {
-        c.spec.unit == "/min" || c.spec.unit == "°F" ? c.spec.unit : " \(c.spec.unit)"
-    }
-
-    static func fmt(_ c: SignalCheck, _ v: Double) -> String { "\(Fmt.num(v, c.spec.digits))\(unit(c))" }
-
-    static func diff(_ c: SignalCheck) -> String {
-        if c.spec.id == "hrv_ms" { return "\(Fmt.signed(c.diff / c.median * 100, 0))%" }
-        return "\(Fmt.signed(c.diff, c.spec.digits))\(unit(c))"
     }
 }
 

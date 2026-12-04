@@ -194,9 +194,6 @@ struct TrRetaCard: View {
 struct TrCyclesCard: View {
     var recaps: [TrendsCalc.CycleRecap]
 
-    static let vs = ["less": "Less", "usual": "Usual", "more": "More"]
-    static let feel = ["strong": "Strong", "fading": "Fading", "not_feeling_it": "Not feeling it"]
-
     var body: some View {
         LogCard("Cycle recaps") {
             if recaps.isEmpty {
@@ -218,14 +215,16 @@ struct TrCyclesCard: View {
         }
     }
 
-    func label(_ map: [String: String], _ v: String) -> String { map[v] ?? TrendsCalc.capitalize(v) }
+    func label(_ options: [MLOption], _ v: String) -> String {
+        CheckinForm.label(options, v) ?? TrendsCalc.capitalize(v)
+    }
 
     func rows(_ c: TrendsCalc.CycleRecap) -> [(String, String)] {
         var out: [(String, String)] = [
             ("Weight", c.delta.map { "\(TrendsCalc.signed($0)) lb" } ?? "Needs weigh-ins in this cycle"),
-            ("Eating", c.ate.map { label(Self.vs, $0) } ?? "Needs ate-vs-usual check-ins"),
-            ("Movement", c.moved.map { label(Self.vs, $0) } ?? c.steps.map { "Avg \(TrendsCalc.num($0)) steps" } ?? "Needs movement check-ins"),
-            ("Feel", c.feel.map { label(Self.feel, $0) } ?? c.foodNoise.map { "Avg food noise \(TrendsCalc.num($0, 1))" } ?? "Needs feel tags"),
+            ("Eating", c.ate.map { label(CheckinForm.vsUsual, $0) } ?? "Needs ate-vs-usual check-ins"),
+            ("Movement", c.moved.map { label(CheckinForm.vsUsual, $0) } ?? c.steps.map { "Avg \(TrendsCalc.num($0)) steps" } ?? "Needs movement check-ins"),
+            ("Feel", c.feel.map { label(CheckinForm.feelOptions, $0) } ?? c.foodNoise.map { "Avg food noise \(TrendsCalc.num($0, 1))" } ?? "Needs feel tags"),
         ]
         if let v = c.vsPrevWeight { out.append(("vs previous", "\(TrendsCalc.signed(v)) lb")) }
         return out

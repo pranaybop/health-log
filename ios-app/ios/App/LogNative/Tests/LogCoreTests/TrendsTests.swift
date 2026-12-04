@@ -85,6 +85,13 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(r.checked.map(\.def.id), ["resting_hr", "hrv_ms", "respiratory_rate", "wrist_temp_f"])
         XCTAssertEqual(r.checked.map(\.off), [true, true, true, false])
         XCTAssertEqual(r.checked.map(\.diffText), ["+8 bpm", "−42%", "+3.5/min", "−0.1°F"])
+        for c in r.checked {
+            let spec = Analytics.normalSignals.first { $0.id == c.def.id }!
+            let core = SignalCheck(spec: spec, value: c.value, median: c.median, diff: c.diff, off: c.off)
+            XCTAssertEqual(core.diffText, c.diffText)
+            XCTAssertEqual(core.text(c.value), c.text(c.value))
+            XCTAssertEqual(core.text(c.median), c.text(c.median))
+        }
     }
 
     func testRetaBaseline() throws {

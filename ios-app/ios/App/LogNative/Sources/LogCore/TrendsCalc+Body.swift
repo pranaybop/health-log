@@ -11,7 +11,6 @@ extension Analytics.Trends {
         public var up: Bool
         public var unit: String
         public var digits: Int
-        var unitText: String { unit == "/min" || unit == "°F" ? unit : " " + unit }
     }
 
     /// Sentence labels for the same signals as `Analytics.normalSignals`, in that order.
@@ -26,13 +25,10 @@ extension Analytics.Trends {
         public var median: Double
         public var diff: Double
         public var off: Bool
-        /// fmtSignalDiff: "+8 bpm", "−42%", "+1.6/min"
         public var diffText: String {
-            if def.id == "hrv_ms" { return "\(Analytics.Trends.signed(diff / median * 100, 0))%" }
-            return Analytics.Trends.signed(diff, def.digits) + def.unitText
+            LogCore.SignalCheck.formatDiff(id: def.id, diff: diff, median: median, digits: def.digits, unit: def.unit)
         }
-        /// fmtSignal: "72 bpm", "17.6/min"
-        public func text(_ v: Double) -> String { Analytics.Trends.num(v, def.digits) + def.unitText }
+        public func text(_ v: Double) -> String { LogCore.SignalCheck.format(v, digits: def.digits, unit: def.unit) }
     }
 
     public struct OffNormal: Hashable, Sendable {

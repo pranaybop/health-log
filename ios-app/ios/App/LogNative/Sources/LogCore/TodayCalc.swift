@@ -65,6 +65,27 @@ public struct SignalCheck: Hashable, Sendable {
     public var median: Double
     public var diff: Double
     public var off: Bool
+
+    /// "72 bpm", "17.6/min"
+    public func text(_ v: Double) -> String { Self.format(v, digits: spec.digits, unit: spec.unit) }
+
+    /// "+8 bpm", "−42%", "+1.6/min"
+    public var diffText: String {
+        Self.formatDiff(id: spec.id, diff: diff, median: median, digits: spec.digits, unit: spec.unit)
+    }
+
+    private static func unitText(_ unit: String) -> String {
+        unit == "/min" || unit == "°F" ? unit : " " + unit
+    }
+
+    static func format(_ v: Double, digits: Int, unit: String) -> String {
+        Analytics.Trends.num(v, digits) + unitText(unit)
+    }
+
+    static func formatDiff(id: String, diff: Double, median: Double, digits: Int, unit: String) -> String {
+        if id == "hrv_ms" { return "\(Analytics.Trends.signed(diff / median * 100, 0))%" }
+        return Analytics.Trends.signed(diff, digits) + unitText(unit)
+    }
 }
 
 public struct ProteinStreak: Hashable, Sendable {

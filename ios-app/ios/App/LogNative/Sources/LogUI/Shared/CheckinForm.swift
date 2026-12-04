@@ -35,9 +35,21 @@ public struct CheckinForm: View {
         self.onSaved = onSaved
     }
 
-    static let ateOptions = [MLOption(value: "less", label: "Ate less"), MLOption(value: "usual", label: "Usual"), MLOption(value: "more", label: "Ate more")]
-    static let movedOptions = [MLOption(value: "less", label: "Moved less"), MLOption(value: "usual", label: "Usual"), MLOption(value: "more", label: "Moved more")]
+    static let vsUsual = [MLOption(value: "less", label: "Less"), MLOption(value: "usual", label: "Usual"), MLOption(value: "more", label: "More")]
     static let feelOptions = [MLOption(value: "strong", label: "Strong"), MLOption(value: "fading", label: "Fading"), MLOption(value: "not_feeling_it", label: "Not feeling it")]
+    /// The middle chip stays "Usual", not "Ate usual".
+    static let ateOptions = chips(vsUsual, "Ate")
+    static let movedOptions = chips(vsUsual, "Moved")
+
+    static func label(_ options: [MLOption], _ value: String) -> String? {
+        options.first { $0.value == value }?.label
+    }
+
+    private static func chips(_ options: [MLOption], _ prefix: String) -> [MLOption] {
+        options.map { o in
+            MLOption(value: o.value, label: o.value == "usual" ? o.label : "\(prefix) \(o.label.lowercased())")
+        }
+    }
 
     public var body: some View {
         form

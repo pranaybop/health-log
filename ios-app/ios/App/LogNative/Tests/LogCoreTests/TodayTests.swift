@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class TodayTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
@@ -105,5 +106,15 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(q.streak, 0)
         XCTAssertFalse(q.hitToday)
         XCTAssertEqual(q.remaining, 88)
+    }
+
+    @MainActor
+    func testCheckinSummaryReadsOptionLabels() {
+        XCTAssertEqual(CheckinForm.ateOptions.map(\.label), ["Ate less", "Usual", "Ate more"])
+        XCTAssertEqual(CheckinForm.movedOptions.map(\.label), ["Moved less", "Usual", "Moved more"])
+        let c = Checkin(day: "2026-11-24", ateVsUsual: "more", movedVsUsual: "usual", doseFeel: "not_feeling_it",
+                        mood: 9, foodNoise: 3, energy: 8, sleepQuality: 4, sleepHours: nil, exerciseMinutes: nil,
+                        steps: nil, restingHr: nil, activeCalories: nil, earned: nil, notes: nil, source: nil)
+        XCTAssertEqual(TodayCheckinNudge.summary(c), "Ate more, moved usual, dose feels not feeling it. Mood 9, food noise 3, energy 8, sleep 4 out of 10.")
     }
 }
