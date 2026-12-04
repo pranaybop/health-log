@@ -79,16 +79,11 @@ enum ProgressNotifier {
     static func recapText(_ p: WeightProgress.Summary) -> String {
         var parts: [String] = []
         let week = p.changes.first { $0.label == "1 week" }
-        parts.append("Trend \(Fmt.num(p.current, 1)) lb" + (week.map { ", \(signed($0.delta)) lb this week" } ?? "") + ".")
+        parts.append("Trend \(Fmt.num(p.current, 1)) lb" + (week.map { ", \(Fmt.signed($0.delta)) lb this week" } ?? "") + ".")
         if p.done > 0 { parts.append("\(Fmt.num(p.done, 1)) lb down since you started.") }
-        if let w = p.weekly { parts.append("Pace \(signed(w, 2)) lb a week.") }
+        if let w = p.weekly { parts.append("Pace \(Fmt.signed(w, 2)) lb a week.") }
         if let eta = p.goalETA, let goal = p.goal { parts.append("At this pace, \(Fmt.num(goal, 0)) around \(LogTime.shortDate(eta)).") }
         return parts.joined(separator: " ")
-    }
-
-    static func signed(_ v: Double, _ digits: Int = 1) -> String {
-        let s = Fmt.num(abs(v), digits)
-        return v > 0 ? "+" + s : v < 0 ? "−" + s : s
     }
 
     static func scheduleRecap(_ p: WeightProgress.Summary, now: Date) {

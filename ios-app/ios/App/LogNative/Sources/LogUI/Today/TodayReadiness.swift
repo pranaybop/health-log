@@ -1,7 +1,7 @@
 import SwiftUI
 import LogCore
 
-/// Readiness for the last 60 days, worked out once per payload rather than on every redraw
+/// Readiness for the last 90 days, worked out once per payload rather than on every redraw
 /// (Today rebuilds its model whenever it renders, and swiping days asks for other keys).
 @MainActor
 enum ReadinessCache {
