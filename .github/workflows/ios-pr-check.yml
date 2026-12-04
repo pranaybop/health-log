@@ -1,6 +1,6 @@
-# Runs package tests, a Debug simulator build, and quick screenshots on pull requests targeting
-# main. Branches that already run ios-ipa.yml on push (cursor/**, native/**, claude/**) are
-# skipped so the single Mac mini runner does not run the simulator twice for the same push.
+# Runs package tests, a Debug simulator build, UI tests, and quick screenshots on pull requests
+# targeting main. Skipped only when the head repo is pranaybop/health-log and that branch already
+# ran ios-ipa.yml on push (cursor/**, native/**, claude/**). A fork has no push run here.
 name: iPhone PR checks
 
 on:
@@ -23,9 +23,10 @@ jobs:
   pick-runner:
     name: Pick runner
     if: >-
-      !startsWith(github.head_ref, 'cursor/') &&
-      !startsWith(github.head_ref, 'native/') &&
-      !startsWith(github.head_ref, 'claude/')
+      !(github.event.pull_request.head.repo.full_name == 'pranaybop/health-log' &&
+      (startsWith(github.head_ref, 'cursor/') ||
+      startsWith(github.head_ref, 'native/') ||
+      startsWith(github.head_ref, 'claude/')))
     uses: ./.github/workflows/pick-runner.yml
     with:
       event_name: ${{ github.event_name }}
