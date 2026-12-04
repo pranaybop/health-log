@@ -135,3 +135,27 @@ struct TodaySummaryModel: Equatable {
         )
     }
 }
+
+/// Modal sheet wrapping AskSectionView so Today's daily summary card opens Ask right in place.
+struct TodayAskSheet: View {
+    let dashboard: Dashboard
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                AskSectionView(dashboard: dashboard)
+                    .padding(LogMetric.gutter)
+            }
+            .background(LogColor.bg.ignoresSafeArea())
+            .navigationTitle("Ask Log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}

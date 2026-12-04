@@ -15,7 +15,6 @@ public struct TodayScreen: View {
     @State private var monthOpen = false
     @State private var showAccount = false
     @State private var showAsk = false
-    @State private var showQuickMeal = false
     @State private var toast: ToastItem?
     @State private var busy = false
     @State private var saves = 0
@@ -51,16 +50,6 @@ public struct TodayScreen: View {
         }
         .background(LogColor.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let model {
-                TodayFloatingDock(
-                    openAsk: { showAsk = true },
-                    logMeal: { showQuickMeal = true },
-                    openCheckin: { checkinDay = CheckinDay(key: model.key, isToday: model.isToday) },
-                    openLogTab: { TodayTabs.select(3) }
-                )
-            }
-        }
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
@@ -69,7 +58,6 @@ public struct TodayScreen: View {
                 TodayAskSheet(dashboard: dashboard).environment(store)
             }
         }
-        .sheet(isPresented: $showQuickMeal) { MealSheet().environment(store) }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
         .sheet(isPresented: $monthOpen) {
             if let model {
@@ -247,6 +235,8 @@ public struct TodayScreen: View {
                 TodaySectionHeader("Health Monitor")
                 TodaySleepCard(m: m).id("sleep")
                 TodayBodyCard(m: m).id("body")
+                TodayBiologicalAge(m: m).id("bioage")
+                TodayBiomarkers(m: m).id("biomarkers")
             }
         }
     }

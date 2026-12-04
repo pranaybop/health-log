@@ -163,5 +163,19 @@ final class TodayTests: XCTestCase {
         XCTAssertFalse(summary.headline.isEmpty)
         XCTAssertTrue(summary.detail.contains("mg"), summary.detail)
         XCTAssertFalse(summary.detail.contains("in in "), summary.detail)
+
+        let biomarkers = BiomarkerBuilder.items(for: m)
+        XCTAssertEqual(biomarkers.map(\.id), ["weight", "hrv", "rhr", "body_fat", "lean_mass", "vo2max", "blood_pressure"])
+        XCTAssertGreaterThan(biomarkers.first(where: { $0.id == "weight" })?.values.count ?? 0, 1)
+        XCTAssertEqual(biomarkers.first(where: { $0.id == "hrv" })?.unitText, "ms")
+        XCTAssertEqual(biomarkers.first(where: { $0.id == "blood_pressure" })?.unitText, "mmHg")
+
+        let bio = BiologicalAgeCalc.compute(d, through: m.key, chronologicalAge: 28.0)
+        XCTAssertNotNil(bio.biologicalAge)
+        XCTAssertEqual(bio.arcMin, 23.0, accuracy: 1e-6)
+        XCTAssertEqual(bio.arcMax, 33.0, accuracy: 1e-6)
+        XCTAssertFalse(bio.factors.isEmpty)
+        XCTAssertGreaterThanOrEqual(bio.arcPosition, 0)
+        XCTAssertLessThanOrEqual(bio.arcPosition, 1)
     }
 }
