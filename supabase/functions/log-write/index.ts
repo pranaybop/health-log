@@ -104,6 +104,15 @@ function validate(action: string, payload: Record<string, unknown>) {
     return null;
   };
 
+  const checkPositive = (field: string, max: number) => {
+    const raw = asString(payload[field]);
+    if (raw === undefined || raw === "") return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return reject(field, "invalid_number");
+    if (n <= 0 || n > max) return reject(field, "out_of_range");
+    return null;
+  };
+
   const checkDate = (field: string) => {
     const raw = asString(payload[field]);
     if (raw === undefined || raw === "") return null;
@@ -394,7 +403,7 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("every_days", 1, 28, true) ||
       checkRange("days_on", 1, 28, true) ||
       checkRange("days_off", 1, 28, true) ||
-      checkRange("concentration_mg_per_ml", 0, 1000) ||
+      checkPositive("concentration_mg_per_ml", 1000) ||
       checkDate("start_on") ||
       checkDate("end_on");
   }
@@ -432,10 +441,10 @@ function validate(action: string, payload: Record<string, unknown>) {
     if ((asString(payload.quantity) ?? "").length > 100) return reject("quantity", "too_long");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
     return checkRange("calories", 0, 5000) ||
-      checkRange("protein_g", 0, 400) ||
-      checkRange("carbs_g", 0, 800) ||
-      checkRange("fat_g", 0, 300) ||
-      checkRange("fiber_g", 0, 150) ||
+      checkRange("protein_g", 0, 500) ||
+      checkRange("carbs_g", 0, 1000) ||
+      checkRange("fat_g", 0, 500) ||
+      checkRange("fiber_g", 0, 200) ||
       checkTime("eaten_at");
   }
   if (action === "workout_log") {

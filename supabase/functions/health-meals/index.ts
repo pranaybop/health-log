@@ -41,7 +41,7 @@ Deno.serve(async (req: Request) => {
       console.error("log_health_meals_sync_for", error.message);
       return json(500, { ok: false, error: "query_failed" });
     }
-    return json(200, data);
+    return json(data.ok === false ? 400 : 200, data);
   } catch (err) {
     console.error("health-meals", err);
     return json(500, { ok: false, error: "server_error" });
