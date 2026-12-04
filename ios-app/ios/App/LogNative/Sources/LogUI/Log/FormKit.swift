@@ -189,6 +189,28 @@ struct MLOption: Hashable {
     let label: String
 }
 
+/// Segmented for a few compounds; a menu once the list gets long.
+struct MLCompoundPicker: View {
+    let options: [MLOption]
+    @Binding var selection: String
+
+    var body: some View {
+        if options.count <= 3 {
+            Picker("Compound", selection: $selection) {
+                ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
+            }
+            .pickerStyle(.segmented)
+        } else {
+            Picker("Compound", selection: $selection) {
+                ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
+            }
+            .pickerStyle(.menu)
+            .tint(LogColor.link)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 struct MLChips: View {
     let options: [MLOption]
     @Binding var value: String

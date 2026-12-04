@@ -56,7 +56,7 @@ struct MLTitrationCard: View {
 
     private func row(_ s: TitrationStep, prev: Double?, first: Bool) -> some View {
         let d = s.dose
-        let what = d.skipped == true ? "Skipped \(MLFmt.cap(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.cap(d.compound))"
+        let what = d.skipped == true ? "Skipped \(MLFmt.compound(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.compound(d.compound))"
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(d.takenDate.map(MLFmt.day) ?? "—").font(.footnote).foregroundStyle(LogColor.ink2)
@@ -105,7 +105,7 @@ struct MLProtocolCard: View {
         let active = p.status == "active"
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(p.displayName ?? MLFmt.cap(p.compound)).font(.headline).foregroundStyle(LogColor.ink)
+                Text(p.displayName ?? MLFmt.compound(p.compound)).font(.headline).foregroundStyle(LogColor.ink)
                 if let st = p.status, !st.isEmpty { MLBadge(MLFmt.cap(st), active ? .good : .steady) }
             }
             VStack(spacing: 0) {
@@ -124,7 +124,7 @@ struct MLVialsCard: View {
     let data: Dashboard
 
     @Environment(LogStore.self) private var store
-    @State private var adding = false
+    @State private var adding: VialAddRequest?
     @State private var editing: EditingVial?
     @State private var showAllSealed = false
     @State private var showFinished = false
@@ -283,7 +283,7 @@ struct MLVialsCard: View {
                 }
             }
         }
-        .sheet(isPresented: $adding) { VialEditSheet(vial: nil).environment(store) }
+        .sheet(item: $adding) { VialEditSheet(vial: nil, request: $0).environment(store) }
         .sheet(item: $editing) { VialEditSheet(vial: $0.vial).environment(store) }
         .sensoryFeedback(.selection, trigger: showAllSealed)
     }
@@ -299,7 +299,7 @@ struct MLVialsCard: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 7, height: 7)
-                Text(MLFmt.cap(t.compound))
+                Text(MLFmt.compound(t.compound))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(LogColor.ink2)
                     .lineLimit(1)
@@ -320,7 +320,7 @@ struct MLVialsCard: View {
     private func activeVialCard(_ vial: Vial) -> some View {
         let visual = VialVisualState.make(vial: vial)
         let accent = VialVisualState.color(for: vial.compound)
-        let title = (vial.label ?? "").isEmpty ? MLFmt.cap(vial.compound) : vial.label!
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
         let pct = Int((visual.fill * 100).rounded())
         return Button { openEditor(for: vial) } label: {
             HStack(spacing: 14) {
@@ -328,7 +328,7 @@ struct MLVialsCard: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        Text(MLFmt.cap(vial.compound))
+                        Text(MLFmt.compound(vial.compound))
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(accent)
                             .padding(.horizontal, 7)
@@ -380,7 +380,7 @@ struct MLVialsCard: View {
 
     private func sealedMiniCard(_ vial: Vial) -> some View {
         let visual = VialVisualState.make(vial: vial)
-        let title = (vial.label ?? "").isEmpty ? MLFmt.cap(vial.compound) : vial.label!
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
         let amt = (vial.remainingMg ?? vial.totalMg).map { "\(MLFmt.auto($0)) mg" } ?? "Sealed"
         return Button { openEditor(for: vial) } label: {
             VStack(spacing: 6) {
@@ -412,7 +412,7 @@ struct MLVialsCard: View {
 
     private func individualVialRow(_ vial: Vial, badge: String) -> some View {
         let visual = VialVisualState.make(vial: vial)
-        let title = (vial.label ?? "").isEmpty ? MLFmt.cap(vial.compound) : vial.label!
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
         return Button { openEditor(for: vial) } label: {
             HStack(spacing: 10) {
                 VialGraphic(state: visual, width: 22, height: 36)
@@ -455,7 +455,7 @@ struct MLVialsCard: View {
         if let u = v.remainingUnits, !Self.isUnopened(v) { bits.append("\(Fmt.num(u, 0)) u left") }
         if let c = v.concentrationMgPerMl, c > 0 { bits.append("\(Fmt.num(c, 1)) mg/mL") }
         if let e = v.expiredOn, !e.isEmpty { bits.append("exp \(MLFmt.shortKey(e))") }
-        return bits.isEmpty ? MLFmt.cap(v.compound) : bits.joined(separator: " · ")
+        return bits.isEmpty ? MLFmt.compound(v.compound) : bits.joined(separator: " · ")
     }
 
     private func openEditor(for vial: Vial) {
@@ -463,8 +463,37 @@ struct MLVialsCard: View {
         editing = EditingVial(id: id, vial: vial)
     }
 
+    /// The vial to copy for a one-tap restock: the newest sealed one, else the newest of any.
+    private var restockTemplate: Vial? {
+        let withSize = data.vials.filter { $0.totalMg != nil || $0.totalUnits != nil }
+        return withSize.last(where: { Self.isUnopened($0) }) ?? withSize.last
+    }
+
     private var addButton: some View {
-        Button { adding = true } label: {
+        Menu {
+            Button {
+                adding = VialAddRequest(mode: .stock)
+            } label: {
+                Label("Sealed stock (one or many)", systemImage: "shippingbox")
+            }
+            Button {
+                adding = VialAddRequest(mode: .live)
+            } label: {
+                Label("Vial already in use", systemImage: "drop.fill")
+            }
+            if let t = restockTemplate {
+                let size = t.totalMg.map { " \(MLFmt.auto($0)) mg" } ?? ""
+                Section("Restock") {
+                    ForEach([10, 5], id: \.self) { n in
+                        Button {
+                            adding = VialAddRequest(mode: .stock, template: t, count: n)
+                        } label: {
+                            Label("\(n) × \(MLFmt.compound(t.compound))\(size)", systemImage: "plus.square.on.square")
+                        }
+                    }
+                }
+            }
+        } label: {
             Label("Add", systemImage: "plus")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(LogColor.link)
@@ -473,8 +502,8 @@ struct MLVialsCard: View {
                 .background(LogColor.accentSoft, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add a vial")
+        .accessibilityLabel("Add vials")
+        .accessibilityIdentifier("meds.vials.add")
     }
 
     static func totalDetail(_ t: Total) -> String {
@@ -573,7 +602,7 @@ struct MLDoseHistoryCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(d.skipped == true ? "Skipped" : "\(Fmt.num(d.doseMg, 1)) mg")
-                    Text(MLFmt.cap(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
+                    Text(MLFmt.compound(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(Analytics.siteLabel(d))

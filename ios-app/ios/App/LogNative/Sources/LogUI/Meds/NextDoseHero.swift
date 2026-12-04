@@ -21,7 +21,7 @@ struct MLNextDoseHero: View {
                 Text(whenLine(days)).font(.footnote.weight(.semibold))
                     .foregroundStyle(days < 0 ? LogColor.warn : LogColor.heroInk2)
                     .accessibilityIdentifier("dose.when")
-                Text("\(MLFmt.cap(row.compound)) \(Fmt.mg(row.doseMg)) mg")
+                Text("\(MLFmt.compound(row.compound)) \(Fmt.mg(row.doseMg)) mg")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(.white)
                 Text(detail(row, site: site))

@@ -191,7 +191,7 @@ struct MLDoseForm: View {
     static func compoundChoices(including current: String) -> [MLOption] {
         var list = compounds
         if !list.contains(where: { $0.value == current }) {
-            list.append(MLOption(value: current, label: MLFmt.cap(current)))
+            list.append(MLOption(value: current, label: Compounds.label(current)))
         }
         return list
     }
@@ -216,7 +216,13 @@ struct MLDoseForm: View {
         let hasTesa = d?.regimens.contains { $0.compound == "tesamorelin" } ?? false
         let hasSema = (d?.regimens.contains { $0.compound == "semaglutide" } ?? false)
             || (d?.doses.contains { $0.compound == "semaglutide" } ?? false)
-        return Self.compounds + (hasSema ? [Self.sema] : []) + (hasTesa ? [Self.tesa] : [])
+        var list = Self.compounds + (hasSema ? [Self.sema] : []) + (hasTesa ? [Self.tesa] : [])
+        // Any other known peptide you keep vials or a regimen for.
+        let held = (d?.regimens.compactMap(\.compound) ?? []) + (d?.vials.compactMap(\.compound) ?? [])
+        for c in held where Compounds.isKnown(c) && !list.contains(where: { $0.value == c }) {
+            list.append(MLOption(value: c, label: Compounds.label(c)))
+        }
+        return list
     }
     private var mgValue: String {
         if let mgText { return mgText }
@@ -258,10 +264,7 @@ struct MLDoseForm: View {
         MLFold("Log a dose", hint: hint, icon: "syringe", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
-                    Picker("Compound", selection: Binding(get: { compoundValue }, set: { compound = $0; mgText = nil; unitsText = nil; site = nil })) {
-                        ForEach(compoundOptions, id: \.self) { o in Text(o.label).tag(o.value) }
-                    }
-                    .pickerStyle(.segmented)
+                    MLCompoundPicker(options: compoundOptions, selection: Binding(get: { compoundValue }, set: { compound = $0; mgText = nil; unitsText = nil; site = nil }))
                 }
                 HStack(alignment: .top, spacing: 12) {
                     MLInput(label: "Dose (mg)", text: Binding(get: { mgValue }, set: { mgText = $0; fillUnits(fromMg: $0) }), keyboard: .decimalPad)
@@ -482,81 +485,41 @@ struct MLMeasurementForm: View {
 struct MLVialForm: View {
     @Binding var open: Bool
     @Environment(LogStore.self) private var store
-    @State private var compound = "tirzepatide"
-    @State private var label = ""
-    @State private var totalMg = ""
-    @State private var totalUnits = ""
-    @State private var conc = ""
-    @State private var expires: Date?
-    @State private var notes = ""
-    @State private var busy = false
-    @State private var message: MLMessage?
+    @State private var adding: VialAddRequest?
 
     var body: some View {
-        MLFold("Start a vial", hint: "Track supply runway", icon: "cross.vial", open: $open) {
-            VStack(alignment: .leading, spacing: 16) {
-                MLField("Compound") {
-                    Picker("Compound", selection: $compound) {
-                        ForEach(MLDoseForm.compounds, id: \.self) { o in Text(o.label).tag(o.value) }
+        MLFold("Add vials", hint: "Stock or in-use, one or many", icon: "cross.vial", open: $open) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Add a batch of sealed vials (10 at a time or more), or a vial you’re already using.")
+                    .font(.subheadline)
+                    .foregroundStyle(LogColor.ink2)
+                HStack(spacing: 10) {
+                    Button {
+                        adding = VialAddRequest(mode: .stock)
+                    } label: {
+                        Label("Sealed stock", systemImage: "shippingbox")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
                     }
-                    .pickerStyle(.segmented)
-                }
-                MLInput(label: "Label (optional)", text: $label, maxLength: 80)
-                HStack(alignment: .top, spacing: 12) {
-                    MLInput(label: "Total mg", text: $totalMg, keyboard: .decimalPad)
-                    MLInput(label: "Total units", text: $totalUnits, keyboard: .numberPad)
-                }
-                MLInput(label: "Concentration (mg/mL, optional)", text: $conc, keyboard: .decimalPad)
-                MLField("Expires on") {
-                    HStack {
-                        if let e = expires {
-                            DatePicker("Expires on", selection: Binding(get: { e }, set: { expires = $0 }), displayedComponents: .date)
-                                .labelsHidden()
-                                .environment(\.timeZone, LogTime.zone)
-                            Spacer()
-                            Button("Clear") { expires = nil }.font(.subheadline)
-                        } else {
-                            Button("Add a date") { expires = Date() }.font(.subheadline)
-                            Spacer()
-                        }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("log.vials.stock")
+                    Button {
+                        adding = VialAddRequest(mode: .live)
+                    } label: {
+                        Label("In use", systemImage: "drop.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
                     }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("log.vials.live")
                 }
-                MLInput(label: "Notes", text: $notes)
-                MLSaveButton(title: "Save vial", busy: busy, action: save)
-                MLMessageView(message: message)
             }
         }
-        .modifier(MLAutoClear(message: $message))
-    }
-
-    private func save() {
-        guard !busy else { return }
-        var payload: [String: Any] = ["compound": compound]
-        let l = trimmed(label)
-        if !l.isEmpty { payload["label"] = l }
-        let mg = MLNum.text(totalMg)
-        if !mg.isEmpty { payload["total_mg"] = mg }
-        let u = MLNum.text(totalUnits)
-        if !u.isEmpty { payload["total_units"] = u }
-        let c = MLNum.text(conc)
-        if !c.isEmpty { payload["concentration_mg_per_ml"] = c }
-        if let e = expires { payload["expired_on"] = LogTime.dayKey(e) }
-        let n = trimmed(notes)
-        if !n.isEmpty { payload["notes"] = n }
-        if mg.isEmpty && u.isEmpty {
-            withAnimation { message = MLMessage(ok: false, text: "Enter total mg or total units.") }
-            return
-        }
-        busy = true
-        message = nil
-        Task {
-            let m = await MLWrite.send(store, "vial_start", payload, success: "Vial added.")
-            busy = false
-            withAnimation { message = m }
-            if m.ok {
-                compound = "tirzepatide"; label = ""; totalMg = ""; totalUnits = ""; conc = ""; expires = nil; notes = ""
-            }
-        }
+        .sheet(item: $adding) { VialEditSheet(vial: nil, request: $0).environment(store) }
     }
 }
 

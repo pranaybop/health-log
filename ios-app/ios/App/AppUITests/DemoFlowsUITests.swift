@@ -178,6 +178,42 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
 
+    func testAddTenSealedVialsAndAnInUseVialFromMeds() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        let add = app.buttons["meds.vials.add"]
+        for _ in 0..<10 where !(add.exists && add.isHittable) { app.swipeUp() }
+        waitHittable(add).tap()
+        waitHittable(app.buttons["Sealed stock (one or many)"]).tap()
+
+        waitHittable(app.buttons["vial.count.10"]).tap()
+        let save = app.buttons["vial.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Add 10 vials")
+        waitHittable(app.buttons["One more vial"]).tap()
+        XCTAssertEqual(save.label, "Add 11 vials")
+        shot(app, "vials-bulk")
+
+        // Switch to a vial already in use: the batch count goes away and mg left appears.
+        waitHittable(app.segmentedControls["vial.mode"].buttons["In use"]).tap()
+        XCTAssertTrue(app.textFields["vial.remainingMg"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["vial.count.10"].exists)
+        XCTAssertEqual(save.label, "Add in-use vial")
+        shot(app, "vials-live")
+
+        // More peptides are in the compound menu.
+        waitHittable(app.buttons["vial.compound"]).tap()
+        shot(app, "vials-peptides")
+        waitHittable(app.buttons["Cagrilintide"]).tap()
+        XCTAssertTrue(app.staticTexts["Cagrilintide"].waitForExistence(timeout: 5))
+    }
+
+    /// Saves a screenshot when SHOT_DIR is set (TEST_RUNNER_SHOT_DIR=... on xcodebuild); otherwise does nothing.
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        sleep(1)
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
     private func launch(_ tab: String, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", tab, "-uiTest"] + extra

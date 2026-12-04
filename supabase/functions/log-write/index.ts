@@ -82,7 +82,13 @@ function validate(action: string, payload: Record<string, unknown>) {
     ate_vs_usual: ["less", "usual", "more"],
     moved_vs_usual: ["less", "usual", "more"],
     dose_feel: ["strong", "fading", "not_feeling_it"],
-    compound: ["tirzepatide", "retatrutide", "semaglutide", "tesamorelin"],
+    // Keep in sync with public.log_compounds() and LogCore Compounds.all.
+    compound: [
+      "tirzepatide", "retatrutide", "semaglutide", "cagrilintide", "mazdutide", "survodutide",
+      "tesamorelin", "ipamorelin", "cjc-1295", "sermorelin",
+      "bpc-157", "tb-500", "ghk-cu",
+      "mots-c", "nad", "aod-9604", "pt-141", "selank", "semax", "kisspeptin",
+    ],
     site: ["Abd LR", "Abd LL", "Abd UR", "Abd UL", "Love L", "Love R"],
     unit: ["in", "cm", "%", "lb", "kg", "mm"],
   };
@@ -228,7 +234,8 @@ function validate(action: string, payload: Record<string, unknown>) {
     if (!asString(payload.total_mg) && !asString(payload.total_units)) return reject("total_mg", "required");
     if ((asString(payload.label) ?? "").length > 80) return reject("label", "too_long");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
-    return checkRange("total_mg", 0.01, 10000) ||
+    return checkRange("count", 1, 50, true) ||
+      checkRange("total_mg", 0.01, 10000) ||
       checkRange("total_units", 0.01, 100000) ||
       checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("expired_on");
