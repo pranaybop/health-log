@@ -116,7 +116,6 @@ public struct TodayScreen: View {
             if m.isToday {
                 TodayRemindersPrompt().id("reminders")
                 TodayMedSummary(m: m).id("meds")
-                SwitchCard(compact: true)
                 if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
                     TodaySwitchReview(r: r).id("switchReview")
                 }
@@ -126,22 +125,8 @@ public struct TodayScreen: View {
             Group {
                 TodaySleepCard(m: m).id("sleep")
                 TodayBodyCard(m: m).id("body")
-                if m.isToday {
-                    updatedLine(m).id("updated")
-                }
             }
         }
-    }
-
-    private func updatedLine(_ m: TodayModel) -> some View {
-        let t = m.d.asOfDate ?? store.dataTime ?? Date()
-        let failed = store.refreshFailed
-        return Text(failed ? "Couldn’t refresh. Showing data from \(LogTime.timeWithZone(t))." : "Updated \(LogTime.timeWithZone(t)). Refreshes every minute.")
-            .font(.footnote)
-            .foregroundStyle(failed ? LogColor.critInk : LogColor.ink2)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
     }
 
     @ViewBuilder private var loading: some View {

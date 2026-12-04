@@ -18,14 +18,13 @@ struct TodayHero: View {
 
     // MARK: Today
 
-    /// One card for the number, one chart, one row of three tiles, then the goal date.
+    /// One combined hero card (number, progress bar, three tiles, goal pace) followed by the chart.
     @ViewBuilder private var todayHero: some View {
         if let cur = m.points.last, let j = m.journey {
             let lost = j.startLb - cur.lb
             VStack(spacing: LogMetric.stack) {
-                currentCard(cur: cur, j: j, lost: lost)
-                WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
-                LogCard("Progress") {
+                VStack(alignment: .leading, spacing: 14) {
+                    currentHeader(cur: cur, j: j, lost: lost)
                     if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
                         let total = j.startLb - goal
                         let share = max(0, min(1, lost / total))
@@ -33,7 +32,6 @@ struct TodayHero: View {
                                   start: Fmt.num(j.startLb, 1),
                                   middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
                                   goal: Fmt.num(goal, 0))
-                            .padding(.bottom, 4)
                     }
                     tiles(cur: cur, j: j, lost: lost)
                     if let pace = paceText(cur: cur, goal: j.goalLb) {
@@ -41,7 +39,11 @@ struct TodayHero: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(LogMetric.cardPad)
+                .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
                 .id("progress")
+                WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Weight journey")
@@ -51,7 +53,7 @@ struct TodayHero: View {
     /// Losing is the good direction unless the goal sits above the start.
     private func losing(_ j: WeightJourney) -> Bool { (j.goalLb ?? (j.startLb - 1)) < j.startLb }
 
-    private func currentCard(cur: WeightPoint, j: WeightJourney, lost: Double) -> some View {
+    private func currentHeader(cur: WeightPoint, j: WeightJourney, lost: Double) -> some View {
         let good = losing(j) ? lost > 0 : lost < 0
         let tone = abs(lost) < 0.05 ? LogColor.ink2 : good ? LogColor.goodInk : LogColor.critInk
         return VStack(spacing: 4) {
@@ -70,9 +72,7 @@ struct TodayHero: View {
                 .font(.caption).foregroundStyle(LogColor.ink2).padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .padding(.horizontal, LogMetric.cardPad)
-        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 

@@ -400,14 +400,16 @@ struct ReminderSettingsCard: View {
                     Text(detail).font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .tint(LogColor.good)
+            .tint(LogColor.accent)
             .accessibilityIdentifier(id)
-            HStack {
-                Text("Time").font(.subheadline).foregroundStyle(LogColor.ink2)
-                Spacer(minLength: 8)
-                DatePicker(title, selection: Binding(get: { Self.date(hour, minute) }, set: clock), displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.timeZone, LogTime.zone)
+            if on {
+                HStack {
+                    Text("Time").font(.subheadline).foregroundStyle(LogColor.ink2)
+                    Spacer(minLength: 8)
+                    DatePicker(title, selection: Binding(get: { Self.date(hour, minute) }, set: clock), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .environment(\.timeZone, LogTime.zone)
+                }
             }
         }
         .padding(.vertical, 6)
@@ -440,6 +442,6 @@ struct ProgressAlertsRow: View {
                     .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(LogColor.good)
+        .tint(LogColor.accent)
     }
 }
