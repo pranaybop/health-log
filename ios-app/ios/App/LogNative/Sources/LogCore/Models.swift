@@ -227,6 +227,8 @@ public struct Vial: Codable, Hashable, Sendable, Identifiable {
     @Flex public var concentrationMgPerMl: Double?
     public var expiredOn: String?
     public var notes: String?
+    /// Sealed stock: never opened and never started.
+    public var isUnopened: Bool { (openedAt ?? "").isEmpty && (startedOn ?? "").isEmpty }
 }
 
 public struct Measurement: Codable, Hashable, Sendable, Identifiable {

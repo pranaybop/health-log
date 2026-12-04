@@ -138,7 +138,7 @@ extension Analytics {
     /// The belly spot for a daily peptide's next shot: rotates through the four belly sites,
     /// starting after the one used last for that compound.
     public static func nextBellySite(_ d: Dashboard, compound: String) -> String {
-        let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
+        let belly = Sites.belly
         let last = d.peptideDoses
             .filter { ($0.compound ?? "").lowercased() == compound.lowercased() && $0.skipped != true }
             .compactMap { dose -> (Date, String)? in

@@ -135,8 +135,6 @@ struct MLVialsCard: View {
     struct Total { var compound: String?; var mg = 0.0; var count = 0; var unopened = 0 }
     struct VialGroup { var compound: String?; var name: String; var unopened: Bool; var vials: [Vial] }
 
-    static func isUnopened(_ v: Vial) -> Bool { (v.openedAt ?? "").isEmpty && (v.startedOn ?? "").isEmpty }
-
     static func totals(_ items: [VialItem]) -> [Total] {
         var out: [Total] = []
         for i in items {
@@ -145,7 +143,7 @@ struct MLVialsCard: View {
             if idx == nil { out.append(Total(compound: v.compound)); idx = out.count - 1 }
             if let mg = v.remainingMg ?? v.totalMg { out[idx!].mg += mg }
             out[idx!].count += 1
-            if isUnopened(v) { out[idx!].unopened += 1 }
+            if v.isUnopened { out[idx!].unopened += 1 }
         }
         return out
     }
@@ -155,7 +153,7 @@ struct MLVialsCard: View {
         var map: [String: VialGroup] = [:]
         for i in items {
             let v = i.vial
-            let unopened = isUnopened(v)
+            let unopened = v.isUnopened
             let name = (v.label ?? "").replacingOccurrences(of: #"\s*#\d+$"#, with: "", options: .regularExpression)
             let key = unopened
                 ? "\(v.compound ?? "")|\(name)|\(v.totalMg.map { "\($0)" } ?? "")|\(v.totalUnits.map { "\($0)" } ?? "")|\(v.concentrationMgPerMl.map { "\($0)" } ?? "")"
