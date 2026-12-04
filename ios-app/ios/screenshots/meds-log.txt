@@ -27,4 +27,3 @@ log-checkin-saved log light -checkinDay 2026-11-24
 log-messages log dark -scrollTo weigh -sampleMessages
 meds-regimen meds light -scrollTo regimen-tesamorelin
 today-regimen today light -now 2026-12-21T20:00:00-06:00 -scrollTo regimen
-meds-hero-dark meds dark

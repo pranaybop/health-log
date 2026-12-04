@@ -101,10 +101,16 @@ jobs:
             eval "$(/opt/homebrew/bin/brew shellenv)"
           fi
           if brew install ldid >/dev/null 2>&1; then
-            ldid -S"ios-app/ios/App/App/App.entitlements" "$RUNNER_TEMP/ipa/Payload/App.app/App" && echo "entitlements embedded"
+            set -euo pipefail
+            APP_BIN="$RUNNER_TEMP/ipa/Payload/App.app/App"
             # The widget extension shares the app group (the widgets read a snapshot the app writes).
-            W="$RUNNER_TEMP/ipa/Payload/App.app/PlugIns/LogWidgets.appex/LogWidgets"
-            if [ -f "$W" ]; then ldid -S"ios-app/ios/App/LogWidgets/LogWidgets.entitlements" "$W" && echo "widget entitlements embedded"; fi
+            WIDGET_BIN="$RUNNER_TEMP/ipa/Payload/App.app/PlugIns/LogWidgets.appex/LogWidgets"
+            [ -f "$APP_BIN" ] || { echo "app binary missing: $APP_BIN"; exit 1; }
+            [ -f "$WIDGET_BIN" ] || { echo "widget binary missing: $WIDGET_BIN"; exit 1; }
+            ldid -S"ios-app/ios/App/App/App.entitlements" "$APP_BIN"
+            echo "entitlements embedded"
+            ldid -S"ios-app/ios/App/LogWidgets/LogWidgets.entitlements" "$WIDGET_BIN"
+            echo "widget entitlements embedded"
           else
             echo "ldid unavailable; entitlements not embedded"
           fi
