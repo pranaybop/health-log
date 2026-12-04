@@ -145,6 +145,14 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(hiit.indoor)
     }
 
+    func testBloodPressureReadIncludesCorrelation() {
+        let types = HealthKitReader.readTypes(core: false)
+        XCTAssertTrue(types.contains(HKCorrelationType(.bloodPressure)))
+        XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureSystolic)))
+        XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureDiastolic)))
+        XCTAssertFalse(HealthKitReader.readTypes(core: true).contains(HKCorrelationType(.bloodPressure)))
+    }
+
     func testWorkoutNamesAreTheStoredLabels() {
         XCTAssertEqual(HealthKitReader.workoutName(.traditionalStrengthTraining), "strength training")
         XCTAssertEqual(HealthKitReader.workoutName(.running), "running")

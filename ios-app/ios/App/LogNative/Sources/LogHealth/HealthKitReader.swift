@@ -46,6 +46,7 @@ final class HealthKitReader: @unchecked Sendable {
         ]
         for id in moreIds { types.insert(HKQuantityType(id)) }
         types.insert(HKCategoryType(.mindfulSession))
+        types.insert(HKCorrelationType(.bloodPressure))
         if #available(iOS 18.0, *) {
             types.insert(HKObjectType.stateOfMindType())
         }
@@ -86,9 +87,11 @@ final class HealthKitReader: @unchecked Sendable {
         let type = HKQuantityType(id)
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         let store = self.store
+        var interval = DateComponents(day: 1)
+        interval.calendar = LogTime.calendar
         return await withCheckedContinuation { (cont: CheckedContinuation<[String: HealthDayStat], Never>) in
             let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate, options: options,
-                                                    anchorDate: start, intervalComponents: DateComponents(day: 1))
+                                                    anchorDate: start, intervalComponents: interval)
             query.initialResultsHandler = { _, collection, error in
                 var out: [String: HealthDayStat] = [:]
                 if error == nil, let collection {
@@ -248,6 +251,9 @@ final class HealthKitReader: @unchecked Sendable {
 
     func workouts(_ start: Date, _ end: Date) async -> [HealthWorkoutSample] {
         let raw = await samples(HKObjectType.workoutType(), start, end, limit: HealthAggregate.workoutLimit)
+        let walk = HKQuantityType(.distanceWalkingRunning)
+        let cycle = HKQuantityType(.distanceCycling)
+        let energy = HKQuantityType(.activeEnergyBurned)
         var out: [HealthWorkoutSample] = []
         for case let w as HKWorkout in raw {
             out.append(HealthWorkoutSample(
@@ -255,8 +261,9 @@ final class HealthKitReader: @unchecked Sendable {
                 end: w.endDate,
                 type: Self.workoutName(w.workoutActivityType),
                 durationSeconds: w.duration.isFinite ? Int(w.duration) : 0,
-                distanceMeters: w.totalDistance?.doubleValue(for: Units.meter),
-                energyKcal: w.totalEnergyBurned?.doubleValue(for: Units.kcal),
+                distanceMeters: w.statistics(for: walk)?.sumQuantity()?.doubleValue(for: Units.meter)
+                    ?? w.statistics(for: cycle)?.sumQuantity()?.doubleValue(for: Units.meter),
+                energyKcal: w.statistics(for: energy)?.sumQuantity()?.doubleValue(for: Units.kcal),
                 indoor: Self.metadataText(w.metadata?[HKMetadataKeyIndoorWorkout])
             ))
         }

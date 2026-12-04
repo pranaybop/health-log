@@ -215,8 +215,10 @@ public struct Onboarding: View {
     private func connectHealth() async {
         healthNote = "Asking for access…"
         let r = await NativeHealthSync.shared.syncNow(days: 30)
-        healthAsked = true
-        healthNote = r.error ?? (r.stored > 0 ? "Brought in \(r.stored) entries." : "Connected. New data shows up as it arrives.")
+        healthAsked = r.error == nil && !r.skipped
+        healthNote = r.error ?? (healthAsked
+            ? (r.stored > 0 ? "Brought in \(r.stored) entries." : "Connected. New data shows up as it arrives.")
+            : nil)
     }
 
     private func finish() async {
