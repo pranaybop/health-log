@@ -309,7 +309,9 @@ struct TrBodyModel {
         for (title, defs) in TrHealthDef.groups {
             var rows: [TrHealthRow] = []
             for def in defs {
-                let pts = TrendsCalc.metricPoints(d, def.id)
+                var pts = TrendsCalc.metricPoints(d, def.id)
+                // A 0 for food means "nothing in Health that day" (a cleared day), not a logged 0.
+                if def.id.hasPrefix("dietary_") { pts = pts.filter { $0.value > 0 } }
                 guard let last = pts.last else { continue }
                 let pair = def.pair.map { TrendsCalc.metricPoints(d, $0) } ?? []
                 let lastPair = pair.first { $0.key == last.key }?.value

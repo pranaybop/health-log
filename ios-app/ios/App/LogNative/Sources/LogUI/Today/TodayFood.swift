@@ -60,7 +60,7 @@ struct TodayFoodCard: View {
                 if m.isToday {
                     LogMealButton()
                 }
-                TodayMeals(meals: m.meals, past: !m.isToday)
+                TodayMeals(meals: m.meals, past: !m.isToday, fromHealth: m.totals?.fromHealth == true)
                 if let b = CalorieBreakdown.make(meals: m.meals, totals: m.totals) {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
@@ -80,7 +80,9 @@ struct TodayFoodCard: View {
 
     private func caption(_ t: TodayTargets) -> String {
         let meals: String
-        if let row = m.totals {
+        if let row = m.totals, row.fromHealth {
+            meals = "From Apple Health (MyFitnessPal and other apps)"
+        } else if let row = m.totals {
             let n = Int(row.mealCount ?? Double(m.meals.count))
             meals = "\(MLFmt.count(n, "meal")) logged"
         } else {

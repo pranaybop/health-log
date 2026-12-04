@@ -124,6 +124,7 @@ public final class NativeHealthSync: @unchecked Sendable {
                                               weightStart: first ? weightStart : nil, skipWeights: !first)
                 let got = try await send(batch, passcode: code)
                 totals.add(got)
+                try await sendMeals(startKey, endKey, passcode: code)
                 first = false
                 endKey = LogTime.shift(startKey, -1)
             }
@@ -160,6 +161,17 @@ public final class NativeHealthSync: @unchecked Sendable {
         let older = await collectSafe(startKey, olderEnd, includeDays: includeDays,
                                       weightStart: weightStart, skipWeights: skipWeights)
         return HealthAggregate.merge(older: older, newer: newer)
+    }
+
+    /// Meals from food apps (MyFitnessPal) for this window. Sent even when there are none, so a meal
+    /// deleted or moved in the food app is removed here too. Skipped when no food app has written
+    /// to Health in this window and nothing was imported before, to keep syncs light.
+    private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws {
+        let samples = await reader.foodSamples(startKey: startKey, endKey: endKey)
+        let meals = HealthMeals.group(samples)
+        let imported = await MainActor.run { LogStore.shared.dashboard?.meals.contains { $0.source == "apple_health" } ?? false }
+        guard !meals.isEmpty || imported else { return }
+        _ = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)
     }
 
     private func send(_ batch: HealthBatch, passcode: LogCredential) async throws -> HealthSyncResult {

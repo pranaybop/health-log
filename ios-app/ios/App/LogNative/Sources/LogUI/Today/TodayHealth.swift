@@ -182,12 +182,16 @@ struct TodayMeals: View {
         let id: String
         let meal: Meal
     }
+    /// The day's totals came from Apple Health (MyFitnessPal), which has no meal-by-meal list here.
+    var fromHealth = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(LogColor.hairline).frame(height: 1)
             if meals.isEmpty {
-                EmptyNote(past ? "No meals logged this day." : "No meals yet today.")
+                EmptyNote(fromHealth
+                          ? "Food for this day came from Apple Health. Meal-by-meal details stay in MyFitnessPal."
+                          : past ? "No meals logged this day." : "No meals yet today.")
                     .padding(.top, 12)
             } else {
                 ForEach(Array(meals.enumerated()), id: \.offset) { i, meal in

@@ -50,6 +50,41 @@ public struct DailyTotal: Codable, Hashable, Sendable {
     @Flex public var fatG: Double?
     @Flex public var fiberG: Double?
     @Flex public var mealCount: Double?
+    /// "health" when the day's food came from Apple Health (MyFitnessPal and other apps); nil for
+    /// meals logged in Log. Set on the phone (Dashboard.mergingHealthFood), not sent by the server.
+    public var source: String?
+
+    public var fromHealth: Bool { source == "health" }
+
+    /// Apple Health food stands in for a day when it has more calories than the meals logged in
+    /// Log (or there are none), so the same food is never counted twice.
+    public static func mergingHealthFood(_ totals: [DailyTotal], _ metrics: [String: [MetricPoint]]) -> [DailyTotal] {
+        let kcal = metrics["dietary_kcal"] ?? []
+        guard !kcal.isEmpty else { return totals }
+        func values(_ id: String) -> [String: Double] {
+            Dictionary((metrics[id] ?? []).map { ($0.day, $0.value) }, uniquingKeysWith: { _, b in b })
+        }
+        let protein = values("dietary_protein_g"), carbs = values("dietary_carbs_g")
+        let fat = values("dietary_fat_g"), fiber = values("dietary_fiber_g")
+        var byDay = Dictionary(totals.map { ($0.date, $0) }, uniquingKeysWith: { _, b in b })
+        var changed = false
+        for p in kcal where p.value > 0 {
+            if let logged = byDay[p.day], (logged.calories ?? 0) >= p.value { continue }
+            changed = true
+            var t = DailyTotal(date: p.day)
+            t.calories = p.value
+            t.proteinG = protein[p.day]
+            t.carbsG = carbs[p.day]
+            t.fatG = fat[p.day]
+            t.fiberG = fiber[p.day]
+            t.source = "health"
+            byDay[p.day] = t
+        }
+        guard changed else { return totals }
+        // Keep the server's order (newest first or oldest first).
+        let newestFirst = totals.count > 1 && totals[0].date > totals[totals.count - 1].date
+        return byDay.values.sorted { newestFirst ? $0.date > $1.date : $0.date < $1.date }
+    }
 }
 
 public struct WeeklySummary: Codable, Hashable, Sendable {
@@ -342,6 +377,7 @@ public struct Dashboard: Codable, Sendable {
         weeklySummary = list(.weeklySummary)
         dailyHealth = list(.dailyHealth)
         healthMetrics = (try? c.decodeIfPresent([String: [MetricPoint]].self, forKey: .healthMetrics)) ?? nil ?? [:]
+        dailyTotals = DailyTotal.mergingHealthFood(dailyTotals, healthMetrics)
         workouts = list(.workouts)
         workoutCount = try? c.decodeIfPresent(Int.self, forKey: .workoutCount)
         healthSpan = try? c.decodeIfPresent(HealthSpan.self, forKey: .healthSpan)

@@ -19,10 +19,13 @@ public enum GoalCoach {
 
     public static let maintenanceBand = 3.0
 
-    /// Shown once the smoothed trend has reached the goal at least once (losing goals only).
+    /// Shown once the smoothed trend has reached the goal at least once since the journey began
+    /// (the first GLP-1 shot), for losing goals only. Older Apple Health weigh-ins don't count.
     public static func maintenance(_ d: Dashboard, points: [WeightPoint]) -> Maintenance? {
-        guard let goal = d.profile?.goalWeightLb, let start = d.profile?.startWeightLb ?? points.first?.lb,
-              goal < start, let last = points.last, let low = points.map(\.trend).min(), low <= goal else { return nil }
+        let firstShot = d.doses.filter { $0.skipped != true && Dose.isGLP1($0.compound) }.compactMap(\.takenDate).min()
+        let journey = firstShot.map { s in points.filter { $0.at >= s } } ?? points
+        guard let goal = d.profile?.goalWeightLb, let start = d.profile?.startWeightLb ?? journey.first?.lb,
+              goal < start, let last = points.last, let low = journey.map(\.trend).min(), low <= goal else { return nil }
         return Maintenance(goalLb: goal, trendLb: last.trend, band: maintenanceBand, offset: last.trend - goal)
     }
 
