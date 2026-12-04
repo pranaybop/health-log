@@ -230,6 +230,7 @@ struct MLVialsCard: View {
                                     }
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(LogColor.link)
+                                    .contentShape(Rectangle())
                                     .buttonStyle(.plain)
                                 }
                             }
@@ -284,6 +285,7 @@ struct MLVialsCard: View {
         }
         .sheet(isPresented: $adding) { VialEditSheet(vial: nil).environment(store) }
         .sheet(item: $editing) { VialEditSheet(vial: $0.vial).environment(store) }
+        .sensoryFeedback(.selection, trigger: showAllSealed)
     }
 
     static func isFinished(_ v: Vial) -> Bool {
@@ -469,6 +471,7 @@ struct MLVialsCard: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(LogColor.accentSoft, in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a vial")
@@ -544,13 +547,16 @@ struct MLDoseHistoryCard: View {
                             row(d)
                         }
                     }
-                    if all.count > shown.count {
+                    if all.count > Self.firstRows {
                         MLHairline()
-                        Button("Show all \(all.count)") { withAnimation { showAll = true } }
-                            .font(.subheadline.weight(.semibold))
-                            .tint(LogColor.link)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 10)
+                        Button(showAll ? "Show fewer" : "Show all \(all.count)") {
+                            withAnimation(.snappy(duration: 0.25)) { showAll.toggle() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .tint(LogColor.link)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 10)
+                        .contentShape(Rectangle())
                     }
                 }
                 Caption("Tap a dose to change anything about it, or delete it.")

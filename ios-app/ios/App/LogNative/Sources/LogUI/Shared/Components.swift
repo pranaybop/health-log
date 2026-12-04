@@ -127,14 +127,28 @@ public struct ScreenScaffold<Content: View>: View {
             .padding(.horizontal, LogMetric.gutter)
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(LogColor.bg.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh(syncHealth: true) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
-                    .accessibilityLabel("Account")
+                Button { showAccount = true } label: {
+                    ZStack {
+                        if let letters = TodayPinnedHeader.initials(for: store.dashboard?.profile?.displayName) {
+                            Text(letters)
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .foregroundStyle(LogColor.link)
+                        } else {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(LogColor.link)
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                }
+                .accessibilityLabel("Account")
             }
         }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
@@ -152,5 +166,30 @@ public struct ScreenScaffold<Content: View>: View {
         if store.fromCache && store.isRefreshing { return "Saved data from \(LogTime.time(t)), refreshing…" }
         if store.isRefreshing { return "Refreshing…" }
         return "Updated \(LogTime.time(t))"
+    }
+}
+
+/// Shared monogram / person avatar badge used in top bars across all tabs.
+struct AccountAvatarBadge: View {
+    let displayName: String?
+
+    var body: some View {
+        let letters = TodayPinnedHeader.initials(for: displayName)
+        ZStack {
+            Circle()
+                .fill(LogColor.surface)
+                .overlay(Circle().strokeBorder(LogColor.cardBorder.opacity(0.75), lineWidth: 0.75))
+            if let letters {
+                Text(letters)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(LogColor.link)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(LogColor.link)
+            }
+        }
+        .frame(width: 34, height: 34)
+        .contentShape(Circle())
     }
 }

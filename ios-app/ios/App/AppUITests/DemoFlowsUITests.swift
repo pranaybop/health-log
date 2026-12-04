@@ -159,6 +159,25 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
     }
 
+    func testSwitchingToLogTabFromTodayDoesNotFreeze() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
+        let logTab = app.tabBars.buttons["Log"]
+        waitHittable(logTab)
+        logTab.tap()
+        let field = app.textFields["weigh.weight"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "Log tab did not render after tapping from Today")
+        let medsTab = app.tabBars.buttons["Meds"]
+        waitHittable(medsTab)
+        medsTab.tap()
+        XCTAssertTrue(app.navigationBars["Meds"].waitForExistence(timeout: 8))
+        let trendsTab = app.tabBars.buttons["Trends"]
+        waitHittable(trendsTab)
+        trendsTab.tap()
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 8))
+        logTab.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+    }
+
     private func launch(_ tab: String, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", tab, "-uiTest"] + extra

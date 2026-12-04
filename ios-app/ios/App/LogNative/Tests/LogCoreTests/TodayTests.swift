@@ -178,4 +178,39 @@ final class TodayTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(bio.arcPosition, 0)
         XCTAssertLessThanOrEqual(bio.arcPosition, 1)
     }
+
+    func testLogTimeParseFormatsAndPerformance() throws {
+        // UTC with +00:00, +00, Z, fractional seconds, space separator, negative offset, bare date
+        let a = try XCTUnwrap(LogTime.parse("2026-11-24T17:29:17+00:00"))
+        let b = try XCTUnwrap(LogTime.parse("2026-11-24T17:29:17Z"))
+        let c = try XCTUnwrap(LogTime.parse("2026-11-24 17:29:17+00"))
+        let d = try XCTUnwrap(LogTime.parse("2026-11-24T11:29:17-06:00"))
+        XCTAssertEqual(a.timeIntervalSince1970, b.timeIntervalSince1970, accuracy: 1e-6)
+        XCTAssertEqual(a.timeIntervalSince1970, c.timeIntervalSince1970, accuracy: 1e-6)
+        XCTAssertEqual(a.timeIntervalSince1970, d.timeIntervalSince1970, accuracy: 1e-6)
+
+        let frac = try XCTUnwrap(LogTime.parse("2026-11-25 08:01:39.736092+00"))
+        let whole = try XCTUnwrap(LogTime.parse("2026-11-25T08:01:39Z"))
+        XCTAssertEqual(frac.timeIntervalSince(whole), 0.736092, accuracy: 1e-5)
+
+        let dayOnly = try XCTUnwrap(LogTime.parse("2026-12-04"))
+        XCTAssertEqual(dayOnly.timeIntervalSince1970, LogTime.noon("2026-12-04").timeIntervalSince1970, accuracy: 1e-6)
+
+        // Leap day check
+        let leap = try XCTUnwrap(LogTime.parse("2024-02-29T00:00:00Z"))
+        let next = try XCTUnwrap(LogTime.parse("2024-03-01T00:00:00Z"))
+        XCTAssertEqual(next.timeIntervalSince(leap), 86400, accuracy: 1e-6)
+
+        XCTAssertNil(LogTime.parse(nil))
+        XCTAssertNil(LogTime.parse(""))
+        XCTAssertNil(LogTime.parse("not-a-date"))
+
+        // Speed: 10,000 parses must stay well under 0.25s on simulator
+        let t0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<10_000 {
+            _ = LogTime.parse("2026-11-25T08:01:39.736092+00:00")
+        }
+        let dt = CFAbsoluteTimeGetCurrent() - t0
+        XCTAssertLessThan(dt, 0.25, "LogTime.parse too slow: \(dt)s for 10k calls")
+    }
 }

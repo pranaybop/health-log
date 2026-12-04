@@ -92,38 +92,94 @@ public enum LogTime {
 
     // MARK: Parsing timestamps
 
+    /// Exact days since 1970-01-01 (Howard Hinnant's proleptic Gregorian civil-date formula).
+    private static func daysFromCivil(year y0: Int, month m: Int, day d: Int) -> Int {
+        let y = m <= 2 ? y0 - 1 : y0
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+
     /// Parses what the payload sends: "2026-11-24T17:29:17+00:00", "2026-11-25T08:01:39.736092+00:00",
     /// "2026-11-25 08:01:39.736092+00", "2026-11-23T18:36:41-06:00", "...Z", or a bare day key (noon).
     public static func parse(_ text: String?) -> Date? {
-        guard let s = text?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
-        if s.count == 10, s.dropFirst(4).first == "-" { return noon(s) }
-        let pattern = #"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$"#
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
-        func group(_ i: Int) -> String? {
-            let r = m.range(at: i)
-            guard r.location != NSNotFound, let range = Range(r, in: s) else { return nil }
-            return String(s[range])
-        }
-        var dc = DateComponents()
-        dc.year = Int(group(1) ?? ""); dc.month = Int(group(2) ?? ""); dc.day = Int(group(3) ?? "")
-        dc.hour = Int(group(4) ?? ""); dc.minute = Int(group(5) ?? ""); dc.second = Int(group(6) ?? "0") ?? 0
-        guard var date = utc.date(from: dc) else { return nil }
-        if let frac = group(7) {
-            date += Double("0." + frac) ?? 0
-        }
-        if let off = group(8) {
-            if off != "Z" {
-                let sign: Double = off.hasPrefix("-") ? -1 : 1
-                let digits = off.dropFirst().replacingOccurrences(of: ":", with: "")
-                let hours = Double(digits.prefix(2)) ?? 0
-                let minutes = Double(digits.dropFirst(2).prefix(2)) ?? 0
-                date -= sign * (hours * 3600 + minutes * 60)
+        guard let raw = text else { return nil }
+        let s = raw.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return nil }
+        let bytes = Array(s.utf8)
+        let n = bytes.count
+        if n == 10, bytes[4] == 45 { return noon(s) }
+        guard n >= 16 else { return nil }
+
+        @inline(__always)
+        func digits(_ start: Int, _ len: Int) -> Int? {
+            guard start + len <= n else { return nil }
+            var acc = 0
+            for idx in start..<(start + len) {
+                let c = bytes[idx]
+                guard c >= 48 && c <= 57 else { return nil }
+                acc = acc * 10 + Int(c - 48)
             }
-        } else {
-            date -= Double(zone.secondsFromGMT(for: date))
+            return acc
         }
-        return date
+
+        guard bytes[4] == 45, bytes[7] == 45, (bytes[10] == 84 || bytes[10] == 32), bytes[13] == 58,
+              let year = digits(0, 4), let month = digits(5, 2), let day = digits(8, 2),
+              let hour = digits(11, 2), let minute = digits(14, 2) else { return nil }
+
+        var i = 16
+        var second = 0
+        var frac = 0.0
+        if i < n && bytes[i] == 58 { // ':'
+            i += 1
+            guard let sec = digits(i, 2) else { return nil }
+            second = sec
+            i += 2
+            if i < n && bytes[i] == 46 { // '.'
+                i += 1
+                let fStart = i
+                var scale = 0.1
+                while i < n && bytes[i] >= 48 && bytes[i] <= 57 {
+                    frac += Double(bytes[i] - 48) * scale
+                    scale *= 0.1
+                    i += 1
+                }
+                guard i > fStart else { return nil }
+            }
+        }
+        while i < n && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
+
+        let base = Double(daysFromCivil(year: year, month: month, day: day)) * 86400.0
+            + Double(hour * 3600 + minute * 60 + second)
+            + frac
+        var date = Date(timeIntervalSince1970: base)
+
+        if i == n {
+            date -= Double(zone.secondsFromGMT(for: date))
+            return date
+        }
+        if bytes[i] == 90 { // 'Z'
+            return i + 1 == n ? date : nil
+        }
+        if bytes[i] == 43 || bytes[i] == 45 { // '+' or '-'
+            let sign: Double = bytes[i] == 45 ? -1 : 1
+            i += 1
+            guard let tzH = digits(i, 2) else { return nil }
+            i += 2
+            var tzM = 0
+            if i < n {
+                if bytes[i] == 58 { i += 1 }
+                guard let m = digits(i, 2) else { return nil }
+                tzM = m
+                i += 2
+            }
+            guard i == n else { return nil }
+            date -= sign * Double(tzH * 3600 + tzM * 60)
+            return date
+        }
+        return nil
     }
 
     // MARK: Formatting

@@ -28,11 +28,16 @@ struct MLWeighInCard: View {
     }
 
     private var recentWeights: [WeightEntry] {
-        (store.dashboard?.weights ?? [])
-            .filter { $0.id != nil }
-            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
-            .prefix(3)
-            .map { $0 }
+        var top: [(Date, WeightEntry)] = []
+        for w in store.dashboard?.weights ?? [] where w.id != nil {
+            let at = w.measuredDate ?? .distantPast
+            if top.count < 3 || at > top[top.count - 1].0 {
+                let idx = top.firstIndex { at > $0.0 } ?? top.count
+                top.insert((at, w), at: idx)
+                if top.count > 3 { top.removeLast() }
+            }
+        }
+        return top.map(\.1)
     }
 
     var body: some View {
@@ -119,15 +124,31 @@ struct MLEarnItCard: View {
             Caption(status)
             HStack(spacing: 10) {
                 Button { send(true) } label: {
-                    Text("Yes, earned it").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+                    HStack(spacing: 6) {
+                        if cur?.earned == true {
+                            Image(systemName: "checkmark.circle.fill").font(.subheadline)
+                        }
+                        Text("Yes, earned it").font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
                 .tint(LogColor.accent)
                 Button { send(false) } label: {
-                    Text("Not today").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
+                    HStack(spacing: 6) {
+                        if cur?.earned == false {
+                            Image(systemName: "xmark.circle.fill").font(.subheadline)
+                        }
+                        Text("Not today").font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
                 }
                 .buttonStyle(.bordered)
-                .tint(LogColor.accent)
+                .buttonBorderShape(.capsule)
+                .tint(cur?.earned == false ? LogColor.crit : LogColor.accent)
             }
             .disabled(busy)
             MLMessageView(message: message)
@@ -234,7 +255,7 @@ struct MLDoseForm: View {
 
     var body: some View {
         let hint = rot?.next.map { "Suggested site: \(MLFmt.site($0))" } ?? "Pick the site you used"
-        MLFold("Log a dose", hint: hint, open: $open) {
+        MLFold("Log a dose", hint: hint, icon: "syringe", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
                     Picker("Compound", selection: Binding(get: { compoundValue }, set: { compound = $0; mgText = nil; unitsText = nil; site = nil })) {
@@ -255,7 +276,7 @@ struct MLDoseForm: View {
                 Toggle(isOn: $skipped) {
                     Text("Mark as skipped").foregroundStyle(LogColor.ink)
                 }
-                .tint(LogColor.good)
+                .tint(LogColor.accent)
                 MLInput(label: "Notes", text: $notes)
                 MLSaveButton(title: "Save dose", busy: busy, action: save)
                 MLMessageView(message: message)
@@ -330,7 +351,7 @@ struct MLSideEffectForm: View {
     @State private var message: MLMessage?
 
     var body: some View {
-        MLFold("Side effect", hint: "Name it and rate it 1 to 10", open: $open) {
+        MLFold("Side effect", hint: "Name it and rate it 1 to 10", icon: "waveform.path.ecg", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLInput(label: "Effect", text: $effect, placeholder: "Headache, nausea…", maxLength: 80)
                 MLScale(label: "Severity", value: $severity)
@@ -371,11 +392,16 @@ struct MLMeasurementForm: View {
     @State private var deleting: LogCore.Measurement?
 
     private var recentMeasurements: [LogCore.Measurement] {
-        (store.dashboard?.measurements ?? [])
-            .filter { $0.id != nil }
-            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
-            .prefix(3)
-            .map { $0 }
+        var top: [(Date, LogCore.Measurement)] = []
+        for m in store.dashboard?.measurements ?? [] where m.id != nil {
+            let at = m.measuredDate ?? .distantPast
+            if top.count < 3 || at > top[top.count - 1].0 {
+                let idx = top.firstIndex { at > $0.0 } ?? top.count
+                top.insert((at, m), at: idx)
+                if top.count > 3 { top.removeLast() }
+            }
+        }
+        return top.map(\.1)
     }
 
     static let metrics = [
@@ -387,7 +413,7 @@ struct MLMeasurementForm: View {
     static let units = ["in", "cm", "lb", "kg", "%"]
 
     var body: some View {
-        MLFold("Measurement", hint: "Waist, chest, hip and more", open: $open) {
+        MLFold("Measurement", hint: "Waist, chest, hip and more", icon: "ruler", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Metric") {
                     Picker("Metric", selection: $metric) {
@@ -467,7 +493,7 @@ struct MLVialForm: View {
     @State private var message: MLMessage?
 
     var body: some View {
-        MLFold("Start a vial", hint: "Track supply runway", open: $open) {
+        MLFold("Start a vial", hint: "Track supply runway", icon: "cross.vial", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
                     Picker("Compound", selection: $compound) {
@@ -544,7 +570,7 @@ struct MLReconForm: View {
     static let idle = "This stays on your device and is not saved. Assumes 100 units = 1 mL."
 
     var body: some View {
-        MLFold("Reconstitution calculator", hint: "Units to draw for a dose. Not saved", open: $open) {
+        MLFold("Reconstitution calculator", hint: "Units to draw for a dose. Not saved", icon: "function", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 Caption(Self.mixNote(store.dashboard))
                 MLInput(label: "Vial amount (mg)", text: $vialMg, keyboard: .decimalPad)

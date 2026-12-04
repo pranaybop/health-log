@@ -87,9 +87,20 @@ struct AccountSheet: View {
                     Text("Signing out removes your log from this iPhone. It stays safe in your account.")
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
+                }
+            }
+            .onChange(of: provider) { _, _ in aiSaved = false }
+            .onChange(of: model) { _, _ in aiSaved = false }
+            .onChange(of: key) { _, _ in aiSaved = false }
+            .sensoryFeedback(.success, trigger: aiSaved)
             .confirmationDialog("Sign out of Log on this iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) {
                     dismiss()

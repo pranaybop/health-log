@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 /// Add a vial (sealed stock, or start one now) or fix a vial that was added before.
@@ -86,41 +87,53 @@ struct VialEditSheet: View {
                                 if !isNew {
                                     HStack(spacing: 8) {
                                         if !opened {
-                                            Button("Start vial") {
+                                            Button {
+                                                UISelectionFeedbackGenerator().selectionChanged()
                                                 withAnimation(.snappy) {
                                                     opened = true
                                                     if MLNum.text(remainingMg).isEmpty { remainingMg = totalMg }
                                                 }
+                                            } label: {
+                                                Text("Start vial")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(LogColor.link)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(LogColor.accentSoft, in: Capsule())
+                                                    .contentShape(Capsule())
                                             }
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(LogColor.link)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(LogColor.accentSoft, in: Capsule())
                                             .buttonStyle(.plain)
                                         } else {
                                             if !MLNum.text(totalMg).isEmpty {
-                                                Button("Full") {
+                                                Button {
+                                                    UISelectionFeedbackGenerator().selectionChanged()
                                                     withAnimation(.snappy) { remainingMg = totalMg }
+                                                } label: {
+                                                    Text("Full")
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(LogColor.link)
+                                                        .padding(.horizontal, 10)
+                                                        .padding(.vertical, 6)
+                                                        .background(LogColor.accentSoft, in: Capsule())
+                                                        .contentShape(Capsule())
                                                 }
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(LogColor.link)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 6)
-                                                .background(LogColor.accentSoft, in: Capsule())
                                                 .buttonStyle(.plain)
                                             }
-                                            Button("Mark empty") {
+                                            Button {
+                                                UISelectionFeedbackGenerator().selectionChanged()
                                                 withAnimation(.snappy) {
                                                     remainingMg = "0"
                                                     if !MLNum.text(totalUnits).isEmpty { remainingUnits = "0" }
                                                 }
+                                            } label: {
+                                                Text("Mark empty")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(LogColor.ink2)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(LogColor.surface2, in: Capsule())
+                                                    .contentShape(Capsule())
                                             }
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(LogColor.ink2)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(LogColor.surface2, in: Capsule())
                                             .buttonStyle(.plain)
                                         }
                                     }

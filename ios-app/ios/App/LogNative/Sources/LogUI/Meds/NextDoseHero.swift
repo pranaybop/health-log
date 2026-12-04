@@ -35,9 +35,11 @@ struct MLNextDoseHero: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(LogColor.accent, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)
+                    .opacity(busy ? 0.7 : 1)
                     .padding(.top, 10)
                     .accessibilityHint("Saves the planned dose at the current time")
                 }

@@ -367,6 +367,7 @@ public struct TodayScreen: View {
                 }
                 .padding(LogMetric.gutter)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle(day.isToday ? "Today’s check-in" : "Check-in for \(LogTime.shortDate(key: day.key))")
             .navigationBarTitleDisplayMode(.inline)
