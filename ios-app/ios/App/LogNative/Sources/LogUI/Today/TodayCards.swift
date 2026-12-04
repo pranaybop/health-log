@@ -110,7 +110,11 @@ struct TodayFeelNow: View {
                 HStack(spacing: 8) {
                     ForEach(strengths) { s in
                         Button {
-                            Task { _ = await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased())).") }
+                            Task {
+                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased()).") {
+                                    await CravingNudge.post(strength: Int(s.v), dashboard: m.d)
+                                }
+                            }
                         } label: {
                             Text(s.label)
                                 .font(.subheadline.weight(.semibold))

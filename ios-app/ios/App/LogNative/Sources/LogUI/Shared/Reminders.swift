@@ -377,6 +377,8 @@ struct ReminderSettingsCard: View {
                 toggle: { await model.setWeigh($0) }, clock: { model.setWeighClock($0) })
             MLHairline()
             ProgressAlertsRow()
+            MLHairline()
+            CravingTipsRow()
             if model.allowed == false {
                 Text("Notifications are off for Log. Turn them on in iOS Settings to use these.")
                     .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
@@ -443,5 +445,22 @@ struct ProgressAlertsRow: View {
             }
         }
         .tint(LogColor.accent)
+    }
+}
+
+/// "Craving tips": a notification with the likely reason when you log a strong pull or craving.
+struct CravingTipsRow: View {
+    @State private var on = CravingNudge.enabled
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { on }, set: { on = $0; CravingNudge.enabled = $0 })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Craving tips").foregroundStyle(LogColor.ink)
+                Text("When you log a strong pull or craving: why you might be hungry, and one thing to try")
+                    .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(LogColor.good)
+        .accessibilityIdentifier("reminder.cravingTips")
     }
 }
