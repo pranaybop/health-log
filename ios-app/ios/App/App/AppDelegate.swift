@@ -1,6 +1,5 @@
 import UIKit
 import AppIntents
-import LogActivity
 import LogCore
 import LogHealth
 import LogUI
@@ -52,7 +51,7 @@ struct LogWeightIntent: AppIntent {
         }
         let r = try await LogAPI.write("weigh_in", payload: ["weight_lb": pounds], credential: credential)
         if (r["ok"] as? Bool) == false { return .result(dialog: "Log didn't take that weight.") }
-        await MainActor.run { Task { await LogStore.shared.refresh() } }
+        await LogStore.shared.refresh()
         return .result(dialog: "Logged \(Fmt.num(pounds, 1)) pounds.")
     }
 }
@@ -69,12 +68,8 @@ struct LogHungerIntent: AppIntent {
         guard let credential = await LogCredentials.shared.current() else {
             return .result(dialog: "Open Log and sign in first.")
         }
-        _ = try await LogAPI.write("food_thought", payload: ["strength": strength.rawValue], credential: credential)
-        await HungerActivity.appendNow(strength: strength.rawValue)
-        // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
-        await LogStore.shared.refresh()
-        let d = await MainActor.run { LogStore.shared.dashboard }
-        await CravingNudge.post(strength: strength.rawValue, dashboard: d)
+        do { try await logFoodThought(strength.rawValue, credential) }
+        catch { return .result(dialog: "\((error as? LogError)?.message ?? "Log didn't take that.")") }
         return .result(dialog: "Noted.")
     }
 }
