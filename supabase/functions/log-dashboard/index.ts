@@ -47,29 +47,15 @@ Deno.serve(async (req: Request) => {
         : { kind: "owner" };
     }
     const etag = await computeEtag(data);
-    const ifNoneMatch = (req.headers.get("if-none-match") ?? "").trim();
-    if (ifNoneMatch && ifNoneMatch === etag) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          "ETag": etag,
-          "Cache-Control": "no-store",
-        },
-      });
+    if (req.headers.get("if-none-match")?.trim() === etag) {
+      return new Response(null, { status: 304, headers: { "ETag": etag, "Cache-Control": "no-store" } });
     }
     try {
       await attachProgressPhotos(admin, data, user);
     } catch (err) {
       console.error("progress_photos", err);
     }
-    return new Response(JSON.stringify(data), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-        "ETag": etag,
-      },
-    });
+    return json(200, data, { "ETag": etag });
   } catch (err) {
     console.error("log-dashboard", err);
     return json(500, { error: "server_error" });
