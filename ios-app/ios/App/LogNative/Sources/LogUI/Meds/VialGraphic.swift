@@ -15,7 +15,14 @@ struct VialVisualState: Equatable {
         case "retatrutide": return LogColor.ringReadiness  // emerald
         case "semaglutide": return LogColor.ringSleep      // indigo
         case "tesamorelin": return LogColor.ringCalories   // amber
-        default: return LogColor.accent
+        default:
+            switch Compounds.info(compound)?.family {
+            case .glp1: return LogColor.s1                 // teal
+            case .growth: return LogColor.s2               // orange
+            case .recovery: return LogColor.s4             // magenta
+            case .other: return LogColor.s3                // blue
+            case nil: return LogColor.accent
+            }
         }
     }
 
