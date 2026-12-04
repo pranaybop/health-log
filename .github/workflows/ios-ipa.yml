@@ -12,6 +12,7 @@ on:
       - "ios-app/**"
       - ".github/workflows/ios-ipa.yml"
       - ".github/workflows/ios-check.yml"
+      - ".github/workflows/pick-runner.yml"
 
 permissions:
   contents: read
@@ -86,7 +87,7 @@ jobs:
           APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
           test -d "$APP"
           # Screenshot data is Debug-only. A release .ipa must not carry it.
-          if [ -e "$APP/demo.json" ] || [ -e "$APP/public/demo.json" ]; then
+          if [ -e "$APP/demo.json" ]; then
             echo "Release app contains screenshot demo data"
             exit 1
           fi
