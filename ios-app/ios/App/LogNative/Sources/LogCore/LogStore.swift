@@ -26,7 +26,7 @@ public final class LogStore {
     public internal(set) var isLocked: Bool
     /// The signed-in account's email (nil when using the passcode).
     public private(set) var accountEmail: String?
-    /// This account holds the original (passcode) log, so the Grok bot logs meals for it.
+    /// This account holds the original (passcode) log, so the OpenBot Log bot logs meals for it.
     public private(set) var isOwner: Bool
     public let isDemo: Bool
     /// `-demo <tab>` and `-section <id>` launch arguments (debug builds only).
@@ -85,7 +85,7 @@ public final class LogStore {
         return d.profile?.onboardedAt == nil
     }
 
-    /// How "Log a meal" works: the Grok Log bot (the owner, unless changed) or in the app.
+    /// How "Log a meal" works: the OpenBot Log bot (the owner, unless changed) or in the app.
     public var mealLoggingInApp: Bool {
         if let mode = dashboard?.profile?.settings?.mealLogging { return mode == "app" }
         return !isOwner

@@ -1,12 +1,12 @@
 import Foundation
 
-/// Meal logging opens the Log bot in the Grok Bot app.
+/// Meal logging opens the Log bot in the OpenBot app.
 /// The address lives here only.
 enum LogBot {
-    static let urlString = "grokbot://app/v1/agent?id=81acb34c-2ba4-4bde-aa1b-98e865272965"
+    static let urlString = "openbot://live-activity?server=6fc3f869-f52d-45cc-874e-864f2fb16ff0&agent=agent-6277acbd-6817-4357-9545-ed423e6662de"
 
     static var url: URL? { URL(string: urlString) }
 
-    /// Shown when the system can't open the link, usually because Grok Bot isn't installed.
-    static let unavailableMessage = "Grok Bot isn’t installed."
+    /// Shown when the system can't open the link, usually because OpenBot isn't installed.
+    static let unavailableMessage = "OpenBot isn’t installed."
 }
