@@ -3,13 +3,15 @@ import Foundation
 public enum LogError: Error, Equatable, Sendable {
     case unauthorized
     case server(String)
+    /// Transient server error (5xx or 429): safe to retry later instead of dropping queued writes.
+    case transientServer(String)
     case network(String)
     case decoding(String)
 
     public var message: String {
         switch self {
         case .unauthorized: return "Sign in again."
-        case .server(let m): return m
+        case .server(let m), .transientServer(let m): return m
         case .network(let m): return m
         case .decoding(let m): return "Couldn’t read the log: \(m)"
         }
@@ -30,20 +32,40 @@ public enum LogAPI {
         return URLSession(configuration: c)
     }()
 
+    public enum DashboardFetch: Sendable {
+        case updated(Dashboard, Data, etag: String?)
+        case notModified
+    }
+
     /// The dashboard payload, and its raw JSON (kept as the on-device cache).
     public static func fetchDashboard(passcode: String) async throws -> (Dashboard, Data) {
         try await fetchDashboard(.passcode(passcode))
     }
 
     public static func fetchDashboard(_ credential: LogCredential) async throws -> (Dashboard, Data) {
-        let data = try await withRetry(credential) { cred in
+        switch try await fetchDashboard(credential, ifNoneMatch: nil) {
+        case .updated(let d, let data, _): return (d, data)
+        case .notModified: throw LogError.server("Unexpected 304 without If-None-Match.")
+        }
+    }
+
+    public static func fetchDashboard(_ credential: LogCredential, ifNoneMatch: String?) async throws -> DashboardFetch {
+        let result: (Data?, String?) = try await withRetry(credential) { cred in
             var req = URLRequest(url: dashboardURL)
             authorize(&req, cred)
+            if let ifNoneMatch, !ifNoneMatch.isEmpty {
+                req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+            }
             let (data, response) = try await send(req)
+            if let http = response as? HTTPURLResponse, http.statusCode == 304 {
+                return (nil, http.value(forHTTPHeaderField: "ETag"))
+            }
             try check(response, data)
-            return data
+            let etag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+            return (data, etag)
         }
-        do { return (try Dashboard.decode(data), data) }
+        guard let data = result.0 else { return .notModified }
+        do { return .updated(try Dashboard.decode(data), data, etag: result.1) }
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
@@ -127,6 +149,9 @@ public enum LogAPI {
         guard (200..<300).contains(http.statusCode) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let msg = (body?["error"] as? String) ?? "The log returned \(http.statusCode)."
+            if http.statusCode >= 500 || http.statusCode == 429 {
+                throw LogError.transientServer(msg)
+            }
             throw LogError.server(msg)
         }
     }

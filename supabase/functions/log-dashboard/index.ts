@@ -4,7 +4,24 @@ import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/aut
 import { json } from "../_shared/respond.ts";
 
 // GET the caller's dashboard: a signed-in account (Bearer token), or the owner
-// (x-log-passcode / x-log-token).
+// (x-log-passcode / x-log-token). Supports ETag / If-None-Match (304 Not Modified) so
+// unchanged polls skip Storage URL signing and send no body.
+
+async function computeEtag(data: unknown): Promise<string> {
+  let payload: unknown = data;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const { as_of: _ignored, ...rest } = data as Record<string, unknown>;
+    payload = rest;
+  }
+  // Rotate the ETag every 4 hours so 12-hour signed progress-photo URLs refresh well before expiry.
+  const bucket = Math.floor(Date.now() / (4 * 3600 * 1000));
+  const raw = `${bucket}:${JSON.stringify(payload)}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  const hex = Array.from(new Uint8Array(digest).slice(0, 16))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `W/"${hex}"`;
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
@@ -29,12 +46,30 @@ Deno.serve(async (req: Request) => {
         ? { kind: "user", email: caller.email }
         : { kind: "owner" };
     }
+    const etag = await computeEtag(data);
+    const ifNoneMatch = (req.headers.get("if-none-match") ?? "").trim();
+    if (ifNoneMatch && ifNoneMatch === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          "ETag": etag,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     try {
       await attachProgressPhotos(admin, data, user);
     } catch (err) {
       console.error("progress_photos", err);
     }
-    return json(200, data);
+    return new Response(JSON.stringify(data), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "ETag": etag,
+      },
+    });
   } catch (err) {
     console.error("log-dashboard", err);
     return json(500, { error: "server_error" });

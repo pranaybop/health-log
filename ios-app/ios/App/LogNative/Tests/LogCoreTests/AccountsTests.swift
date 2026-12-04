@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class AccountsTests: XCTestCase {
     func testMealReplyParsesThroughCodeFences() {
@@ -134,6 +135,17 @@ final class AccountsTests: XCTestCase {
         } catch {
             XCTFail("unexpected \(error)")
         }
+    }
+
+    func testLogBotDeepLinkPointsToOpenBot() throws {
+        let url = try XCTUnwrap(LogBot.url)
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "openbot")
+        XCTAssertEqual(components.host, "live-activity")
+        let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(query["server"], "6fc3f869-f52d-45cc-874e-864f2fb16ff0")
+        XCTAssertEqual(query["agent"], "agent-6277acbd-6817-4357-9545-ed423e6662de")
+        XCTAssertEqual(LogBot.unavailableMessage, "OpenBot isn’t installed.")
     }
 
     private func json(_ req: URLRequest) throws -> [String: Any] {

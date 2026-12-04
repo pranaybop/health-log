@@ -88,7 +88,7 @@ struct TodayFoodCard: View {
         } else {
             meals = "Nothing logged yet today"
         }
-        return t.isEmpty && !editing ? "\(meals). Set daily targets to track progress toward them." : "\(meals). Macros may be estimates."
+        return t.isEmpty && !editing ? "\(meals). Set daily targets to track progress." : meals
     }
 
     static func status(kind: String, value: Double?, target: Double?, unit: String, past: Bool) -> String {

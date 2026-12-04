@@ -10,23 +10,32 @@ const ACTIONS = new Set([
   "checkin_upsert",
   "earn_it",
   "weigh_in",
+  "weight_update",
+  "weight_delete",
   "dose_log",
   "dose_update",
   "dose_delete",
   "side_effect_upsert",
+  "side_effect_delete",
   "measurement",
+  "measurement_delete",
   "vial_start",
   "vial_stock",
   "vial_update",
   "profile_update",
   "goal_set",
   "food_thought",
+  "food_thought_delete",
   "health_sync",
   "health_metrics",
   "progress_photo_sign",
   "progress_photo_save",
   "progress_photo_delete",
   "meal_log",
+  "meal_update",
+  "meal_delete",
+  "workout_log",
+  "workout_delete",
   "account_setup",
   "regimen_set",
   "regimen_end",
@@ -36,6 +45,15 @@ const ACTIONS = new Set([
 const PAYLOAD_RPC: Record<string, string> = {
   health_metrics: "log_health_metrics_for",
   meal_log: "log_meal_for",
+  meal_update: "log_meal_update_for",
+  meal_delete: "log_meal_delete_for",
+  weight_update: "log_weight_update_for",
+  weight_delete: "log_weight_delete_for",
+  food_thought_delete: "log_food_thought_delete_for",
+  side_effect_delete: "log_side_effect_delete_for",
+  measurement_delete: "log_measurement_delete_for",
+  workout_log: "log_workout_log_for",
+  workout_delete: "log_workout_delete_for",
   account_setup: "log_account_setup_for",
   regimen_set: "log_regimen_set_for",
   regimen_end: "log_regimen_end_for",
@@ -394,6 +412,51 @@ function validate(action: string, payload: Record<string, unknown>) {
     return kind === "calories"
       ? checkRange("target", 800, 6000, true)
       : checkRange("target", 20, 400, true);
+  }
+  if (action === "weight_update") {
+    const id = asString(payload.id) ?? "";
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
+    if (!asString(payload.weight_lb)) return reject("weight_lb", "required");
+    if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
+    return checkRange("weight_lb", 50, 600) || checkTime("measured_at");
+  }
+  if (action === "meal_update") {
+    const id = asString(payload.id) ?? "";
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
+    const item = (asString(payload.item) ?? "").trim();
+    if (!item || item.length > 200) return reject("item", "invalid_item");
+    const mt = (asString(payload.meal_type) ?? "").trim().toLowerCase();
+    if (mt && !["breakfast", "lunch", "dinner", "snack"].includes(mt)) {
+      return reject("meal_type", "invalid_enum");
+    }
+    if ((asString(payload.quantity) ?? "").length > 100) return reject("quantity", "too_long");
+    if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
+    return checkRange("calories", 0, 5000) ||
+      checkRange("protein_g", 0, 400) ||
+      checkRange("carbs_g", 0, 800) ||
+      checkRange("fat_g", 0, 300) ||
+      checkRange("fiber_g", 0, 150) ||
+      checkTime("eaten_at");
+  }
+  if (action === "workout_log") {
+    const activity = (asString(payload.activity) ?? "").trim();
+    if (!activity || activity.length > 80) return reject("activity", "invalid_activity");
+    if (!asString(payload.duration_min)) return reject("duration_min", "required");
+    return checkRange("duration_min", 1, 600) ||
+      checkRange("active_kcal", 0, 5000) ||
+      checkTime("started_at");
+  }
+  if (
+    action === "weight_delete" ||
+    action === "meal_delete" ||
+    action === "food_thought_delete" ||
+    action === "side_effect_delete" ||
+    action === "measurement_delete" ||
+    action === "workout_delete"
+  ) {
+    const id = asString(payload.id) ?? "";
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
+    return null;
   }
   return reject("action", "invalid_action");
 }

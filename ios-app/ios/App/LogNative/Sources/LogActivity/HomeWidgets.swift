@@ -44,6 +44,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         Self.defaults?.set(data, forKey: Self.key)
     }
 
+    public static func clear() {
+        defaults?.removeObject(forKey: key)
+    }
+
     public static func make(_ d: Dashboard, now: Date = Date()) -> WidgetSnapshot {
         let sm = Analytics.smoothWeights(d)
         let since = Analytics.Trends.firstGlp1At(d)
@@ -80,6 +84,13 @@ public enum HomeWidgets {
         }
         snap.asOf = now
         snap.save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Called when signing out or locking so health data disappears from Home and Lock Screen widgets.
+    @MainActor
+    public static func clear() {
+        WidgetSnapshot.clear()
         WidgetCenter.shared.reloadAllTimelines()
     }
 }
