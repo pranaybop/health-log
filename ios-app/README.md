@@ -76,7 +76,7 @@ The snapshot sent to the model is built by `DataDigest` in `LogCore/AskData.swif
 
 ## Making changes
 
-Edit the screen in `ios/App/LogNative`; `swift test` there (or the workflow) runs the package tests. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
+Edit the screen in `ios/App/LogNative`; `swift test` can't build this iOS-only package, so tests run with `xcodebuild test` on a simulator, as the workflow does. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
 
 ## Versions
 
@@ -130,6 +130,6 @@ The app reads, with HealthKit directly (`LogHealth`): steps, distance, active an
 - Daily totals go to `health_sync` (`log.daily_health`), weigh-ins, body fat (with lean mass worked out from the weigh-in taken with it) and workouts too. Everything else goes to `health_metrics` (`log.health_metrics`) and shows on Trends under **More from Apple Health**.
 - Steps, distance, active energy, water, dietary energy, heart rate and resting heart rate are read as daily totals. Everything else is read as samples; for things both the iPhone and the Watch count (flights, exercise minutes, resting energy), a day's total is the larger of the two, never the sum. Sleep is credited to the morning you woke up and comes from the source with the most sleep that night.
 - iOS asks for permission the first time; change it later in **Settings > Health > Data Access & Devices > Log**.
-- When the app opens it catches up on the last 3 days (at most every 30 minutes; 30 days the first time), then keeps backfilling history from yesterday back to 2015 or until a year turns up nothing. Backfill sends metrics, weigh-ins, body fat and workouts only; older daily totals came from the Health export and aren't touched. Its place is saved on the phone (`log.healthBackfill`), so it carries on next launch. **Backfill again** on the Log tab's Apple Health card starts over.
-- **Sync Apple Health** on Today's Body card pulls 7 days; the Apple Health card on the Log tab pulls 30. Pulling down from the top of any tab syncs the last 2 days and refreshes.
+- When the app opens it catches up on the last 2 days (skipped only if one finished under 60 seconds ago; 30 days the first time), then keeps backfilling history from yesterday back to 2015 or until a year turns up nothing. Backfill sends metrics, weigh-ins, body fat and workouts only; older daily totals came from the Health export and aren't touched. Its place is saved on the phone (`log.healthBackfill`), so it carries on next launch. **Backfill again** on the Log tab's Apple Health card starts over.
+- The Apple Health card on the Log tab pulls 30 days. Pulling down from the top of any tab syncs the last 2 days and refreshes.
 - The project already has the HealthKit entitlement (`App/App.entitlements`) and the permission text in `Info.plist`. If Xcode complains about the HealthKit capability when signing, open **Signing & Capabilities** and add **HealthKit** with the + button so Xcode registers it for your team.
