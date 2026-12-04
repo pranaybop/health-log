@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
-// GET the owner's office visits (log.office_visits) for the last 8 weeks. Read-only: the only
+// GET the owner's office, home, and gym visits for the last 8 weeks. Read-only: the only
 // database call is public.log_office_visits_for, a select. The owner only, by session, passcode
 // or bot token; anyone else gets 401. The app works out days, weeks and the 6-hour target.
 

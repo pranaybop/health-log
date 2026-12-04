@@ -20,7 +20,7 @@ import { json } from "../_shared/respond.ts";
 //   apple_finish  { id_token, nonce? }           -> session
 //   reset         { email }                      -> sends a password reset email
 //   signout       (Bearer)                       -> ends the session
-//   me            (Bearer)                       -> { user, owner, claimed }
+//   me            (Bearer)                       -> { user, owner }
 //   claim         (Bearer + x-log-passcode)      -> moves the owner's existing log to this account
 //
 // A session is { access_token, refresh_token, expires_at, user: { id, email } }.

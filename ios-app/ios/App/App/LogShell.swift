@@ -61,7 +61,7 @@ final class ShellTabBarController: UITabBarController {
         selectedIndex = start
 
         Task { await store.start() }
-        // Refresh on foreground return, after writes, and every 5 minutes while open (ETag/304 skips unchanged data).
+        // Refresh on foreground return and every 5 minutes while open (ETag/304 skips unchanged data).
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)

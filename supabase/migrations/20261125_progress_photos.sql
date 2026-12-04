@@ -227,7 +227,6 @@ END;
 $$;
 
 -- Removes the metadata row and returns the object name so the Edge Function can delete the bytes.
--- Deleting a photo is the one allowed delete. Other log rows stay insert-only.
 CREATE OR REPLACE FUNCTION public.log_progress_photo_delete(p_payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
