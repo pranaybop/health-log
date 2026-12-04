@@ -132,9 +132,10 @@ struct LogMealButton: View {
     @State private var showSheet = false
 
     var body: some View {
+        let mode = store.mealLoggingMode
         VStack(alignment: .leading, spacing: 8) {
             Button(action: logMeal) {
-                Label("Log a meal", systemImage: "fork.knife")
+                Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
@@ -142,7 +143,7 @@ struct LogMealButton: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(LogColor.accent)
-            .accessibilityHint(store.mealLoggingInApp ? "Describe a meal to log it" : "Opens Log in OpenBot")
+            .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             if unavailable {
                 Text(LogBot.unavailableMessage)
@@ -156,7 +157,11 @@ struct LogMealButton: View {
     }
 
     private func logMeal() {
-        if store.mealLoggingInApp { showSheet = true } else { openLogBot() }
+        switch store.mealLoggingMode {
+        case "app": showSheet = true
+        case "mfp": openMyFitnessPal()
+        default: openLogBot()
+        }
     }
 
     private func openLogBot() {
@@ -170,6 +175,29 @@ struct LogMealButton: View {
             Task { @MainActor in unavailable = true }
         }
     }
+
+    /// MyFitnessPal doesn't document its app link, so try the two it's known by, then its App
+    /// Store page, which shows Open when the app is installed.
+    private func openMyFitnessPal() {
+        let tries = MyFitnessPal.links
+        func attempt(_ i: Int) {
+            guard i < tries.count else { return }
+            openURL(tries[i]) { accepted in
+                if !accepted { Task { @MainActor in attempt(i + 1) } }
+            }
+        }
+        attempt(0)
+    }
+}
+
+enum MyFitnessPal {
+    static let appStoreId = "341232718"
+    static let links: [URL] = [
+        URL(string: "mfp://")!,
+        URL(string: "myfitnesspal://")!,
+        URL(string: "itms-apps://apps.apple.com/app/id\(appStoreId)")!,
+        URL(string: "https://apps.apple.com/app/id\(appStoreId)")!,
+    ]
 }
 
 struct TodayMeals: View {

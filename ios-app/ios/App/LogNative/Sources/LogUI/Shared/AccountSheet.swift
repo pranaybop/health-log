@@ -48,11 +48,10 @@ struct AccountSheet: View {
                 }
 
                 Section {
-                    if store.isOwner {
-                        Picker("Log a meal with", selection: Binding(get: { store.mealLoggingInApp ? "app" : "bot" }, set: setMealMode)) {
-                            Text("The Log bot").tag("bot")
-                            Text("This app").tag("app")
-                        }
+                    Picker("Log a meal with", selection: Binding(get: { store.mealLoggingMode }, set: setMealMode)) {
+                        if store.isOwner { Text("The Log bot").tag("bot") }
+                        Text("This app").tag("app")
+                        Text("MyFitnessPal").tag("mfp")
                     }
                     Picker("AI", selection: $provider) {
                         ForEach(MealAIProvider.allCases) { Text($0.name).tag($0) }
