@@ -445,4 +445,11 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(restarted?.cursor)
         XCTAssertEqual(restarted?.running, true)
     }
+
+    func testDayIntervalUsesLogCalendar() {
+        let day = HealthKitReader.dayInterval()
+        XCTAssertEqual(day.day, 1)
+        XCTAssertEqual(day.calendar?.identifier, .gregorian)
+        XCTAssertEqual(day.calendar?.timeZone, LogTime.zone)
+    }
 }

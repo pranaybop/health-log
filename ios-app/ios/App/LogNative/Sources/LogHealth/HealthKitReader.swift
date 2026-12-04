@@ -80,6 +80,13 @@ final class HealthKitReader: @unchecked Sendable {
         var raw = 0
     }
 
+    /// One log day. HealthKit otherwise buckets with the device calendar, not LogTime.zone.
+    static func dayInterval() -> DateComponents {
+        var day = DateComponents(day: 1)
+        day.calendar = LogTime.calendar
+        return day
+    }
+
     func stats(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, _ options: HKStatisticsOptions,
                _ start: Date, _ end: Date, _ startKey: String, _ endKey: String, on: Bool = true) async -> [String: HealthDayStat] {
         guard on, end > start else { return [:] }
@@ -88,7 +95,7 @@ final class HealthKitReader: @unchecked Sendable {
         let store = self.store
         return await withCheckedContinuation { (cont: CheckedContinuation<[String: HealthDayStat], Never>) in
             let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate, options: options,
-                                                    anchorDate: start, intervalComponents: DateComponents(day: 1))
+                                                    anchorDate: start, intervalComponents: Self.dayInterval())
             query.initialResultsHandler = { _, collection, error in
                 var out: [String: HealthDayStat] = [:]
                 if error == nil, let collection {
@@ -255,12 +262,37 @@ final class HealthKitReader: @unchecked Sendable {
                 end: w.endDate,
                 type: Self.workoutName(w.workoutActivityType),
                 durationSeconds: w.duration.isFinite ? Int(w.duration) : 0,
-                distanceMeters: w.totalDistance?.doubleValue(for: Units.meter),
-                energyKcal: w.totalEnergyBurned?.doubleValue(for: Units.kcal),
+                distanceMeters: Self.workoutDistance(w),
+                energyKcal: Self.statistic(w, .activeEnergyBurned, Units.kcal),
                 indoor: Self.metadataText(w.metadata?[HKMetadataKeyIndoorWorkout])
             ))
         }
         return out
+    }
+
+    /// Distance is one statistic per activity. totalDistance no longer reports them.
+    static func workoutDistance(_ w: HKWorkout) -> Double? {
+        var ids: [HKQuantityTypeIdentifier] = [
+            .distanceWalkingRunning, .distanceCycling, .distanceSwimming,
+            .distanceWheelchair, .distanceDownhillSnowSports,
+        ]
+        if #available(iOS 18.0, *) {
+            ids += [.distanceCrossCountrySkiing, .distancePaddleSports, .distanceRowing, .distanceSkatingSports]
+        }
+        var total = 0.0
+        var any = false
+        for id in ids {
+            guard let v = statistic(w, id, Units.meter) else { continue }
+            total += v
+            any = true
+        }
+        return any ? total : nil
+    }
+
+    static func statistic(_ w: HKWorkout, _ id: HKQuantityTypeIdentifier, _ unit: HKUnit) -> Double? {
+        guard let q = w.statistics(for: HKQuantityType(id))?.sumQuantity(), q.is(compatibleWith: unit) else { return nil }
+        let v = q.doubleValue(for: unit)
+        return v.isFinite ? v : nil
     }
 
     static func metadataText(_ value: Any?) -> String? {
