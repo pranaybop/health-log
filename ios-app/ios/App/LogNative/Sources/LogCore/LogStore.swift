@@ -15,6 +15,8 @@ public final class LogStore {
     public static let shared = LogStore()
 
     public private(set) var dashboard: Dashboard?
+    /// Office visits (office-report). Nil for anyone but the owner, or until loaded.
+    public private(set) var office: OfficeReport?
     /// When the shown data was produced (the payload's as_of), else when it was loaded.
     public private(set) var dataTime: Date?
     public internal(set) var isRefreshing = false
@@ -458,5 +460,18 @@ public final class LogStore {
         }
         apply(d)
         fromCache = false
+        if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let o = obj["office_report"],
+           let raw = try? JSONSerialization.data(withJSONObject: o) {
+            office = try? OfficeReport.decode(raw)
+        }
+    }
+
+    /// Today's Office card asks for this after each refresh. Best effort: a failure keeps the
+    /// last report; a 401 (not the owner) hides the card. Demo data loads with the dashboard.
+    public func refreshOffice() async {
+        guard !isDemo, !isLocked, let cred = await credential() else { return }
+        do { office = try await LogAPI.fetchOfficeReport(cred) }
+        catch LogError.unauthorized { office = nil }
+        catch {}
     }
 }

@@ -34,6 +34,7 @@ public struct TodayScreen: View {
             }
             .overlay(alignment: .top) { toastView }
             .task(id: model != nil) { await debugStart(proxy, model) }
+            .task(id: store.dataTime) { await store.refreshOffice() }
         }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
         .sheet(isPresented: $monthOpen) {
@@ -98,6 +99,9 @@ public struct TodayScreen: View {
                 .id("food")
             if m.isToday {
                 TodayHabitsCard(m: m).id("habits")
+            }
+            if m.isToday, let office = store.office {
+                TodayOfficeCard(report: office, now: m.now).id("office")
             }
             if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
                 UnderEatingCard(low: low).id("undereating")
