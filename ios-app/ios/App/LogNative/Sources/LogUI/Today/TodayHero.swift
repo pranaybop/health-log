@@ -34,7 +34,7 @@ struct TodayHero: View {
                                   goal: Fmt.num(goal, 0))
                     }
                     tiles(cur: cur, j: j, lost: lost)
-                    if let pace = paceText(cur: cur, goal: j.goalLb) {
+                    if let pace = paceText(cur: cur, j: j) {
                         Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -99,16 +99,22 @@ struct TodayHero: View {
         return HStack(alignment: .top, spacing: 10) { pace; toGo; third }.fixedSize(horizontal: false, vertical: true)
     }
 
-    private func paceText(cur: WeightPoint, goal: Double?) -> String? {
-        guard let goal else { return nil }
-        if cur.lb <= goal { return "You’re at or below your goal weight." }
+    private func paceText(cur: WeightPoint, j: WeightJourney) -> String? {
+        guard let goal = j.goalLb else { return nil }
+        let down = losing(j)
+        if down ? cur.lb <= goal : cur.lb >= goal {
+            return "You’re at or \(down ? "below" : "above") your goal weight."
+        }
         let weighIns: String
-        if let rp = m.pace, rp.weekly < -0.1 {
-            let weeks = (rp.fittedNow - goal) / -rp.weekly
-            let eta = m.now.addingTimeInterval(weeks * 7 * 86400)
-            weighIns = "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TrendsCalc.dateYear(eta, now: m.now))."
-        } else if m.pace != nil {
-            weighIns = "Your last 4 weeks of weigh-ins are flat, so there’s no arrival date yet."
+        if let rp = m.pace {
+            let toward = down ? -rp.weekly : rp.weekly
+            if toward > 0.1 {
+                let weeks = (down ? rp.fittedNow - goal : goal - rp.fittedNow) / toward
+                let eta = m.now.addingTimeInterval(weeks * 7 * 86400)
+                weighIns = "At your pace over the last 4 weeks of weigh-ins, \(Fmt.num(goal, 0)) lb lands around \(TrendsCalc.dateYear(eta, now: m.now))."
+            } else {
+                weighIns = "Your last 4 weeks of weigh-ins are flat, so there’s no arrival date yet."
+            }
         } else {
             weighIns = "A few more weigh-ins over the next week will show your pace."
         }
