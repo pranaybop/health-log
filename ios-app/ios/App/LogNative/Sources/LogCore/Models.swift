@@ -91,7 +91,6 @@ public struct WeeklySummary: Codable, Hashable, Sendable {
     public var week: String
     @Flex public var avgDailyCalories: Double?
     @Flex public var avgProteinG: Double?
-    @Flex public var calories: Double?
     @Flex public var daysLogged: Double?
     @Flex public var avgWeightLb: Double?
 }
@@ -107,7 +106,6 @@ public struct DailyHealth: Codable, Hashable, Sendable {
     @Flex public var hrvMs: Double?
     @Flex public var vo2max: Double?
     @Flex public var sleepHours: Double?
-    public var source: String?
 }
 
 /// One day's value of a log.health_metrics metric, sent as `["2026-11-24", 72.4]`.
@@ -169,7 +167,6 @@ public struct Checkin: Codable, Hashable, Sendable {
     @Flex public var activeCalories: Double?
     public var earned: Bool?
     public var notes: String?
-    public var source: String?
 }
 
 public struct SideEffect: Codable, Hashable, Sendable, Identifiable {
@@ -243,7 +240,6 @@ public struct Profile: Codable, Hashable, Sendable {
     @Flex public var startWeightLb: Double?
     @Flex public var goalWeightLb: Double?
     @Flex public var heightIn: Double?
-    public var notes: String?
     /// IANA time zone for this person's days ("America/Chicago").
     public var timeZone: String?
     public var displayName: String?
@@ -252,7 +248,7 @@ public struct Profile: Codable, Hashable, Sendable {
     public var settings: ProfileSettings?
 
     enum CodingKeys: String, CodingKey {
-        case startWeightLb, goalWeightLb, heightIn, notes, timeZone, displayName, onboardedAt, settings
+        case startWeightLb, goalWeightLb, heightIn, timeZone, displayName, onboardedAt, settings
     }
 
     public init(from decoder: Decoder) throws {
@@ -260,7 +256,6 @@ public struct Profile: Codable, Hashable, Sendable {
         _startWeightLb = (try? c.decode(Flex.self, forKey: .startWeightLb)) ?? Flex()
         _goalWeightLb = (try? c.decode(Flex.self, forKey: .goalWeightLb)) ?? Flex()
         _heightIn = (try? c.decode(Flex.self, forKey: .heightIn)) ?? Flex()
-        notes = try? c.decodeIfPresent(String.self, forKey: .notes)
         timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)
         displayName = try? c.decodeIfPresent(String.self, forKey: .displayName)
         onboardedAt = try? c.decodeIfPresent(String.self, forKey: .onboardedAt)
@@ -301,15 +296,12 @@ public struct ProfileSettings: Codable, Hashable, Sendable {
 /// Who the payload is for: a signed-in account, or the owner via the passcode.
 public struct Account: Codable, Hashable, Sendable {
     public var kind: String?
-    public var email: String?
 }
 
 public struct Goal: Codable, Hashable, Sendable, Identifiable {
     @FlexText public var id: String?
     public var kind: String?
     @Flex public var target: Double?
-    public var unit: String?
-    public var notes: String?
     public var status: String?
 }
 
