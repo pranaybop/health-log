@@ -30,20 +30,40 @@ public enum LogAPI {
         return URLSession(configuration: c)
     }()
 
+    public enum DashboardFetch: Sendable {
+        case updated(Dashboard, Data, etag: String?)
+        case notModified
+    }
+
     /// The dashboard payload, and its raw JSON (kept as the on-device cache).
     public static func fetchDashboard(passcode: String) async throws -> (Dashboard, Data) {
         try await fetchDashboard(.passcode(passcode))
     }
 
     public static func fetchDashboard(_ credential: LogCredential) async throws -> (Dashboard, Data) {
-        let data = try await withRetry(credential) { cred in
+        switch try await fetchDashboard(credential, ifNoneMatch: nil) {
+        case .updated(let d, let data, _): return (d, data)
+        case .notModified: throw LogError.server("Unexpected 304 without If-None-Match.")
+        }
+    }
+
+    public static func fetchDashboard(_ credential: LogCredential, ifNoneMatch: String?) async throws -> DashboardFetch {
+        let result: (Data?, String?) = try await withRetry(credential) { cred in
             var req = URLRequest(url: dashboardURL)
             authorize(&req, cred)
+            if let ifNoneMatch, !ifNoneMatch.isEmpty {
+                req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+            }
             let (data, response) = try await send(req)
+            if let http = response as? HTTPURLResponse, http.statusCode == 304 {
+                return (nil, http.value(forHTTPHeaderField: "ETag"))
+            }
             try check(response, data)
-            return data
+            let etag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+            return (data, etag)
         }
-        do { return (try Dashboard.decode(data), data) }
+        guard let data = result.0 else { return .notModified }
+        do { return .updated(try Dashboard.decode(data), data, etag: result.1) }
         catch { throw LogError.decoding(String(describing: error)) }
     }
 

@@ -98,6 +98,8 @@ public final class LogStore {
 
     /// One more pass when `refresh` was called while this one was still running (a save does that).
     @ObservationIgnored var refreshAgain = false
+    /// Last ETag returned by log-dashboard so unchanged polls return 304 Not Modified.
+    @ObservationIgnored var lastETag: String?
 
     /// Fetch the payload. With `syncHealth`, run the native Apple Health sync first (last 2 days).
     /// A refresh asked for while one is running is done once more when this one finishes.
@@ -118,12 +120,19 @@ public final class LogStore {
             guard let cred = await credential() else { lock(); return }
             await flushQueue(cred)
             do {
-                let (d, data) = try await LogAPI.fetchDashboard(cred)
-                apply(d)
-                fromCache = false
-                refreshFailed = false
-                errorMessage = nil
-                saveCache(data)
+                switch try await LogAPI.fetchDashboard(cred, ifNoneMatch: dashboard != nil ? lastETag : nil) {
+                case .updated(let d, let data, let etag):
+                    lastETag = etag
+                    apply(d)
+                    fromCache = false
+                    refreshFailed = false
+                    errorMessage = nil
+                    saveCache(data)
+                case .notModified:
+                    fromCache = false
+                    refreshFailed = false
+                    errorMessage = nil
+                }
             } catch LogError.unauthorized {
                 if case .session = cred {
                     SessionStore.clear()
@@ -423,6 +432,7 @@ public final class LogStore {
     }
 
     private func clearCache() {
+        lastETag = nil
         guard let url = cacheURL else { return }
         try? FileManager.default.removeItem(at: url)
     }

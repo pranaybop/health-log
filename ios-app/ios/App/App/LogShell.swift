@@ -60,7 +60,7 @@ final class ShellTabBarController: UITabBarController {
         selectedIndex = start
 
         Task { await store.start() }
-        // Refresh every minute while open, and on coming back to the app (with an Apple Health catch-up).
+        // Refresh on foreground return, after writes, and every 5 minutes while open (ETag/304 skips unchanged data).
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -92,7 +92,7 @@ final class ShellTabBarController: UITabBarController {
 
     @objc private func appDidBecomeActive() {
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in await LogStore.shared.refresh() }
         }
     }
