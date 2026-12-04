@@ -1,0 +1,43 @@
+# Runs package tests, a Debug simulator build, and quick screenshots on pull requests targeting
+# main. Branches that already run ios-ipa.yml on push (cursor/**, native/**, claude/**) are
+# skipped so the single Mac mini runner does not run the simulator twice for the same push.
+name: iPhone PR checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ios-app/**"
+      - ".github/workflows/ios-check.yml"
+      - ".github/workflows/ios-pr-check.yml"
+      - ".github/workflows/pick-runner.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pick-runner:
+    name: Pick runner
+    if: >-
+      !startsWith(github.head_ref, 'cursor/') &&
+      !startsWith(github.head_ref, 'native/') &&
+      !startsWith(github.head_ref, 'claude/')
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      event_name: ${{ github.event_name }}
+      ref: ${{ github.ref }}
+      repository: ${{ github.repository }}
+      head_repository: ${{ github.event.pull_request.head.repo.full_name || '' }}
+      ios_runner: ${{ vars.IOS_RUNNER }}
+
+  simulator:
+    needs: [pick-runner]
+    if: ${{ !cancelled() && needs.pick-runner.result == 'success' }}
+    uses: ./.github/workflows/ios-check.yml
+    with:
+      runs_on: ${{ needs.pick-runner.outputs.runs_on }}
+      shots: quick
