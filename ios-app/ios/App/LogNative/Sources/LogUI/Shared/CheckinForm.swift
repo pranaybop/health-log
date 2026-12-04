@@ -122,24 +122,42 @@ public struct CheckinForm: View {
 
     // MARK: Saving
 
+    /// A saved note or number is being emptied. A blank day that was never saved stays blocked.
+    private func clearsSaved() -> Bool {
+        guard let cur = store.dashboard?.checkins.first(where: { $0.day == day }) else { return false }
+        if let notes = cur.notes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           self.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if cur.sleepHours != nil && MLNum.double(sleepHours) == nil { return true }
+        if cur.exerciseMinutes != nil && MLNum.int(exercise) == nil { return true }
+        if cur.steps != nil && MLNum.int(steps) == nil { return true }
+        if cur.restingHr != nil && MLNum.int(restingHr) == nil { return true }
+        if cur.activeCalories != nil && MLNum.int(activeCalories) == nil { return true }
+        return false
+    }
+
     private func save() {
         guard !busy else { return }
         var payload: [String: Any] = ["day": day]
         if !ate.isEmpty { payload["ate_vs_usual"] = ate }
         if !moved.isEmpty { payload["moved_vs_usual"] = moved }
         if !feel.isEmpty { payload["dose_feel"] = feel }
-        let ints: [(String, Int?)] = [
+        let scales: [(String, Int?)] = [
             ("mood", mood), ("food_noise", foodNoise), ("energy", energy), ("sleep_quality", sleepQuality),
-            ("exercise_minutes", MLNum.int(exercise)), ("steps", MLNum.int(steps)),
-            ("resting_hr", MLNum.int(restingHr)), ("active_calories", MLNum.int(activeCalories)),
         ]
-        for (key, value) in ints {
+        for (key, value) in scales {
             if let v = value { payload[key] = v }
         }
-        if let sh = MLNum.double(sleepHours) { payload["sleep_hours"] = sh }
+        // Always present, null when the box is empty. An omitted key would keep the stored value.
+        func box<T>(_ key: String, _ value: T?) { payload[key] = value.map { $0 as Any } ?? NSNull() }
+        box("sleep_hours", MLNum.double(sleepHours))
+        box("exercise_minutes", MLNum.int(exercise))
+        box("steps", MLNum.int(steps))
+        box("resting_hr", MLNum.int(restingHr))
+        box("active_calories", MLNum.int(activeCalories))
         let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !n.isEmpty { payload["notes"] = n }
-        if payload.count == 1 {
+        box("notes", n.isEmpty ? nil : n)
+        let answered = payload.contains { key, value in key != "day" && !(value is NSNull) }
+        if !answered && !clearsSaved() {
             withAnimation { message = MLMessage(ok: false, text: "Answer at least one question first.") }
             return
         }
