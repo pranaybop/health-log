@@ -445,4 +445,41 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(restarted?.cursor)
         XCTAssertEqual(restarted?.running, true)
     }
+
+    @MainActor
+    func testCursorsStayWithTheAccount() {
+        let suite = "LogHealthTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let status = HealthSyncStatus(defaults: defaults)
+        status.useAccount("a")
+        var result = HealthSyncResult()
+        result.days = 4
+        let when = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertEqual(status.beginSync(.manual, days: 2, now: when), 2)
+        status.endSync(.manual, result, record: HealthSyncRecord(at: when, result: result), account: "a")
+        var done = HealthBackfillState()
+        done.done = true
+        done.cursor = "2024-01-01"
+        status.setBackfill(done, account: "a")
+
+        status.useAccount("b")
+        XCTAssertNil(status.last)
+        XCTAssertFalse(status.hasBackfillRecord)
+        XCTAssertFalse(status.backfill.done)
+        // B has never synced, so the catch-up is the long first one, not A's minute throttle.
+        XCTAssertEqual(status.beginSync(.catchUp, days: 2, now: when), 30)
+        status.endSync(.catchUp, HealthSyncResult(), record: nil, account: "b")
+
+        var stale = HealthSyncResult()
+        stale.days = 9
+        status.endSync(.manual, stale, record: HealthSyncRecord(at: when, result: stale), account: "a")
+        XCTAssertNil(status.last)
+
+        status.useAccount("a")
+        XCTAssertEqual(status.last?.days, 9)
+        XCTAssertTrue(status.backfill.done)
+        XCTAssertEqual(status.backfill.cursor, "2024-01-01")
+        XCTAssertNil(status.beginBackfill(restart: false))
+    }
 }

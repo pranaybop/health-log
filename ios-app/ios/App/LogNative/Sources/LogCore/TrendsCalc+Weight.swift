@@ -56,7 +56,11 @@ extension Analytics.Trends {
         let times = d.doses.filter { $0.skipped != true && Dose.isGLP1($0.compound) }
             .compactMap { $0.takenDate }.sorted()
         if let t = times.first { return t }
-        if let p = Analytics.protocolRow(d, "tirzepatide"), let s = p.startedOn, s.count >= 10 { return LogTime.noon(String(s.prefix(10))) }
+        let started = d.protocols.compactMap { row -> Date? in
+            guard Dose.isGLP1(row.compound), let s = row.startedOn, s.count >= 10 else { return nil }
+            return LogTime.noon(String(s.prefix(10)))
+        }
+        if let t = started.min() { return t }
         return LogTime.tirzStart
     }
 

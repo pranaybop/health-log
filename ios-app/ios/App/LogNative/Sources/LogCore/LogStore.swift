@@ -202,6 +202,7 @@ public final class LogStore {
         UserDefaults.standard.set(owner, forKey: Self.ownerKey)
         clearCache()
         dashboard = nil
+        office = nil
         do {
             let (d, data) = try await LogAPI.fetchDashboard(.session(result.session.accessToken))
             apply(d)
@@ -248,8 +249,10 @@ public final class LogStore {
         isOwner = true
         PasscodeStore.clear()
         dashboard = nil
+        office = nil
         dataTime = nil
         clearCache()
+        LogTime.resetPlan()
         let changed = !isLocked
         isLocked = true
         if changed { onLockChange?(true) }
@@ -419,10 +422,17 @@ public final class LogStore {
             LogTime.use(zone: z)
         } else if d.account?.kind == "user" {
             LogTime.use(zone: .current)
+        } else {
+            LogTime.use(zone: LogTime.defaultZone)
         }
-        // The original log keeps its built-in dates unless settings say otherwise.
+        // The original log keeps its built-in dates unless settings say otherwise. Putting those
+        // dates back (rather than leaving whatever the previous account set) is what makes the
+        // next sign-in start from this log, not the one before it.
         let s = d.profile?.settings
-        guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else { return }
+        guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else {
+            LogTime.resetPlanDates()
+            return
+        }
         let shots = d.doses.filter { $0.skipped != true }.compactMap { dose in dose.takenDate.map { ($0, dose.compound) } }.sorted { $0.0 < $1.0 }
         if let key = s?.journeyStart, let t = LogTime.parse(key) {
             LogTime.tirzStart = t
@@ -430,6 +440,8 @@ public final class LogStore {
             LogTime.tirzStart = first.0
         } else if let w = d.weights.compactMap({ LogTime.parse($0.measuredAt) }).min() {
             LogTime.tirzStart = w
+        } else {
+            LogTime.tirzStart = LogTime.builtInTirzStart
         }
         let regimenCompound: String? = d.regimens.first(where: { Dose.isGLP1($0.compound) })?.compound
         let firstCompound: String = shots.first?.1 ?? regimenCompound ?? "tirzepatide"
@@ -439,6 +451,7 @@ public final class LogStore {
             LogTime.switchName = (s?.switchCompound ?? "retatrutide").capitalized
         } else {
             LogTime.switchStart = nil
+            LogTime.switchName = "Retatrutide"
         }
     }
 

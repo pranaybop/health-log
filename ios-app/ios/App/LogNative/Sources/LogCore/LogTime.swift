@@ -1,7 +1,8 @@
 import Foundation
 
 public enum LogTime {
-    nonisolated(unsafe) public private(set) static var zone = TimeZone(identifier: "America/Chicago")!
+    public static let defaultZone = TimeZone(identifier: "America/Chicago")!
+    nonisolated(unsafe) public private(set) static var zone = defaultZone
     nonisolated(unsafe) public private(set) static var calendar: Calendar = makeCalendar(zone)
     /// The zone's standard-time offset (its smaller offset across the year), in seconds.
     nonisolated(unsafe) private static var standardOffset: Int = computeStandardOffset(zone)
@@ -200,12 +201,29 @@ public enum LogTime {
 
     /// When the GLP-1 journey started (the first shot). The defaults are the original log's; the
     /// store sets them from the profile settings (journey_start) or the first logged shot.
-    nonisolated(unsafe) public static var tirzStart = parse("2026-11-02T12:00:00-06:00")!
+    public static let builtInTirzStart = parse("2026-11-02T12:00:00-06:00")!
     /// A planned switch to another GLP-1 (settings switch_on), or nil when there isn't one.
-    nonisolated(unsafe) public static var switchStart: Date? = parse("2026-12-06T12:00:00-06:00")!
+    public static let builtInSwitchStart = parse("2026-12-06T12:00:00-06:00")!
+    nonisolated(unsafe) public static var tirzStart = builtInTirzStart
+    nonisolated(unsafe) public static var switchStart: Date? = builtInSwitchStart
     /// Names for the journey's markers ("Tirzepatide", "Retatrutide").
     nonisolated(unsafe) public static var journeyName = "Tirzepatide"
     nonisolated(unsafe) public static var switchName = "Retatrutide"
     /// True when there's a planned switch.
     public static var hasSwitch: Bool { switchStart != nil }
+
+    /// Back to the original log's zone and plan. Sign-out calls this so the next account does not
+    /// keep the previous one's dates.
+    public static func resetPlan() {
+        use(zone: defaultZone)
+        resetPlanDates()
+    }
+
+    /// Back to the original log's plan dates, leaving the time zone as applyPlan just set it.
+    public static func resetPlanDates() {
+        tirzStart = builtInTirzStart
+        switchStart = builtInSwitchStart
+        journeyName = "Tirzepatide"
+        switchName = "Retatrutide"
+    }
 }

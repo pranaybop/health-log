@@ -47,6 +47,12 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(T.firstGlp1At(d), LogTime.parse("2026-03-08T15:00:00Z"))
     }
 
+    func testFirstGlp1AtUsesTheEarliestGlp1Protocol() throws {
+        let json = #"{"protocol":[{"compound":"tirzepatide","started_on":"2026-06-01"},{"compound":"semaglutide","started_on":"2026-01-15"},{"compound":"tesamorelin","started_on":"2025-01-01"}]}"#
+        let d = try Dashboard.decode(Data(json.utf8))
+        XCTAssertEqual(T.firstGlp1At(d), LogTime.noon("2026-01-15"))
+    }
+
     func testCyclesAndWearOff() {
         let c = T.cycleRecaps(d, now: now)
         XCTAssertEqual(c.count, 4)

@@ -51,6 +51,55 @@ final class AccountsTests: XCTestCase {
         }
     }
 
+    func testApplyPlanDoesNotKeepThePreviousAccount() throws {
+        let zone = LogTime.zone
+        let tirz = LogTime.tirzStart
+        let sw = LogTime.switchStart
+        let journey = LogTime.journeyName
+        let switchName = LogTime.switchName
+        defer {
+            LogTime.use(zone: zone)
+            LogTime.tirzStart = tirz
+            LogTime.switchStart = sw
+            LogTime.journeyName = journey
+            LogTime.switchName = switchName
+        }
+        LogTime.use(zone: TimeZone(identifier: "Pacific/Auckland")!)
+        LogTime.tirzStart = LogTime.parse("2020-01-01T12:00:00Z")!
+        LogTime.switchStart = LogTime.parse("2020-06-01T12:00:00Z")
+        LogTime.journeyName = "Semaglutide"
+        LogTime.switchName = "Tesamorelin"
+
+        let owner = try Dashboard.decode(Data(#"{"account":{"kind":"owner"}}"#.utf8))
+        LogStore.applyPlan(owner)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.builtInTirzStart)
+        XCTAssertEqual(LogTime.switchStart, LogTime.builtInSwitchStart)
+        XCTAssertEqual(LogTime.journeyName, "Tirzepatide")
+        XCTAssertEqual(LogTime.switchName, "Retatrutide")
+        XCTAssertEqual(LogTime.zone.identifier, "America/Chicago")
+
+        let dated = try Dashboard.decode(Data(#"{"account":{"kind":"owner"},"profile":{"settings":{"journey_start":"2024-05-01","switch_on":"2024-08-01","switch_compound":"semaglutide"}}}"#.utf8))
+        LogStore.applyPlan(dated)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.parse("2024-05-01"))
+        XCTAssertEqual(LogTime.switchStart, LogTime.parse("2024-08-01"))
+        XCTAssertEqual(LogTime.switchName, "Semaglutide")
+
+        LogTime.tirzStart = LogTime.parse("2020-01-01T12:00:00Z")!
+        LogTime.switchStart = LogTime.parse("2020-06-01T12:00:00Z")
+        let user = try Dashboard.decode(Data(#"{"account":{"kind":"user"},"doses":[{"taken_at":"2026-03-08T15:00:00Z","compound":"semaglutide","dose_mg":0.25}]}"#.utf8))
+        LogStore.applyPlan(user)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.parse("2026-03-08T15:00:00Z"))
+        XCTAssertNil(LogTime.switchStart)
+        XCTAssertEqual(LogTime.journeyName, "Semaglutide")
+        XCTAssertEqual(LogTime.zone.identifier, TimeZone.current.identifier)
+
+        let empty = try Dashboard.decode(Data(#"{"account":{"kind":"user"}}"#.utf8))
+        LogStore.applyPlan(empty)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.builtInTirzStart)
+        XCTAssertNil(LogTime.switchStart)
+        XCTAssertEqual(LogTime.journeyName, "Tirzepatide")
+    }
+
     func testSessionExpiry() {
         let s = AuthSession(accessToken: "a", refreshToken: "r", expiresAt: 1_000, userId: "u", email: nil)
         XCTAssertTrue(s.expiresSoon(now: Date(timeIntervalSince1970: 900)))

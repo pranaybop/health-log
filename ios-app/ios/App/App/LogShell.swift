@@ -50,7 +50,11 @@ final class ShellTabBarController: UITabBarController {
 
         store.healthSync = { days in _ = await NativeHealthSync.shared.sync(days: days) }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
-        store.onDataChange = { [weak self] in self?.gateChanged() }
+        store.onDataChange = { [weak self] in
+            self?.syncHealthAccount()
+            self?.gateChanged()
+        }
+        syncHealthAccount()
         ReminderProbe.install(on: view)
         ReminderScheduler.shared.bind()
 
@@ -83,6 +87,12 @@ final class ShellTabBarController: UITabBarController {
         }
     }
 
+    private func topPresenter() -> UIViewController {
+        var top: UIViewController = self
+        while let presented = top.presentedViewController { top = presented }
+        return top
+    }
+
     private func presentAppLock() {
         guard appLock == nil else { return }
         let cover = NativeScreens.makeAppLock { [weak self] in
@@ -92,9 +102,7 @@ final class ShellTabBarController: UITabBarController {
             self?.removePrivacyCover()
         }
         appLock = cover
-        var top: UIViewController = self
-        while let presented = top.presentedViewController { top = presented }
-        top.present(cover, animated: false)
+        topPresenter().present(cover, animated: false)
     }
 
     private func showPrivacyCover() {
@@ -114,6 +122,7 @@ final class ShellTabBarController: UITabBarController {
 
     @objc private func appDidBecomeActive() {
         removePrivacyCover()
+        if lockScreen == nil, store.isLocked || store.needsOnboarding { presentLock() }
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in await LogStore.shared.refresh() }
@@ -147,20 +156,33 @@ final class ShellTabBarController: UITabBarController {
             appUnlockedOnce = false
             removePrivacyCover()
             HomeWidgets.clear()
+            HealthSyncStatus.shared.useAccount(nil)
             Task { await HungerActivity.endAll() }
             presentLock()
         } else {
             appUnlockedOnce = true
+            syncHealthAccount()
             dismissLock()
             Task { await store.start() }
         }
     }
 
+    /// Point the health cursors at whoever is signed in. Demo never writes them: it has no account,
+    /// and treating that as sign-out would delete the phone's saved cursor.
+    private func syncHealthAccount() {
+        guard !store.isDemo else { return }
+        HealthSyncStatus.shared.useAccount(HealthSyncStatus.currentAccountID())
+    }
+
     private func presentLock() {
         guard lockScreen == nil, view.window != nil else { return }
         let lock = NativeScreens.makeLockScreen(store: store)
+        let top = topPresenter()
+        top.present(lock, animated: false)
+        // UIKit ignores a present while another one is already up, and does not report it.
+        // Remember the screen only once it is actually presented, so the next attempt can retry.
+        guard top.presentedViewController === lock else { return }
         lockScreen = lock
-        present(lock, animated: false)
     }
 
     private func dismissLock() {

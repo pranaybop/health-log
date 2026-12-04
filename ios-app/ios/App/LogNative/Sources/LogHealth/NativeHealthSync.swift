@@ -94,14 +94,19 @@ public final class NativeHealthSync: @unchecked Sendable {
     }
 
     func run(days: Int, mode: Mode) async -> HealthSyncResult {
-        guard let n = await MainActor.run(body: { HealthSyncStatus.shared.beginSync(mode, days: days) }) else {
+        let started: (Int, String?)? = await MainActor.run {
+            let status = HealthSyncStatus.shared
+            guard let n = status.beginSync(mode, days: days) else { return nil }
+            return (n, status.accountID)
+        }
+        guard let started else {
             var skipped = HealthSyncResult()
             skipped.skipped = true
             if mode != .background { startBackfillIfNeeded() }
             return skipped
         }
-        let (result, record) = await performSync(days: n, mode: mode)
-        await MainActor.run { HealthSyncStatus.shared.endSync(mode, result, record: record) }
+        let (result, record) = await performSync(days: started.0, mode: mode)
+        await MainActor.run { HealthSyncStatus.shared.endSync(mode, result, record: record, account: started.1) }
         if mode != .background { startBackfillIfNeeded() }
         return result
     }
@@ -193,7 +198,14 @@ public final class NativeHealthSync: @unchecked Sendable {
     public func backfill(restart: Bool) async {
         let leaving = await Self.inBackground()
         if leaving { return }
-        guard var b = await MainActor.run(body: { HealthSyncStatus.shared.beginBackfill(restart: restart) }) else { return }
+        let started: (HealthBackfillState, String?)? = await MainActor.run {
+            let status = HealthSyncStatus.shared
+            guard let b = status.beginBackfill(restart: restart) else { return nil }
+            return (b, status.accountID)
+        }
+        guard let started else { return }
+        var b = started.0
+        let account = started.1
         let startValues = b.values
         do {
             let code = try await prepare(mode: .manual)
@@ -201,12 +213,13 @@ public final class NativeHealthSync: @unchecked Sendable {
             while HealthBackfillState.shouldContinue(end: endKey, empty: b.emptyDays) {
                 try Task.checkCancellation()
                 if await Self.inBackground() { break }
+                if await MainActor.run(body: { HealthSyncStatus.shared.accountID != account }) { break }
                 let startKey = HealthBackfillState.windowStart(end: endKey, size: b.windowSize)
                 let batch = await collectSafe(startKey, endKey, includeDays: false, weightStart: nil, skipWeights: false)
                 let got = try await send(batch, passcode: code)
                 b.record(startKey: startKey, endKey: endKey, batch: batch, stored: got.values)
                 let progress = b
-                await MainActor.run { HealthSyncStatus.shared.setBackfill(progress) }
+                await MainActor.run { HealthSyncStatus.shared.setBackfill(progress, account: account) }
                 endKey = LogTime.shift(startKey, -1)
             }
             b.running = false
@@ -218,15 +231,15 @@ public final class NativeHealthSync: @unchecked Sendable {
             if !paused { b.error = HealthText.error(error) }
         }
         let final = b
-        await MainActor.run { HealthSyncStatus.shared.setBackfill(final) }
+        await MainActor.run { HealthSyncStatus.shared.setBackfill(final, account: account) }
         if final.values > startValues { await LogStore.shared.refresh() }
     }
 
     func startBackfillIfNeeded() {
         Task.detached(priority: .utility) { [self] in
-            let (decided, done, running, demo) = await MainActor.run {
+            let (decided, done, running, demo, account) = await MainActor.run {
                 let s = HealthSyncStatus.shared
-                return (s.hasBackfillRecord, s.backfill.done, s.backfill.running, LogStore.shared.isDemo)
+                return (s.hasBackfillRecord, s.backfill.done, s.backfill.running, LogStore.shared.isDemo, s.accountID)
             }
             if demo || done || running { return }
             if !decided {
@@ -249,11 +262,13 @@ public final class NativeHealthSync: @unchecked Sendable {
                 if verdict.already {
                     let seeded = HealthBackfillState.alreadyDone(firstDay: verdict.firstDay)
                     await MainActor.run {
-                        if !HealthSyncStatus.shared.hasBackfillRecord { HealthSyncStatus.shared.setBackfill(seeded) }
+                        guard HealthSyncStatus.shared.accountID == account, !HealthSyncStatus.shared.hasBackfillRecord else { return }
+                        HealthSyncStatus.shared.setBackfill(seeded, account: account)
                     }
                     return
                 }
             }
+            guard await MainActor.run(body: { HealthSyncStatus.shared.accountID == account }) else { return }
             await self.backfill(restart: false)
         }
     }

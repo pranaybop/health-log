@@ -5,11 +5,20 @@ import LogCore
 
 /// What the Apple Health panel shows: whether a sync is running, the last sync, the last message
 /// and the backfill. NativeHealthSync updates it; HealthSyncPanel reads it. The last sync and the
-/// backfill cursor are kept in UserDefaults (times and counts only, never health values).
+/// backfill cursor are kept in UserDefaults (times and counts only, never health values), one pair
+/// per signed-in account. A device-wide cursor made the next account skip its backfill.
 @MainActor
 @Observable
 public final class HealthSyncStatus {
     public static let shared = HealthSyncStatus()
+
+    /// The account whose cursors are showing, or nil when signed out. A session uses its user id;
+    /// the passcode log uses "passcode".
+    public static func currentAccountID() -> String? {
+        if let id = SessionStore.read()?.userId, !id.isEmpty { return id }
+        if PasscodeStore.read() != nil { return "passcode" }
+        return nil
+    }
 
     public struct Message: Equatable, Sendable {
         public var ok: Bool
@@ -26,29 +35,61 @@ public final class HealthSyncStatus {
     public private(set) var manualSyncs = 0
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// Nil uses the unscoped keys (tests, and this phone before the first per-account load).
+    @ObservationIgnored var accountID: String?
+    /// Signed out: ignore a sync that is still finishing for the previous account.
+    @ObservationIgnored private var signedOut = false
     static let lastKey = "log.native.healthSync"
     static let backfillKey = "log.native.healthBackfill"
+    private static let adoptedKey = "log.native.healthCursorAdopted"
 
-    /// Drop the saved sync and backfill cursor. UI tests call this before the panel is created.
+    static func scoped(_ base: String, _ account: String?) -> String {
+        guard let account else { return base }
+        return base + "." + account
+    }
+
+    /// Drop the saved sync and backfill cursors. UI tests call this before the panel is created.
     public static func resetSaved() {
         let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: lastKey)
-        defaults.removeObject(forKey: backfillKey)
+        for key in defaults.dictionaryRepresentation().keys where key == lastKey || key == backfillKey || key == adoptedKey
+            || key.hasPrefix(lastKey + ".") || key.hasPrefix(backfillKey + ".") {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let decoder = JSONDecoder()
-        last = defaults.data(forKey: Self.lastKey).flatMap { try? decoder.decode(HealthSyncRecord.self, from: $0) }
-        if let saved = defaults.data(forKey: Self.backfillKey).flatMap({ try? decoder.decode(HealthBackfillState.self, from: $0) }) {
-            var b = saved
-            b.running = false
-            backfill = b
-            hasBackfillRecord = true
-        } else {
-            backfill = HealthBackfillState()
-            hasBackfillRecord = false
+        let loaded = Self.load(defaults, account: nil)
+        last = loaded.last
+        backfill = loaded.backfill
+        hasBackfillRecord = loaded.hasRecord
+    }
+
+    /// Show this account's cursors. Nil clears the screen and keeps each account's saved cursor.
+    /// The old device-wide cursor is given to the first account that opens the app, then removed,
+    /// so a later account cannot inherit a finished backfill.
+    public func useAccount(_ id: String?) {
+        if let id {
+            guard id != accountID || signedOut else { return }
+            signedOut = false
+            accountID = id
+            isSyncing = false
+            message = nil
+            adoptLegacyOnce(into: id)
+            let loaded = Self.load(defaults, account: id)
+            last = loaded.last
+            backfill = loaded.backfill
+            hasBackfillRecord = loaded.hasRecord
+            return
         }
+        signedOut = true
+        accountID = nil
+        isSyncing = false
+        message = nil
+        discardLegacyOnce()
+        last = nil
+        backfill = HealthBackfillState()
+        hasBackfillRecord = false
     }
 
     // MARK: For the panel
@@ -73,9 +114,9 @@ public final class HealthSyncStatus {
 
     // MARK: Updates (NativeHealthSync)
 
-    /// Start a sync, or nil to skip it (one is running, or a catch-up ran under a minute ago).
+    /// Start a sync, or nil to skip it (one is running, signed out, or a catch-up ran under a minute ago).
     func beginSync(_ mode: NativeHealthSync.Mode, days: Int, now: Date = Date()) -> Int? {
-        guard !isSyncing else { return nil }
+        guard !signedOut, !isSyncing else { return nil }
         if mode == .catchUp, let l = last, l.at <= now, now.timeIntervalSince(l.at) < 60 { return nil }
         isSyncing = true
         if mode == .manual { message = nil }
@@ -83,11 +124,18 @@ public final class HealthSyncStatus {
         return max(1, days)
     }
 
-    func endSync(_ mode: NativeHealthSync.Mode, _ result: HealthSyncResult, record: HealthSyncRecord?) {
+    /// `account` is the one the sync started for. A finish for someone else is stored on their
+    /// cursor and does not show up on the account now on screen.
+    func endSync(_ mode: NativeHealthSync.Mode, _ result: HealthSyncResult, record: HealthSyncRecord?, account: String? = nil) {
+        let who = account ?? accountID
+        if signedOut || who != accountID {
+            if let account, let record { writeLast(record, account: account) }
+            return
+        }
         isSyncing = false
         if let record {
             last = record
-            if let data = try? JSONEncoder().encode(record) { defaults.set(data, forKey: Self.lastKey) }
+            writeLast(record, account: accountID)
         }
         if let e = result.error {
             message = Message(ok: false, text: e)
@@ -99,9 +147,9 @@ public final class HealthSyncStatus {
         }
     }
 
-    /// Start (or restart) the backfill; nil if it's running or already done.
+    /// Start (or restart) the backfill; nil if it's running, signed out, or already done.
     func beginBackfill(restart: Bool) -> HealthBackfillState? {
-        guard !backfill.running else { return nil }
+        guard !signedOut, !backfill.running else { return nil }
         var b = backfill
         if restart {
             b = HealthBackfillState()
@@ -114,11 +162,57 @@ public final class HealthSyncStatus {
         return b
     }
 
-    func setBackfill(_ b: HealthBackfillState) {
+    func setBackfill(_ b: HealthBackfillState, account: String? = nil) {
+        let who = account ?? accountID
+        if signedOut || who != accountID {
+            if let account { writeBackfill(b, account: account) }
+            return
+        }
         backfill = b
         hasBackfillRecord = true
+        writeBackfill(b, account: accountID)
+    }
+
+    // MARK: Saved cursors
+
+    private static func load(_ defaults: UserDefaults, account: String?) -> (last: HealthSyncRecord?, backfill: HealthBackfillState, hasRecord: Bool) {
+        let decoder = JSONDecoder()
+        let last = defaults.data(forKey: scoped(lastKey, account)).flatMap { try? decoder.decode(HealthSyncRecord.self, from: $0) }
+        if let saved = defaults.data(forKey: scoped(backfillKey, account)).flatMap({ try? decoder.decode(HealthBackfillState.self, from: $0) }) {
+            var b = saved
+            b.running = false
+            return (last, b, true)
+        }
+        return (last, HealthBackfillState(), false)
+    }
+
+    private func writeLast(_ record: HealthSyncRecord, account: String?) {
+        if let data = try? JSONEncoder().encode(record) { defaults.set(data, forKey: Self.scoped(Self.lastKey, account)) }
+    }
+
+    private func writeBackfill(_ b: HealthBackfillState, account: String?) {
         var saved = b
         saved.running = false
-        if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.backfillKey) }
+        if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.scoped(Self.backfillKey, account)) }
+    }
+
+    /// The pre-account cursor belongs to whoever is signed in the first time this runs.
+    private func adoptLegacyOnce(into id: String) {
+        guard !defaults.bool(forKey: Self.adoptedKey) else { return }
+        let lastK = Self.scoped(Self.lastKey, id)
+        let backK = Self.scoped(Self.backfillKey, id)
+        if defaults.data(forKey: lastK) == nil, let data = defaults.data(forKey: Self.lastKey) { defaults.set(data, forKey: lastK) }
+        if defaults.data(forKey: backK) == nil, let data = defaults.data(forKey: Self.backfillKey) { defaults.set(data, forKey: backK) }
+        defaults.removeObject(forKey: Self.lastKey)
+        defaults.removeObject(forKey: Self.backfillKey)
+        defaults.set(true, forKey: Self.adoptedKey)
+    }
+
+    /// Signed out before anyone claimed the old cursor: drop it so the next account starts clean.
+    private func discardLegacyOnce() {
+        guard !defaults.bool(forKey: Self.adoptedKey) else { return }
+        defaults.removeObject(forKey: Self.lastKey)
+        defaults.removeObject(forKey: Self.backfillKey)
+        defaults.set(true, forKey: Self.adoptedKey)
     }
 }
