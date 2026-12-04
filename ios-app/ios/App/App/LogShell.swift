@@ -1,4 +1,5 @@
 import UIKit
+import LogActivity
 import LogCore
 import LogUI
 import LogHealth
@@ -69,7 +70,9 @@ final class ShellTabBarController: UITabBarController {
 
     private var refreshTimer: Timer?
     private var leftAt: Date?
+    private var appUnlockedOnce = false
     private weak var appLock: UIViewController?
+    private var privacyCover: UIVisualEffectView?
 
     @objc private func appWillEnterForeground() {
         Task { await store.refresh(syncHealth: true) }
@@ -83,14 +86,34 @@ final class ShellTabBarController: UITabBarController {
     private func presentAppLock() {
         guard appLock == nil else { return }
         let cover = NativeScreens.makeAppLock { [weak self] in
+            self?.appUnlockedOnce = true
             self?.appLock?.dismiss(animated: true)
             self?.appLock = nil
+            self?.removePrivacyCover()
         }
         appLock = cover
-        (presentedViewController ?? self).present(cover, animated: false)
+        var top: UIViewController = self
+        while let presented = top.presentedViewController { top = presented }
+        top.present(cover, animated: false)
+    }
+
+    private func showPrivacyCover() {
+        guard privacyCover == nil, appLock == nil, AppLock.enabled, !store.isLocked, !store.isDemo,
+              let window = view.window else { return }
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        blur.frame = window.bounds
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        window.addSubview(blur)
+        privacyCover = blur
+    }
+
+    private func removePrivacyCover() {
+        privacyCover?.removeFromSuperview()
+        privacyCover = nil
     }
 
     @objc private func appDidBecomeActive() {
+        removePrivacyCover()
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             Task { @MainActor in await LogStore.shared.refresh() }
@@ -100,13 +123,18 @@ final class ShellTabBarController: UITabBarController {
     @objc private func appWillResignActive() {
         refreshTimer?.invalidate()
         refreshTimer = nil
-        leftAt = Date()
+        if appLock == nil { leftAt = Date() }
+        showPrivacyCover()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         ReminderProbe.install(on: view)
-        if store.isLocked || store.needsOnboarding { presentLock() }
+        if store.isLocked || store.needsOnboarding {
+            presentLock()
+        } else if AppLock.enabled, !store.isDemo, !appUnlockedOnce {
+            presentAppLock()
+        }
     }
 
     /// New data: a new account shows first-run setup until it's done.
@@ -116,8 +144,13 @@ final class ShellTabBarController: UITabBarController {
 
     private func nativeLockChanged(_ locked: Bool) {
         if locked {
+            appUnlockedOnce = false
+            removePrivacyCover()
+            HomeWidgets.clear()
+            Task { await HungerActivity.endAll() }
             presentLock()
         } else {
+            appUnlockedOnce = true
             dismissLock()
             Task { await store.start() }
         }
