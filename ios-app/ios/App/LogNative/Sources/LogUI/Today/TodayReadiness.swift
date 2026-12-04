@@ -84,6 +84,11 @@ struct TodayReadiness: View {
                 .font(.subheadline)
                 .foregroundStyle(LogColor.ink2)
                 .fixedSize(horizontal: false, vertical: true)
+            SegmentedMeterBar(
+                share: day.score / 10,
+                color: Self.tone(day.score),
+                valueLabel: "\(Int((day.score * 10).rounded()))%"
+            )
             if week.count >= 2 { WeekStrip(days: week, selected: day.key) }
         }
         .accessibilityElement(children: .combine)

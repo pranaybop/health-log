@@ -142,4 +142,40 @@ final class TodayTests: XCTestCase {
         XCTAssertFalse(yesterday.isToday)
         XCTAssertEqual(today.points.count, yesterday.points.count)
     }
+
+    @MainActor
+    func testHeroRingsIncludeCaloriesReadinessSleepAndDrugLevel() {
+        let m = TodayModel(d, offset: 0, now: clock)
+        let readiness = ReadinessCache.day(m.key, in: d)
+        let hero = TodayHeroMetrics.make(m, readiness: readiness)
+
+        XCTAssertEqual(hero.calories.label, "Calories")
+        XCTAssertEqual(hero.readiness.label, "Readiness")
+        XCTAssertEqual(hero.sleep.label, "Sleep")
+        XCTAssertEqual(hero.sleep.primary, "6.2")
+        XCTAssertEqual(hero.sleep.unit, "h")
+        XCTAssertEqual(hero.drug.label, "Drug")
+        XCTAssertEqual(hero.drug.unit, "mg")
+        XCTAssertGreaterThan(hero.drug.fill, 0)
+        XCTAssertLessThanOrEqual(hero.drug.fill, 1)
+
+        let summary = TodaySummaryModel.make(m, readiness: readiness, updatedAt: clock)
+        XCTAssertFalse(summary.headline.isEmpty)
+        XCTAssertTrue(summary.detail.contains("mg"), summary.detail)
+        XCTAssertFalse(summary.detail.contains("in in "), summary.detail)
+
+        let biomarkers = BiomarkerBuilder.items(for: m)
+        XCTAssertEqual(biomarkers.map(\.id), ["weight", "hrv", "rhr", "body_fat", "lean_mass", "vo2max", "blood_pressure"])
+        XCTAssertGreaterThan(biomarkers.first(where: { $0.id == "weight" })?.values.count ?? 0, 1)
+        XCTAssertEqual(biomarkers.first(where: { $0.id == "hrv" })?.unitText, "ms")
+        XCTAssertEqual(biomarkers.first(where: { $0.id == "blood_pressure" })?.unitText, "mmHg")
+
+        let bio = BiologicalAgeCalc.compute(d, through: m.key, chronologicalAge: 28.0)
+        XCTAssertNotNil(bio.biologicalAge)
+        XCTAssertEqual(bio.arcMin, 23.0, accuracy: 1e-6)
+        XCTAssertEqual(bio.arcMax, 33.0, accuracy: 1e-6)
+        XCTAssertFalse(bio.factors.isEmpty)
+        XCTAssertGreaterThanOrEqual(bio.arcPosition, 0)
+        XCTAssertLessThanOrEqual(bio.arcPosition, 1)
+    }
 }

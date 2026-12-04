@@ -8,13 +8,23 @@ public enum LogColor {
     // Log 2.1: iOS grouped neutrals (near-black in dark mode), white or graphite cards, one blue
     // accent. Green and red stay for change and status (good / crit), not decoration.
     public static let bg = dyn(0xF2F2F7, 0x000000)
-    public static let surface = dyn(0xFFFFFF, 0x1C1C1E)
-    public static let surface2 = dyn(0xF2F2F7, 0x2C2C2E)
+    public static let surface = dyn(0xFFFFFF, 0x18181B)
+    public static let surface2 = dyn(0xF2F2F7, 0x242428)
+    public static let cardBorder = dyn(0xE5E5EA, 0x2A2A2E)
     public static let ink = dyn(0x111114, 0xF5F5F7)
     public static let ink2 = dyn(0x6C6C70, 0x98989F)
-    public static let hairline = dyn(0xE5E5EA, 0x38383A)
+    public static let hairline = dyn(0xE5E5EA, 0x303036)
     public static let grid = dyn(0xEFEFF4, 0x2C2C2E)
     public static let axis = dyn(0xC7C7CC, 0x48484A)
+    /// Hero ring semantic accents (Calories, Readiness, Sleep, Drug level).
+    public static let ringCalories = dyn(0xE07016, 0xF59E0B)
+    public static let ringReadiness = dyn(0x1F9A4A, 0x34D399)
+    public static let ringSleep = dyn(0x5B5BD6, 0x818CF8)
+    public static let ringDrug = dyn(0x0284C7, 0x38BDF8)
+    /// Macro dot-matrix accents (Protein, Carbs, Fat).
+    public static let macroProtein = dyn(0x2563EB, 0x60A5FA)
+    public static let macroCarbs = dyn(0xD97706, 0xFBBF24)
+    public static let macroFat = dyn(0xDC2626, 0xF87171)
     /// Fills (buttons, selected pills) carry white text; `link` is the darker blue for small text on white.
     public static let accent = dyn(0x007AFF, 0x0A84FF)
     public static let link = dyn(0x0066D6, 0x4DA3FF)

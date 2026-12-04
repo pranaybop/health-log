@@ -49,6 +49,10 @@ struct MLNextDoseHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(LogMetric.cardPad + 2)
             .background(LogColor.hero, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.75), lineWidth: 0.75)
+            )
             .accessibilityElement(children: .contain)
         }
     }

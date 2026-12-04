@@ -41,11 +41,96 @@ struct VialEditSheet: View {
 
     private var compounds: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
 
+    private var previewState: VialVisualState {
+        let totMg = Double(MLNum.text(totalMg))
+        let remMg = isNew ? totMg : Double(MLNum.text(remainingMg))
+        let totU = Double(MLNum.text(totalUnits))
+        let remU = isNew ? totU : Double(MLNum.text(remainingUnits))
+        if !opened {
+            return VialVisualState(compound: compound, fill: 1, kind: .sealed)
+        }
+        let ratio = VialVisualState.fillRatio(remainingMg: remMg, totalMg: totMg, remainingUnits: remU, totalUnits: totU)
+        return VialVisualState(compound: compound, fill: ratio, kind: ratio <= 0.001 ? .empty : .active)
+    }
+
+    private var previewSubtitle: String {
+        let tot = Double(MLNum.text(totalMg))
+        let rem = isNew ? tot : Double(MLNum.text(remainingMg))
+        if !opened {
+            return tot.map { "\(MLFmt.auto($0)) mg · Sealed stock" } ?? "Sealed stock"
+        }
+        if let rem, let tot, tot > 0 {
+            let pct = Int((max(0, min(1, rem / tot)) * 100).rounded())
+            return "\(Fmt.num(rem, 1)) of \(Fmt.num(tot, 1)) mg left · \(pct)%"
+        }
+        if let rem { return "\(Fmt.num(rem, 1)) mg left" }
+        return "Opened"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: LogMetric.stack) {
-                    LogCard(isNew ? "New vial" : "Vial") {
+                    // Live interactive vial graphic preview + quick actions
+                    LogCard {
+                        HStack(spacing: 16) {
+                            VialGraphic(state: previewState, width: 64, height: 104)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? MLFmt.cap(compound) : label)
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(LogColor.ink)
+                                    .lineLimit(2)
+                                Text(previewSubtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(LogColor.ink2)
+                                if !isNew {
+                                    HStack(spacing: 8) {
+                                        if !opened {
+                                            Button("Start vial") {
+                                                withAnimation(.snappy) {
+                                                    opened = true
+                                                    if MLNum.text(remainingMg).isEmpty { remainingMg = totalMg }
+                                                }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.link)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(LogColor.accentSoft, in: Capsule())
+                                            .buttonStyle(.plain)
+                                        } else {
+                                            if !MLNum.text(totalMg).isEmpty {
+                                                Button("Full") {
+                                                    withAnimation(.snappy) { remainingMg = totalMg }
+                                                }
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(LogColor.link)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(LogColor.accentSoft, in: Capsule())
+                                                .buttonStyle(.plain)
+                                            }
+                                            Button("Mark empty") {
+                                                withAnimation(.snappy) {
+                                                    remainingMg = "0"
+                                                    if !MLNum.text(totalUnits).isEmpty { remainingUnits = "0" }
+                                                }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.ink2)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(LogColor.surface2, in: Capsule())
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+
+                    LogCard(isNew ? "New vial" : "Details") {
                         VStack(alignment: .leading, spacing: 16) {
                             MLField("Compound") {
                                 Picker("Compound", selection: $compound) {
@@ -82,7 +167,7 @@ struct VialEditSheet: View {
                             Toggle(isOn: $opened) {
                                 Text(isNew ? "Start it now" : "Started").foregroundStyle(LogColor.ink)
                             }
-                            .tint(LogColor.good)
+                            .tint(LogColor.accent)
                             MLInput(label: "Notes", text: $notes, maxLength: 2000)
                         }
                     }
@@ -92,12 +177,17 @@ struct VialEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle(isNew ? "Add vial" : "Edit vial")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
         }
