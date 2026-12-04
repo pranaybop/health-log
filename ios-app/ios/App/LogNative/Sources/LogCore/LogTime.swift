@@ -1,7 +1,8 @@
 import Foundation
 
 public enum LogTime {
-    nonisolated(unsafe) public private(set) static var zone = TimeZone(identifier: "America/Chicago")!
+    private static let defaultZone = TimeZone(identifier: "America/Chicago")!
+    nonisolated(unsafe) public private(set) static var zone = defaultZone
     nonisolated(unsafe) public private(set) static var calendar: Calendar = makeCalendar(zone)
     /// The zone's standard-time offset (its smaller offset across the year), in seconds.
     nonisolated(unsafe) private static var standardOffset: Int = computeStandardOffset(zone)
@@ -198,14 +199,30 @@ public enum LogTime {
 
     // MARK: The person's plan dates
 
+    private static let defaultTirzStart = parse("2026-11-02T12:00:00-06:00")!
     /// When the GLP-1 journey started (the first shot). The defaults are the original log's; the
     /// store sets them from the profile settings (journey_start) or the first logged shot.
-    nonisolated(unsafe) public static var tirzStart = parse("2026-11-02T12:00:00-06:00")!
+    nonisolated(unsafe) public static var tirzStart = defaultTirzStart
+    private static let defaultSwitchStart = parse("2026-12-06T12:00:00-06:00")!
     /// A planned switch to another GLP-1 (settings switch_on), or nil when there isn't one.
-    nonisolated(unsafe) public static var switchStart: Date? = parse("2026-12-06T12:00:00-06:00")!
+    nonisolated(unsafe) public static var switchStart: Date? = defaultSwitchStart
     /// Names for the journey's markers ("Tirzepatide", "Retatrutide").
     nonisolated(unsafe) public static var journeyName = "Tirzepatide"
     nonisolated(unsafe) public static var switchName = "Retatrutide"
     /// True when there's a planned switch.
     public static var hasSwitch: Bool { switchStart != nil }
+
+    /// Original-log dates and Chicago. Sign-out calls this; the next payload replaces the dates.
+    public static func reset() {
+        use(zone: defaultZone)
+        resetPlan()
+    }
+
+    /// Dates and names only, so a payload can keep the zone it just chose.
+    static func resetPlan() {
+        tirzStart = defaultTirzStart
+        switchStart = defaultSwitchStart
+        journeyName = "Tirzepatide"
+        switchName = "Retatrutide"
+    }
 }

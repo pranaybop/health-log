@@ -9,7 +9,11 @@ import LogCore
 @MainActor
 @Observable
 public final class HealthSyncStatus {
-    public static let shared = HealthSyncStatus()
+    public static let shared: HealthSyncStatus = {
+        let status = HealthSyncStatus()
+        LogStore.clearHealthCursors = { [weak status] in status?.dropCursors() }
+        return status
+    }()
 
     public struct Message: Equatable, Sendable {
         public var ok: Bool
@@ -26,14 +30,26 @@ public final class HealthSyncStatus {
     public private(set) var manualSyncs = 0
 
     @ObservationIgnored private let defaults: UserDefaults
-    static let lastKey = "log.native.healthSync"
-    static let backfillKey = "log.native.healthBackfill"
+    static let lastKey = LogStore.healthSyncKey
+    static let backfillKey = LogStore.healthBackfillKey
 
     /// Drop the saved sync and backfill cursor. UI tests call this before the panel is created.
     public static func resetSaved() {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: lastKey)
         defaults.removeObject(forKey: backfillKey)
+    }
+
+    /// Forget the cursors this process is showing, not only the saved keys.
+    func dropCursors() {
+        isSyncing = false
+        last = nil
+        message = nil
+        manualSyncs = 0
+        backfill = HealthBackfillState()
+        hasBackfillRecord = false
+        defaults.removeObject(forKey: Self.lastKey)
+        defaults.removeObject(forKey: Self.backfillKey)
     }
 
     init(defaults: UserDefaults = .standard) {

@@ -37,6 +37,11 @@ public final class LogStore {
 
     /// Set by the app: run the native Apple Health sync for the last `days` days, then return.
     @ObservationIgnored public var healthSync: ((_ days: Int) async -> Void)?
+    /// Set when the Health status object exists. The saved keys are cleared on lock either way;
+    /// this drops the in-memory copy, which is what decides that backfill is already done.
+    public static var clearHealthCursors: (() -> Void)?
+    public static let healthSyncKey = "log.native.healthSync"
+    public static let healthBackfillKey = "log.native.healthBackfill"
     /// Tests pin a credential so a write does not need the Keychain.
     @ObservationIgnored var credentialOverride: LogCredential?
     /// Set by the app: called when the app locks or unlocks.
@@ -249,6 +254,12 @@ public final class LogStore {
         PasscodeStore.clear()
         dashboard = nil
         dataTime = nil
+        office = nil
+        LogTime.reset()
+        // Per phone, not per account. Left in place, the next sign-in skips its history backfill.
+        UserDefaults.standard.removeObject(forKey: Self.healthSyncKey)
+        UserDefaults.standard.removeObject(forKey: Self.healthBackfillKey)
+        Self.clearHealthCursors?()
         clearCache()
         let changed = !isLocked
         isLocked = true
@@ -420,9 +431,9 @@ public final class LogStore {
         } else if d.account?.kind == "user" {
             LogTime.use(zone: .current)
         }
-        // The original log keeps its built-in dates unless settings say otherwise.
+        // Drop the previous account's dates before applying this payload.
+        LogTime.resetPlan()
         let s = d.profile?.settings
-        guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else { return }
         let shots = d.doses.filter { $0.skipped != true }.compactMap { dose in dose.takenDate.map { ($0, dose.compound) } }.sorted { $0.0 < $1.0 }
         if let key = s?.journeyStart, let t = LogTime.parse(key) {
             LogTime.tirzStart = t
