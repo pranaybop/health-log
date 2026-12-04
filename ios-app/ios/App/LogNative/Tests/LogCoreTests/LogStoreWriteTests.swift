@@ -41,18 +41,11 @@ final class LogStoreWriteTests: XCTestCase {
 
     /// Sign-out drops the previous account's office card, journey dates, and Health cursors.
     func testLockResetsAccountState() throws {
-        let tirz = LogTime.tirzStart
-        let sw = LogTime.switchStart
-        let journey = LogTime.journeyName
-        let switchName = LogTime.switchName
         let zone = LogTime.zone
         let locked = store.isLocked
         let previousWipe = LogStore.clearHealthCursors
         defer {
-            LogTime.tirzStart = tirz
-            LogTime.switchStart = sw
-            LogTime.journeyName = journey
-            LogTime.switchName = switchName
+            LogTime.resetPlan()
             LogTime.use(zone: zone)
             store.isLocked = locked
             LogStore.clearHealthCursors = previousWipe
@@ -85,16 +78,9 @@ final class LogStoreWriteTests: XCTestCase {
 
     /// Every account gets dates from its own payload. An empty one does not keep the previous dates.
     func testApplyPlanReplacesPreviousAccount() throws {
-        let tirz = LogTime.tirzStart
-        let sw = LogTime.switchStart
-        let journey = LogTime.journeyName
-        let switchName = LogTime.switchName
         let zone = LogTime.zone
         defer {
-            LogTime.tirzStart = tirz
-            LogTime.switchStart = sw
-            LogTime.journeyName = journey
-            LogTime.switchName = switchName
+            LogTime.resetPlan()
             LogTime.use(zone: zone)
         }
         LogTime.tirzStart = Date(timeIntervalSince1970: 10)

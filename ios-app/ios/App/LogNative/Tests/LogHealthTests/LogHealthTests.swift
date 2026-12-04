@@ -459,17 +459,10 @@ final class LogHealthTests: XCTestCase {
         status.endSync(.manual, record, record: HealthSyncRecord(at: Date(), result: record))
         XCTAssertTrue(status.backfill.done)
         XCTAssertNotNil(status.last)
-        let tirz = LogTime.tirzStart
-        let sw = LogTime.switchStart
-        let journey = LogTime.journeyName
-        let switchName = LogTime.switchName
         let zone = LogTime.zone
         defer {
             status.dropCursors()
-            LogTime.tirzStart = tirz
-            LogTime.switchStart = sw
-            LogTime.journeyName = journey
-            LogTime.switchName = switchName
+            LogTime.reset()
             LogTime.use(zone: zone)
         }
         LogStore.shared.lock()
