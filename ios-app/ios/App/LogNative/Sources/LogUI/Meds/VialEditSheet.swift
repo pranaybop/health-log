@@ -40,6 +40,7 @@ struct VialEditSheet: View {
     @State private var showMore: Bool
     @State private var busy = false
     @State private var message: MLMessage?
+    @State private var confirmingDelete = false
 
     static let countChoices = [1, 5, 10, 20, 30]
     static let maxCount = 50
@@ -148,6 +149,18 @@ struct VialEditSheet: View {
                     moreCard
                     MLSaveButton(title: saveTitle, busy: busy, identifier: "vial.save", action: save)
                     MLMessageView(message: message)
+                    if !isNew {
+                        Button(role: .destructive) { confirmingDelete = true } label: {
+                            Label("Delete this vial", systemImage: "trash")
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(LogColor.crit)
+                        .disabled(busy)
+                        .accessibilityIdentifier("vial.delete")
+                    }
                 }
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
@@ -164,6 +177,11 @@ struct VialEditSheet: View {
                     Spacer()
                     Button("Done") { MLKeyboard.dismiss() }
                 }
+            }
+            .confirmationDialog("Delete this vial?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive, action: delete)
+            } message: {
+                Text("It is removed from your stock. This cannot be undone.")
             }
         }
         .presentationDetents([.large])
@@ -539,6 +557,22 @@ struct VialEditSheet: View {
         message = nil
         Task {
             let m = await MLWrite.send(store, action, payload, success: success)
+            busy = false
+            if m.ok {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss()
+            } else {
+                withAnimation { message = m }
+            }
+        }
+    }
+
+    private func delete() {
+        guard !busy, let id = vial?.id else { return }
+        busy = true
+        message = nil
+        Task {
+            let m = await MLWrite.send(store, "vial_delete", ["id": id], success: "Vial deleted.")
             busy = false
             if m.ok {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)

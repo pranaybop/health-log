@@ -128,6 +128,13 @@ struct MLVialsCard: View {
     @State private var editing: EditingVial?
     @State private var showAllSealed = false
     @State private var showFinished = false
+    @State private var selectingSealed = false
+    @State private var selectedSealed: Set<String> = []
+    @State private var pendingBulkDelete: [String] = []
+    @State private var pendingBulkTitle = ""
+    @State private var confirmingBulkDelete = false
+    @State private var deletingBulk = false
+    @State private var bulkMessage: MLMessage?
 
     private struct EditingVial: Identifiable {
         let id: String
@@ -225,13 +232,20 @@ struct MLVialsCard: View {
                                     .foregroundStyle(LogColor.ink2)
                                 Spacer()
                                 if sealedVials.count > 1 {
-                                    Button(showAllSealed ? "Hide list" : "Edit any vial") {
-                                        withAnimation(.snappy(duration: 0.25)) { showAllSealed.toggle() }
+                                    Button(showAllSealed ? "Hide list" : "Manage") {
+                                        withAnimation(.snappy(duration: 0.25)) {
+                                            showAllSealed.toggle()
+                                            if !showAllSealed {
+                                                selectingSealed = false
+                                                selectedSealed.removeAll()
+                                            }
+                                        }
                                     }
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(LogColor.link)
                                     .contentShape(Rectangle())
                                     .buttonStyle(.plain)
+                                    .accessibilityIdentifier("meds.vials.manage")
                                 }
                             }
 
@@ -245,10 +259,74 @@ struct MLVialsCard: View {
                             }
 
                             if showAllSealed {
+                                let sealedIds = sealedVials.compactMap(\.id)
+                                let selectedLive = selectedSealed.intersection(sealedIds)
+                                let allSelected = !sealedIds.isEmpty && selectedLive.count == sealedIds.count
                                 VStack(spacing: 0) {
+                                    HStack(spacing: 12) {
+                                        if selectingSealed {
+                                            Button(allSelected ? "Deselect all" : "Select all") {
+                                                if allSelected { selectedSealed.removeAll() }
+                                                else { selectedSealed = Set(sealedIds) }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.link)
+                                            .buttonStyle(.plain)
+                                            .accessibilityIdentifier("meds.vials.selectAll")
+
+                                            Spacer()
+
+                                            Button("Cancel") {
+                                                withAnimation(.snappy(duration: 0.2)) {
+                                                    selectingSealed = false
+                                                    selectedSealed.removeAll()
+                                                }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.ink2)
+                                            .buttonStyle(.plain)
+
+                                            Button(role: .destructive) {
+                                                let ids = Array(selectedLive)
+                                                guard !ids.isEmpty else { return }
+                                                pendingBulkDelete = ids
+                                                pendingBulkTitle = ids.count == 1 ? "Delete 1 sealed vial?" : "Delete \(ids.count) sealed vials?"
+                                                confirmingBulkDelete = true
+                                            } label: {
+                                                Text(selectedLive.isEmpty ? "Delete" : "Delete (\(selectedLive.count))")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(selectedLive.isEmpty ? LogColor.ink2 : Color.white)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 5)
+                                                    .background(selectedLive.isEmpty ? LogColor.surface : LogColor.crit, in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(selectedLive.isEmpty || deletingBulk)
+                                            .accessibilityIdentifier("meds.vials.deleteSelected")
+                                        } else {
+                                            Text("Tap a vial to edit or delete")
+                                                .font(.caption)
+                                                .foregroundStyle(LogColor.ink2)
+                                            Spacer()
+                                            if !sealedIds.isEmpty {
+                                                Button("Select") {
+                                                    withAnimation(.snappy(duration: 0.2)) {
+                                                        selectingSealed = true
+                                                        selectedSealed.removeAll()
+                                                    }
+                                                }
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(LogColor.link)
+                                                .buttonStyle(.plain)
+                                                .accessibilityIdentifier("meds.vials.select")
+                                            }
+                                        }
+                                    }
+                                    .padding(.vertical, 8)
+                                    MLHairline()
                                     ForEach(Array(sealedVials.enumerated()), id: \.offset) { i, vial in
                                         if i > 0 { MLHairline() }
-                                        individualVialRow(vial, badge: "Sealed")
+                                        individualVialRow(vial, badge: "Sealed", selectable: selectingSealed)
                                     }
                                 }
                                 .padding(.horizontal, 12)
@@ -259,11 +337,29 @@ struct MLVialsCard: View {
 
                     // Finished / empty vials (remaining == 0) — still reachable & editable
                     if !finishedVials.isEmpty {
+                        let finishedIds = finishedVials.compactMap(\.id)
                         DisclosureGroup(isExpanded: $showFinished) {
                             VStack(spacing: 0) {
                                 ForEach(Array(finishedVials.enumerated()), id: \.offset) { i, vial in
                                     if i > 0 { MLHairline() }
                                     individualVialRow(vial, badge: "Empty")
+                                }
+                                if finishedIds.count > 1 {
+                                    MLHairline()
+                                    Button(role: .destructive) {
+                                        pendingBulkDelete = finishedIds
+                                        pendingBulkTitle = "Delete all \(finishedIds.count) finished vials?"
+                                        confirmingBulkDelete = true
+                                    } label: {
+                                        Label("Delete all finished", systemImage: "trash")
+                                            .font(.footnote.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 8)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(LogColor.crit)
+                                    .disabled(deletingBulk)
+                                    .accessibilityIdentifier("meds.vials.deleteFinished")
                                 }
                             }
                             .padding(.top, 4)
@@ -275,16 +371,23 @@ struct MLVialsCard: View {
                         .tint(LogColor.ink2)
                     }
 
+                    MLMessageView(message: bulkMessage)
+
                     if let until = r.soonest?.until {
                         Caption("At the planned weekly dose, supply lasts until about \(MLFmt.day(until)).")
                     }
                     if let note = Self.runwayNote(data) { Caption(note) }
-                    Caption("Tap any vial to edit remaining mg, concentration, dates, or mark it started.")
+                    Caption("Tap any vial to edit, start, or delete it.")
                 }
             }
         }
         .sheet(item: $adding) { VialEditSheet(vial: nil, request: $0).environment(store) }
         .sheet(item: $editing) { VialEditSheet(vial: $0.vial).environment(store) }
+        .confirmationDialog(pendingBulkTitle, isPresented: $confirmingBulkDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { deleteBulk(pendingBulkDelete) }
+        } message: {
+            Text("They are removed from your stock. This cannot be undone.")
+        }
         .sensoryFeedback(.selection, trigger: showAllSealed)
     }
 
@@ -375,7 +478,8 @@ struct MLVialsCard: View {
         }
         .buttonStyle(.plain)
         .disabled(vial.id == nil)
-        .accessibilityHint("Opens this vial to edit it")
+        .accessibilityIdentifier("meds.vial.\(vial.id ?? "")")
+        .accessibilityHint("Opens this vial to edit or delete it")
     }
 
     private func sealedMiniCard(_ vial: Vial) -> some View {
@@ -406,15 +510,28 @@ struct MLVialsCard: View {
         }
         .buttonStyle(.plain)
         .disabled(vial.id == nil)
+        .accessibilityIdentifier("meds.vial.\(vial.id ?? "")")
         .accessibilityLabel("\(title), \(amt), sealed")
-        .accessibilityHint("Opens this vial to edit or start it")
+        .accessibilityHint("Opens this vial to edit, start, or delete it")
     }
 
-    private func individualVialRow(_ vial: Vial, badge: String) -> some View {
+    private func individualVialRow(_ vial: Vial, badge: String, selectable: Bool = false) -> some View {
         let visual = VialVisualState.make(vial: vial)
         let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
-        return Button { openEditor(for: vial) } label: {
+        let isPicked = vial.id.map { selectedSealed.contains($0) } ?? false
+        return Button {
+            if selectable, let id = vial.id {
+                if isPicked { selectedSealed.remove(id) } else { selectedSealed.insert(id) }
+            } else {
+                openEditor(for: vial)
+            }
+        } label: {
             HStack(spacing: 10) {
+                if selectable {
+                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(isPicked ? LogColor.crit : LogColor.ink2)
+                }
                 VialGraphic(state: visual, width: 22, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -433,16 +550,47 @@ struct MLVialsCard: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(LogColor.surface, in: Capsule())
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(LogColor.ink2)
+                if !selectable {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LogColor.ink2)
+                }
             }
             .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(vial.id == nil)
-        .accessibilityHint("Opens this vial to edit it")
+        .accessibilityIdentifier("meds.vial.row.\(vial.id ?? "")")
+        .accessibilityHint(selectable ? "Toggles selection for deletion" : "Opens this vial to edit or delete it")
+    }
+
+    private func deleteBulk(_ ids: [String]) {
+        guard !deletingBulk, !ids.isEmpty else { return }
+        deletingBulk = true
+        bulkMessage = nil
+        Task {
+            var last: MLMessage = MLMessage(ok: true, text: ids.count == 1 ? "Vial deleted." : "\(ids.count) vials deleted.")
+            for start in stride(from: 0, to: ids.count, by: 50) {
+                let chunk = Array(ids[start..<min(start + 50, ids.count)])
+                let m = await MLWrite.send(
+                    store,
+                    "vial_delete",
+                    ["ids": chunk],
+                    success: ids.count == 1 ? "Vial deleted." : "\(ids.count) vials deleted."
+                )
+                last = m
+                if !m.ok { break }
+            }
+            deletingBulk = false
+            withAnimation {
+                if last.ok {
+                    selectingSealed = false
+                    selectedSealed.removeAll()
+                }
+                bulkMessage = last
+            }
+        }
     }
 
     private func vialSubline(_ v: Vial) -> String {

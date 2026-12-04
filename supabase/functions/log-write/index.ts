@@ -22,6 +22,7 @@ const ACTIONS = new Set([
   "vial_start",
   "vial_stock",
   "vial_update",
+  "vial_delete",
   "profile_update",
   "goal_set",
   "food_thought",
@@ -59,6 +60,7 @@ const PAYLOAD_RPC: Record<string, string> = {
   regimen_end: "log_regimen_end_for",
   vial_stock: "log_vial_stock_for",
   vial_update: "log_vial_update_for",
+  vial_delete: "log_vial_delete_for",
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -254,6 +256,20 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("remaining_units", 0, 100000) ||
       checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("expired_on");
+  }
+  if (action === "vial_delete") {
+    if (payload.ids !== undefined) {
+      if (!Array.isArray(payload.ids) || payload.ids.length === 0 || payload.ids.length > 50) {
+        return reject("ids", "invalid_list");
+      }
+      for (const item of payload.ids) {
+        if (!UUID_RE.test(asString(item) ?? "")) return reject("ids", "invalid_id");
+      }
+      return null;
+    }
+    const id = asString(payload.id) ?? "";
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
+    return null;
   }
   if (action === "profile_update") {
     return checkRange("start_weight_lb", 50, 600) ||
