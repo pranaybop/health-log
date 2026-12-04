@@ -2,25 +2,16 @@ import SwiftUI
 import UIKit
 import LogCore
 
-/// - Full (the Log tab's Apple Health card): "Sync the last 30 days", the backfill button
-///   ("Backfill history", "Continue backfill", "Backfill again"), the last sync or what the last
-///   sync did, and the backfill progress.
-/// - Compact (Today): one line with the last sync and a Sync button (the last 7 days).
+/// The Log tab's Apple Health card: "Sync the last 30 days", the backfill button
+/// ("Backfill history", "Continue backfill", "Backfill again"), the last sync or what the last
+/// sync did, and the backfill progress.
 ///
 /// Owned by the Health stage (LogHealth/). Other screens only place it.
 public struct HealthSyncPanel: View {
-    public var compact: Bool
-
-    public init(compact: Bool = false) {
-        self.compact = compact
-    }
+    public init() {}
 
     public var body: some View {
-        if compact {
-            HealthSyncCompactRow(status: HealthSyncStatus.shared)
-        } else {
-            HealthSyncFullPanel(status: HealthSyncStatus.shared)
-        }
+        HealthSyncFullPanel(status: HealthSyncStatus.shared)
     }
 }
 
@@ -85,39 +76,5 @@ struct HealthSyncFullPanel: View {
             }
         }
         .sensoryFeedback(.success, trigger: status.manualSyncs)
-    }
-}
-
-struct HealthSyncCompactRow: View {
-    let status: HealthSyncStatus
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(label: "Sync Apple Health", lines: 1)
-            row(label: "Sync", lines: 1)
-            row(label: "Sync", lines: 3)
-        }
-        .sensoryFeedback(.success, trigger: status.manualSyncs)
-    }
-
-    private func row(label: String, lines: Int) -> some View {
-        let blocked = status.blockedReason
-        return HStack(spacing: 10) {
-            Text(blocked ?? status.statusLine)
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(status.isError && blocked == nil ? HealthPanelStyle.errorInk : Color.secondary)
-                .lineLimit(lines)
-            Spacer(minLength: 8)
-            Button {
-                Task { _ = await NativeHealthSync.shared.syncNow(days: 7) }
-            } label: {
-                Text(status.isSyncing ? "Syncing…" : label)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(status.isSyncing || blocked != nil)
-        }
     }
 }
