@@ -8,7 +8,7 @@ public struct LogScreen: View {
 
     public init() {}
 
-    static let folds = ["dose", "side", "measure", "vial", "recon"]
+    static let folds = ["workout", "dose", "side", "measure", "vial", "recon"]
 
     static var initialOpen: [String: Bool] {
         guard let t = TodayDebug.scrollTo, folds.contains(t) else { return [:] }
@@ -38,6 +38,7 @@ public struct LogScreen: View {
                     .accessibilityAddTraits(.isHeader)
                     .id("more")
                 Group {
+                    MLWorkoutForm(open: folded("workout")).id("workout")
                     MLDoseForm(open: folded("dose")).id("dose")
                     MLSideEffectForm(open: folded("side")).id("side")
                     MLMeasurementForm(open: folded("measure")).id("measure")

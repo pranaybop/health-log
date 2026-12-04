@@ -3,13 +3,15 @@ import Foundation
 public enum LogError: Error, Equatable, Sendable {
     case unauthorized
     case server(String)
+    /// Transient server error (5xx or 429): safe to retry later instead of dropping queued writes.
+    case transientServer(String)
     case network(String)
     case decoding(String)
 
     public var message: String {
         switch self {
         case .unauthorized: return "Sign in again."
-        case .server(let m): return m
+        case .server(let m), .transientServer(let m): return m
         case .network(let m): return m
         case .decoding(let m): return "Couldn’t read the log: \(m)"
         }
@@ -128,6 +130,9 @@ public enum LogAPI {
         guard (200..<300).contains(http.statusCode) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let msg = (body?["error"] as? String) ?? "The log returned \(http.statusCode)."
+            if http.statusCode >= 500 || http.statusCode == 429 {
+                throw LogError.transientServer(msg)
+            }
             throw LogError.server(msg)
         }
     }
