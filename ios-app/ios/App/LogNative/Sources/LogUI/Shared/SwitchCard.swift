@@ -4,10 +4,8 @@ import LogCore
 
 public struct SwitchCard: View {
     @Environment(LogStore.self) private var store
-    /// Today shows the checklist only; Meds adds the half-life chart.
-    private let compact: Bool
 
-    public init(compact: Bool = false) { self.compact = compact }
+    public init() {}
 
     /// Whether the card shows for this data.
     static func shows(_ d: Dashboard, now: Date = Date()) -> Bool {
@@ -17,13 +15,14 @@ public struct SwitchCard: View {
     }
 
     public var body: some View {
-        if let d = store.dashboard, Self.shows(d), let start = Analytics.retaSwitchAt(d) {
-            content(d, start: start)
+        let now = TodayDebug.now ?? Date()
+        if let d = store.dashboard, Self.shows(d, now: now), let start = Analytics.retaSwitchAt(d) {
+            content(d, start: start, now: now)
         }
     }
 
-    private func content(_ d: Dashboard, start: Date) -> some View {
-        let days = LogTime.daysUntil(start)
+    private func content(_ d: Dashboard, start: Date, now: Date) -> some View {
+        let days = LogTime.daysUntil(start, now: now)
         let first = Analytics.firstRetaDose(d)
         let rot = Analytics.siteRotation(d)
         let next = MLFmt.site(rot.next)
@@ -66,15 +65,13 @@ public struct SwitchCard: View {
                     .padding(.vertical, 9)
                 }
             }
-            if !compact {
-                Text("Half-life shape").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
-                MLHalfLifeChart()
-                HStack(spacing: 16) {
-                    MLLegendLine(color: LogColor.s3, dashed: true, label: "Tirzepatide, 5 days")
-                    MLLegendLine(color: LogColor.s2, dashed: false, label: "Retatrutide, 6 days")
-                }
-                Caption("The chart is the share left after a dose, not milligrams, so it compares the 144-hour and 120-hour half-lives on the same scale.")
+            Text("Half-life shape").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+            MLHalfLifeChart()
+            HStack(spacing: 16) {
+                MLLegendLine(color: LogColor.s3, dashed: true, label: "Tirzepatide, 5 days")
+                MLLegendLine(color: LogColor.s2, dashed: false, label: "Retatrutide, 6 days")
             }
+            Caption("The chart is the share left after a dose, not milligrams, so it compares the 144-hour and 120-hour half-lives on the same scale.")
         }
     }
 }

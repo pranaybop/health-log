@@ -27,7 +27,7 @@ struct MLLevelCard: View {
     }
 
     private func chartCard(_ lp: LevelPoints) -> some View {
-        let now = Date()
+        let now = TodayDebug.now ?? Date()
         let windowStart = now.addingTimeInterval(-range.days * 86400)
         let points = lp.logged.filter { $0.t >= windowStart && $0.t <= now }
         let nextDose = lp.next
@@ -190,10 +190,11 @@ struct MLLevelCard: View {
 
     private func stepButton(_ delta: Int, label: String) -> some View {
         Button {
-            let base = picked ?? Date()
+            let now = TodayDebug.now ?? Date()
+            let base = picked ?? now
             let next = LogTime.noon(LogTime.shift(LogTime.dayKey(base), delta))
-            let floor = Date().addingTimeInterval(-range.days * 86400)
-            picked = min(max(next, floor), Date())
+            let floor = now.addingTimeInterval(-range.days * 86400)
+            picked = min(max(next, floor), now)
         } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.footnote.weight(.semibold))
