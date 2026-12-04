@@ -242,7 +242,7 @@ public struct ProfileSettings: Codable, Hashable, Sendable {
     public var switchOn: String?
     /// The compound switched to on switchOn ("retatrutide").
     public var switchCompound: String?
-    /// "bot" (the Grok Log bot) or "app" (describe a meal in the app with your own AI key).
+    /// "bot" (the OpenBot Log bot) or "app" (describe a meal in the app with your own AI key).
     public var mealLogging: String?
 
     public init(journeyStart: String? = nil, switchOn: String? = nil, switchCompound: String? = nil, mealLogging: String? = nil) {

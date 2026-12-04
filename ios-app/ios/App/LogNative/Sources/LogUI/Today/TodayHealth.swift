@@ -99,9 +99,8 @@ struct TodayBodyCard: View {
                     TileData(label: "Resting HR", value: h.restingHr.map { Fmt.num($0, 0) } ?? "—", detail: "bpm"),
                     TileData(label: "HRV", value: h.hrvMs.map { Fmt.num($0, 0) } ?? "—", detail: "ms"),
                 ])
-                TodayCaption(caption(h))
-                if m.isToday {
-                    HealthSyncPanel(compact: true)
+                if let note = caption(h) {
+                    TodayCaption(note)
                 }
             }
         }
@@ -113,17 +112,17 @@ struct TodayBodyCard: View {
         return m.d.dailyHealth.last(where: { $0.steps != nil || $0.sleepHours != nil || $0.restingHr != nil })
     }
 
-    private func caption(_ h: DailyHealth) -> String {
+    private func caption(_ h: DailyHealth) -> String? {
         if !m.isToday { return "From Apple Health." }
-        if h.day == m.today { return "From Apple Health, today so far." }
-        return "From Apple Health, \(LogTime.shortDate(key: h.day)). Sync to bring in newer days."
+        if h.day == m.today { return nil }
+        return "Latest Apple Health day: \(LogTime.shortDate(key: h.day)). Pull down to refresh."
     }
 }
 
 // MARK: Macros and meals
 
 /// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
-/// it opens Log in Grok Bot (unless Account says otherwise); everyone else describes the meal in
+/// it opens Log in OpenBot (unless Account says otherwise); everyone else describes the meal in
 /// the app. openURL calls UIApplication.open and says whether it was accepted, so this doesn't use
 /// canOpenURL and doesn't need LSApplicationQueriesSchemes.
 struct LogMealButton: View {
@@ -144,7 +143,7 @@ struct LogMealButton: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(LogColor.accent)
-            .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in Grok Bot")
+            .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             if unavailable {
                 Text(LogBot.unavailableMessage)
@@ -204,6 +203,13 @@ enum MyFitnessPal {
 struct TodayMeals: View {
     let meals: [Meal]
     let past: Bool
+    @Environment(LogStore.self) private var store
+    @State private var editing: EditingMeal?
+
+    private struct EditingMeal: Identifiable {
+        let id: String
+        let meal: Meal
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -214,10 +220,23 @@ struct TodayMeals: View {
             } else {
                 ForEach(Array(meals.enumerated()), id: \.offset) { i, meal in
                     if i > 0 { Rectangle().fill(LogColor.hairline).frame(height: 1) }
-                    row(meal)
+                    if let id = meal.id {
+                        Button { editing = EditingMeal(id: id, meal: meal) } label: {
+                            HStack(spacing: 6) {
+                                row(meal)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this meal to edit or delete")
+                    } else {
+                        row(meal)
+                    }
                 }
             }
         }
+        .sheet(item: $editing) { MealEditSheet(meal: $0.meal).environment(store) }
     }
 
     private func row(_ meal: Meal) -> some View {

@@ -8,7 +8,7 @@ public struct LogScreen: View {
 
     public init() {}
 
-    static let folds = ["dose", "side", "measure", "vial", "recon"]
+    static let folds = ["workout", "dose", "side", "measure", "vial", "recon"]
 
     static var initialOpen: [String: Bool] {
         guard let t = TodayDebug.scrollTo, folds.contains(t) else { return [:] }
@@ -29,7 +29,6 @@ public struct LogScreen: View {
                 .id("checkin")
                 MLWeighInCard().id("weigh")
                 MLEarnItCard().id("earn")
-                ReminderSettingsCard().id("reminders")
                 Text("More to log")
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(LogColor.ink)
@@ -38,12 +37,21 @@ public struct LogScreen: View {
                     .accessibilityAddTraits(.isHeader)
                     .id("more")
                 Group {
+                    MLWorkoutForm(open: folded("workout")).id("workout")
                     MLDoseForm(open: folded("dose")).id("dose")
                     MLSideEffectForm(open: folded("side")).id("side")
                     MLMeasurementForm(open: folded("measure")).id("measure")
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
+                Text("Settings")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(LogColor.ink)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 10)
+                    .accessibilityAddTraits(.isHeader)
+                    .id("settings")
+                ReminderSettingsCard().id("reminders")
                 LogCard("Apple Health") {
                     Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
                     HealthSyncPanel()

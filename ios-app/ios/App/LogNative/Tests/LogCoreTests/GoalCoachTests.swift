@@ -58,7 +58,7 @@ final class GoalCoachTests: XCTestCase {
     }
 
     func testStrengthActivities() throws {
-        let w = try JSONDecoder().decode([Workout].self, from: Data(#"[{"activity":"Traditional Strength Training"},{"activity":"running"},{"activity":"functional strength training"}]"#.utf8))
-        XCTAssertEqual(w.map(GoalCoach.isStrength), [true, false, true])
+        let w = try JSONDecoder().decode([Workout].self, from: Data(#"[{"activity":"Traditional Strength Training"},{"activity":"running"},{"activity":"functional strength training"},{"activity":"Strength training","source":"manual"},{"activity":"Core training","source":"manual"}]"#.utf8))
+        XCTAssertEqual(w.map(GoalCoach.isStrength), [true, false, true, true, true])
     }
 }
