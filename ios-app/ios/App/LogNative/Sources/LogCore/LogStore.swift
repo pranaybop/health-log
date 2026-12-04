@@ -16,7 +16,7 @@ public final class LogStore {
 
     public private(set) var dashboard: Dashboard?
     /// Office visits (office-report). Nil for anyone but the owner, or until loaded.
-    public private(set) var office: OfficeReport?
+    public internal(set) var office: OfficeReport?
     /// When the shown data was produced (the payload's as_of), else when it was loaded.
     public private(set) var dataTime: Date?
     public internal(set) var isRefreshing = false
