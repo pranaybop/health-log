@@ -58,7 +58,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             let t = LogTime.noon(LogTime.shift(today, -i)).addingTimeInterval(6 * 3600)
             if let v = Analytics.trend(at: t, in: sm) { spark.append(v) }
         }
-        let r = Readiness.day(today, d: d, trend: sm) ?? Readiness.day(LogTime.shift(today, -1), d: d, trend: sm)
+        let r = Readiness.day(today, d: d, trend: sm)
         let food = d.dailyTotals.first { $0.date == today }
         let t = Analytics.Trends.targets(d)
         return WidgetSnapshot(asOf: now, trend: sm.last?.trend, lost: p?.done, goal: p?.goal,
@@ -262,9 +262,15 @@ struct ReadinessWidgetView: View {
     @Environment(\.widgetFamily) var family
     var entry: SnapshotEntry
 
+    /// Nil until this snapshot is from today and that day has a score. Today hides the card the same way.
+    var todayScore: Double? {
+        guard let s = entry.snap, s.isToday(entry.date) else { return nil }
+        return s.readiness
+    }
+
     var body: some View {
         Group {
-            if let s = entry.snap, let score = s.readiness { content(s, score) } else { EmptyWidget() }
+            if let s = entry.snap, let score = todayScore { content(s, score) } else { EmptyWidget() }
         }
         .widgetURL(URL(string: "pranaybop-log://trends/body"))
     }
@@ -330,22 +336,37 @@ struct FoodWidgetView: View {
     }
 
     func left(_ s: WidgetSnapshot) -> Double? {
-        guard let t = s.calorieTarget else { return nil }
+        guard let t = s.calorieTarget, t > 0 else { return nil }
         return t - (s.isToday(entry.date) ? (s.calories ?? 0) : 0)
+    }
+
+    /// Share of the calorie target still left, so the ring tracks the "kcal left" number.
+    /// Nil without a target: nothing to draw a bar against.
+    func calorieGauge(_ s: WidgetSnapshot) -> Double? {
+        guard let remain = left(s), let t = s.calorieTarget else { return nil }
+        return max(0, min(1, remain / t))
+    }
+
+    func proteinBar(_ eaten: Double, _ s: WidgetSnapshot) -> Double? {
+        guard let t = s.proteinTarget, t > 0 else { return nil }
+        return max(0, min(1, eaten / t))
     }
 
     @ViewBuilder
     func content(_ s: WidgetSnapshot) -> some View {
-        let kcal = s.isToday(entry.date) ? (s.calories ?? 0) : 0
         let protein = s.isToday(entry.date) ? (s.protein ?? 0) : 0
         switch family {
         case .accessoryCircular:
-            Gauge(value: min(1, kcal / max(1, s.calorieTarget ?? 2000))) {
-                Text("kcal")
-            } currentValueLabel: {
+            if let share = calorieGauge(s) {
+                Gauge(value: share) {
+                    Text("kcal")
+                } currentValueLabel: {
+                    Text(wnum(left(s)))
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+            } else {
                 Text(wnum(left(s)))
             }
-            .gaugeStyle(.accessoryCircularCapacity)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(wnum(left(s))) kcal left").font(.headline)
@@ -360,10 +381,14 @@ struct FoodWidgetView: View {
                     Text(wnum(left(s))).font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
                     Text("kcal left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                ProgressView(value: min(1, kcal / max(1, s.calorieTarget ?? 2000))).tint(WColor.teal)
+                if let share = calorieGauge(s) {
+                    ProgressView(value: share).tint(WColor.teal)
+                }
                 Spacer(minLength: 0)
                 Text("Protein \(wnum(protein)) / \(wnum(s.proteinTarget)) g").font(.caption.weight(.semibold))
-                ProgressView(value: min(1, protein / max(1, s.proteinTarget ?? 150))).tint(WColor.orange)
+                if let share = proteinBar(protein, s) {
+                    ProgressView(value: share).tint(WColor.orange)
+                }
             }
         }
     }
