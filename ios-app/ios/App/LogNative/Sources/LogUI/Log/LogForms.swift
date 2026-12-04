@@ -28,11 +28,16 @@ struct MLWeighInCard: View {
     }
 
     private var recentWeights: [WeightEntry] {
-        (store.dashboard?.weights ?? [])
-            .filter { $0.id != nil }
-            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
-            .prefix(3)
-            .map { $0 }
+        var top: [(Date, WeightEntry)] = []
+        for w in store.dashboard?.weights ?? [] where w.id != nil {
+            let at = w.measuredDate ?? .distantPast
+            if top.count < 3 || at > top[top.count - 1].0 {
+                let idx = top.firstIndex { at > $0.0 } ?? top.count
+                top.insert((at, w), at: idx)
+                if top.count > 3 { top.removeLast() }
+            }
+        }
+        return top.map(\.1)
     }
 
     var body: some View {
@@ -387,11 +392,16 @@ struct MLMeasurementForm: View {
     @State private var deleting: LogCore.Measurement?
 
     private var recentMeasurements: [LogCore.Measurement] {
-        (store.dashboard?.measurements ?? [])
-            .filter { $0.id != nil }
-            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
-            .prefix(3)
-            .map { $0 }
+        var top: [(Date, LogCore.Measurement)] = []
+        for m in store.dashboard?.measurements ?? [] where m.id != nil {
+            let at = m.measuredDate ?? .distantPast
+            if top.count < 3 || at > top[top.count - 1].0 {
+                let idx = top.firstIndex { at > $0.0 } ?? top.count
+                top.insert((at, m), at: idx)
+                if top.count > 3 { top.removeLast() }
+            }
+        }
+        return top.map(\.1)
     }
 
     static let metrics = [

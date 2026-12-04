@@ -135,7 +135,6 @@ public struct TodayScreen: View {
                 .padding(.top, 4)
                 .padding(.bottom, 16)
             }
-            .scrollDismissesKeyboard(.interactively)
             .refreshable { await store.refresh(syncHealth: true) }
             .task(id: m.offset == dayOffset) {
                 if m.offset == dayOffset {

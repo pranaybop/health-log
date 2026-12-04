@@ -54,14 +54,8 @@ public struct LogScreen: View {
                     .padding(.top, 8)
                     .id("version")
             }
-            .scrollDismissesKeyboard(.interactively)
             .environment(\.mlKeyboardDoneShown, true)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { MLKeyboard.dismiss() }
-                }
-            }
+            .modifier(MLKeyboardDoneOverlay())
             .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))
             .onAppear { openWeighReminder(proxy) }
             .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openWeighReminder(proxy) }

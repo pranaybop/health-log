@@ -94,6 +94,38 @@ extension EnvironmentValues {
     }
 }
 
+/// Lightweight keyboard "Done" bar via safeAreaInset (avoids ToolbarItemGroup(placement: .keyboard)
+/// layout deadlocks inside UITabBarController tabs on iOS 26).
+struct MLKeyboardDoneOverlay: ViewModifier {
+    @State private var keyboardVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if keyboardVisible {
+                    HStack {
+                        Spacer()
+                        Button("Done") { MLKeyboard.dismiss() }
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(LogColor.link)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.bar)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(LogColor.hairline).frame(height: 0.5)
+                    }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                if !keyboardVisible { keyboardVisible = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if keyboardVisible { keyboardVisible = false }
+            }
+    }
+}
+
 struct MLField<Content: View>: View {
     let label: String
     let content: Content
@@ -314,19 +346,20 @@ struct MLFold<Content: View>: View {
     let hint: String?
     let icon: String?
     @Binding var open: Bool
-    let content: Content
+    let content: () -> Content
 
-    init(_ title: String, hint: String?, icon: String? = nil, open: Binding<Bool>, @ViewBuilder content: () -> Content) {
+    init(_ title: String, hint: String?, icon: String? = nil, open: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.hint = hint
         self.icon = icon
         self._open = open
-        self.content = content()
+        self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Button {
+                UISelectionFeedbackGenerator().selectionChanged()
                 withAnimation(.snappy(duration: 0.25)) { open.toggle() }
             } label: {
                 HStack(alignment: .center, spacing: 12) {
@@ -354,7 +387,7 @@ struct MLFold<Content: View>: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                content
+                content()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -364,7 +397,6 @@ struct MLFold<Content: View>: View {
             RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
                 .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
         )
-        .sensoryFeedback(.selection, trigger: open)
     }
 }
 

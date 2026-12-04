@@ -135,16 +135,18 @@ public struct ScreenScaffold<Content: View>: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showAccount = true } label: {
-                    let letters = TodayPinnedHeader.initials(for: store.dashboard?.profile?.displayName)
-                    if let letters {
-                        Text(letters)
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(LogColor.link)
-                    } else {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(LogColor.link)
+                    ZStack {
+                        if let letters = TodayPinnedHeader.initials(for: store.dashboard?.profile?.displayName) {
+                            Text(letters)
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .foregroundStyle(LogColor.link)
+                        } else {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(LogColor.link)
+                        }
                     }
+                    .frame(width: 24, height: 24)
                 }
                 .accessibilityLabel("Account")
             }
