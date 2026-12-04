@@ -175,6 +175,13 @@ struct LogMealButton: View {
 struct TodayMeals: View {
     let meals: [Meal]
     let past: Bool
+    @Environment(LogStore.self) private var store
+    @State private var editing: EditingMeal?
+
+    private struct EditingMeal: Identifiable {
+        let id: String
+        let meal: Meal
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -185,10 +192,23 @@ struct TodayMeals: View {
             } else {
                 ForEach(Array(meals.enumerated()), id: \.offset) { i, meal in
                     if i > 0 { Rectangle().fill(LogColor.hairline).frame(height: 1) }
-                    row(meal)
+                    if let id = meal.id {
+                        Button { editing = EditingMeal(id: id, meal: meal) } label: {
+                            HStack(spacing: 6) {
+                                row(meal)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this meal to edit or delete")
+                    } else {
+                        row(meal)
+                    }
                 }
             }
         }
+        .sheet(item: $editing) { MealEditSheet(meal: $0.meal).environment(store) }
     }
 
     private func row(_ meal: Meal) -> some View {
