@@ -235,8 +235,6 @@ public struct TodayScreen: View {
                 TodaySectionHeader("Health Monitor")
                 TodaySleepCard(m: m).id("sleep")
                 TodayBodyCard(m: m).id("body")
-                TodayBiologicalAge(m: m).id("bioage")
-                TodayBiomarkers(m: m).id("biomarkers")
             }
         }
     }

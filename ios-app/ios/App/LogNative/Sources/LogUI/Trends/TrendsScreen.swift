@@ -72,6 +72,8 @@ public struct TrendsScreen: View {
             savedSection = id
         }
         switch active {
+        case "biology":
+            TrBiologySectionView(dashboard: d, now: now)
         case "weight":
             TrWeightSectionView(m: cache.get("weight", stamp: stamp) {
                 TrWeightSection(weight: TrWeightModel(d, now: now), stall: TrendsCalc.stallCheck(d, now: now), body: TrendsCalc.bodyComp(d))
