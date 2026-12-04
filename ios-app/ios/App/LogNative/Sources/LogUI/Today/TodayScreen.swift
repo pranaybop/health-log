@@ -1,6 +1,5 @@
 import SwiftUI
 import LogCore
-import LogHealth
 
 public struct TodayScreen: View {
     @Environment(LogStore.self) private var store
