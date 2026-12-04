@@ -91,6 +91,15 @@ struct TrWeightCard: View {
         }
     }
 
+    /// Y scale TrTimeChart uses for these points: 8% pad, then five ticks. The goal line is drawn inside it.
+    func goalScale(_ weights: [WeightPoint], _ proj: [TrendsCalc.Point]) -> TrNiceScale? {
+        var ys = weights.flatMap { [$0.lb, $0.trend] }
+        ys.append(contentsOf: proj.map(\.value))
+        guard let mn = ys.min(), let mx = ys.max() else { return nil }
+        let pad = (mx - mn) * 0.08 == 0 ? 1 : (mx - mn) * 0.08
+        return TrNiceScale(mn - pad, mx + pad, count: 5)
+    }
+
     func card(last: WeightPoint, earliest: Date) -> some View {
         let r = range
         let end = max(m.now, last.at)
@@ -106,8 +115,8 @@ struct TrWeightCard: View {
         let chartFrom = scrolls ? earliest : startT
         let drawn = scrolls ? m.sm.filter { $0.at >= earliest } : inRange
 
-        // Straight-line projection from the post-dose trend, on the short ranges only.
-        let proj = (r.id == "1m" || r.id == "3m") ? m.proj : nil
+        // Straight-line projection on 1M / 3M when that range fits. A scrolled window ends today, so the line would sit past it.
+        let proj = (r.id == "1m" || r.id == "3m") && !scrolls ? m.proj : nil
         var t1 = end
         var projPts: [TrendsCalc.Point] = []
         if let p = proj {
@@ -134,8 +143,15 @@ struct TrWeightCard: View {
         ]
         if proj != nil { series.append(TrSeries(id: "proj", kind: .line, color: LogColor.s1, points: projPts, dashed: true)) }
         var refs: [TrRef] = []
+        var showGoal = false
         if let goal = m.goal {
-            refs.append(TrRef(value: goal, label: "Goal \(TrendsCalc.num(goal))", inDomain: r.id != "all" ? abs(goal - last.trend) < 30 : true))
+            let inDomain = r.id == "all" || abs(goal - last.trend) < 30
+            refs.append(TrRef(value: goal, label: "Goal \(TrendsCalc.num(goal))", inDomain: inDomain))
+            if inDomain {
+                showGoal = true
+            } else if let sc = goalScale(scrolls ? inRange : drawn, projPts) {
+                showGoal = goal >= sc.lo && goal <= sc.hi
+            }
         }
         var marks: [TrMark] = []
         if m.glp1 >= chartFrom { marks.append(TrMark(at: m.glp1, label: LogTime.journeyName)) }
@@ -164,7 +180,7 @@ struct TrWeightCard: View {
             TrLegendItem(key: .line(LogColor.s1), label: "Smoothed trend"),
         ]
         if proj != nil { legend.append(TrLegendItem(key: .dashed(LogColor.s1), label: "Straight-line projection")) }
-        if m.goal != nil { legend.append(TrLegendItem(key: .ref, label: "Goal")) }
+        if showGoal { legend.append(TrLegendItem(key: .ref, label: "Goal")) }
 
         var ovNote: String?
         if let ov {
@@ -225,7 +241,7 @@ struct TrWeightCard: View {
             if let ov, !ovPts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     TrSubHead("\(ov.title), \(ovWeekly ? "weekly average" : "7-day average")", key: .line(TrColor.series(ov.color)))
-                    TrTimeChart(t0: startT, t1: t1,
+                    TrTimeChart(t0: startT, t1: end,
                                 series: [TrSeries(id: "ov", kind: .line, color: TrColor.series(ov.color), points: ovPts.map { TrendsCalc.Point(at: $0.at, value: $0.value, key: $0.key) }, endDot: true)],
                                 height: 110, yTicks: 3, yFloor: ov.zero ? 0 : nil, fmtY: { ov.axis($0) }, snap: "ov",
                                 readout: (ov.text(ovPts[ovPts.count - 1].value), "Latest \(avgWord). Same dates as the weight chart."),
