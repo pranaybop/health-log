@@ -464,7 +464,6 @@ final class LogHealthTests: XCTestCase {
         let journey = LogTime.journeyName
         let switchName = LogTime.switchName
         let zone = LogTime.zone
-        let locked = LogStore.shared.isLocked
         defer {
             status.dropCursors()
             LogTime.tirzStart = tirz
@@ -472,9 +471,7 @@ final class LogHealthTests: XCTestCase {
             LogTime.journeyName = journey
             LogTime.switchName = switchName
             LogTime.use(zone: zone)
-            LogStore.shared.isLocked = locked
         }
-        LogStore.shared.isLocked = false
         LogStore.shared.lock()
         XCTAssertFalse(status.hasBackfillRecord)
         XCTAssertFalse(status.backfill.done)
