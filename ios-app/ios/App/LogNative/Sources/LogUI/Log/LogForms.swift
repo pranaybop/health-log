@@ -20,6 +20,20 @@ struct MLWeighInCard: View {
     @State private var busy = false
     @State private var message: MLMessage?
     @State private var offer: WeighOffer?
+    @State private var editing: EditingWeight?
+
+    private struct EditingWeight: Identifiable {
+        let id: String
+        let entry: WeightEntry
+    }
+
+    private var recentWeights: [WeightEntry] {
+        (store.dashboard?.weights ?? [])
+            .filter { $0.id != nil }
+            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
+            .prefix(3)
+            .map { $0 }
+    }
 
     var body: some View {
         LogCard("Weigh-in") {
@@ -35,7 +49,27 @@ struct MLWeighInCard: View {
                     message = MLMessage(ok: true, text: "Photo saved.")
                 }
             }
+            if !recentWeights.isEmpty {
+                MLHairline()
+                VStack(spacing: 0) {
+                    ForEach(Array(recentWeights.enumerated()), id: \.offset) { i, w in
+                        if i > 0 { MLHairline() }
+                        if let id = w.id {
+                            Button { editing = EditingWeight(id: id, entry: w) } label: {
+                                HStack(spacing: 8) {
+                                    PropRow(w.measuredDate.map(MLFmt.day) ?? "—", "\(Fmt.num(w.weightLb, 1)) lb")
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens this weigh-in to edit or delete")
+                        }
+                    }
+                }
+            }
         }
+        .sheet(item: $editing) { WeightEditSheet(entry: $0.entry).environment(store) }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
             if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: true, text: "Logged 241.2 lb.") }
@@ -334,6 +368,15 @@ struct MLMeasurementForm: View {
     @State private var unit = "in"
     @State private var busy = false
     @State private var message: MLMessage?
+    @State private var deleting: LogCore.Measurement?
+
+    private var recentMeasurements: [LogCore.Measurement] {
+        (store.dashboard?.measurements ?? [])
+            .filter { $0.id != nil }
+            .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
+            .prefix(3)
+            .map { $0 }
+    }
 
     static let metrics = [
         MLOption(value: "waist", label: "Waist"), MLOption(value: "chest", label: "Chest"),
@@ -364,6 +407,31 @@ struct MLMeasurementForm: View {
                 }
                 MLSaveButton(title: "Save measurement", busy: busy, action: save)
                 MLMessageView(message: message)
+                if !recentMeasurements.isEmpty {
+                    MLHairline()
+                    VStack(spacing: 0) {
+                        ForEach(recentMeasurements, id: \.id) { row in
+                            let label = Self.metrics.first { $0.value == row.metric }?.label ?? MLFmt.cap(row.metric)
+                            let val = "\(Fmt.num(row.value, 1)) \(row.unit ?? "")".trimmingCharacters(in: .whitespaces)
+                            RemovableEntryRow(title: "\(label): \(val)", subtitle: row.measuredDate.map(MLFmt.day), busy: busy) {
+                                deleting = row
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Delete this measurement?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            if let item = deleting, let id = item.id {
+                Button("Delete", role: .destructive) {
+                    deleting = nil
+                    busy = true
+                    Task {
+                        let m = await MLWrite.send(store, "measurement_delete", ["id": id], success: "Measurement deleted.")
+                        busy = false
+                        withAnimation { message = m }
+                    }
+                }
             }
         }
         .modifier(MLAutoClear(message: $message))

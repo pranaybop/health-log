@@ -78,6 +78,14 @@ struct TodayFeelNow: View {
     @Binding var effectOpen: Bool
     let busy: Bool
     let send: (_ action: String, _ payload: [String: Any], _ success: String) async -> Bool
+    @State private var manageOpen = false
+    @State private var confirmDelete: PendingDelete?
+
+    private struct PendingDelete: Identifiable {
+        let id: String
+        let action: String
+        let label: String
+    }
 
     static func shows(_ m: TodayModel) -> Bool {
         m.isToday || !m.thoughts.isEmpty || !m.effects.isEmpty
@@ -126,8 +134,55 @@ struct TodayFeelNow: View {
                 if !m.effects.isEmpty {
                     TodayCaption("Side effects today: \(effectList).")
                 }
+                let editableThoughts = m.thoughts.filter { $0.id != nil }
+                let editableEffects = m.effects.filter { $0.id != nil }
+                if !editableThoughts.isEmpty || !editableEffects.isEmpty {
+                    DisclosureGroup(manageOpen ? "Hide today’s entries" : "Edit or delete today’s entries", isExpanded: $manageOpen) {
+                        VStack(spacing: 0) {
+                            ForEach(editableThoughts, id: \.id) { t in
+                                if let id = t.id {
+                                    let label = strengthLabel(Int(t.strength ?? 1))
+                                    let when = t.thoughtDate.map(LogTime.time) ?? ""
+                                    RemovableEntryRow(title: label, subtitle: when, busy: busy) {
+                                        confirmDelete = PendingDelete(id: id, action: "food_thought_delete", label: label.lowercased())
+                                    }
+                                    Rectangle().fill(LogColor.hairline).frame(height: 1)
+                                }
+                            }
+                            ForEach(editableEffects, id: \.id) { e in
+                                if let id = e.id {
+                                    let name = e.effect ?? "Side effect"
+                                    RemovableEntryRow(title: "\(name) \(Fmt.mg(e.severity))/10", subtitle: "Side effect", busy: busy) {
+                                        confirmDelete = PendingDelete(id: id, action: "side_effect_delete", label: name.lowercased())
+                                    }
+                                    Rectangle().fill(LogColor.hairline).frame(height: 1)
+                                }
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(LogColor.link)
+                    .tint(LogColor.link)
+                }
+            }
+            .confirmationDialog(
+                confirmDelete.map { "Delete \($0.label)?" } ?? "Delete entry?",
+                isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                titleVisibility: .visible
+            ) {
+                if let item = confirmDelete {
+                    Button("Delete", role: .destructive) {
+                        confirmDelete = nil
+                        Task { _ = await send(item.action, ["id": item.id], "Deleted \(item.label).") }
+                    }
+                }
             }
         }
+    }
+
+    private func strengthLabel(_ s: Int) -> String {
+        strengths.first { $0.v == s }?.label ?? "Food thought"
     }
 
     private func thoughtsText(_ lastAt: Date?) -> String {
