@@ -61,7 +61,10 @@ public final class LogStore {
         isLocked = demo ? false : (session == nil && PasscodeStore.read() == nil)
         accountEmail = session?.email
         isOwner = demo || session == nil || UserDefaults.standard.bool(forKey: Self.ownerKey)
-        if !isLocked { loadCache() }
+        if !isLocked {
+            loadCache()
+            reloadPendingCount()
+        }
     }
 
     private static let ownerKey = "log.account.owner"
@@ -298,7 +301,10 @@ public final class LogStore {
             // No connection: keep simple logs on the phone and send them when it's back.
             guard Self.queueable.contains(action) else { throw LogError.network(msg) }
             var p = payload
-            if action == "food_thought", p["at"] == nil { p["at"] = ISO8601DateFormatter().string(from: Date()) }
+            let nowISO = ISO8601DateFormatter().string(from: Date())
+            if action == "food_thought", p["at"] == nil { p["at"] = nowISO }
+            if action == "weigh_in", p["measured_at"] == nil { p["measured_at"] = nowISO }
+            if action == "dose_log", p["taken_at"] == nil { p["taken_at"] = nowISO }
             // ok/queued means the form saved it. A full queue did not, so this has to fail.
             guard enqueue(action, p) else { throw LogError.network(msg) }
             return ["ok": true, "queued": true]
@@ -308,10 +314,15 @@ public final class LogStore {
     // MARK: Offline queue
 
     /// Logs that are safe to send later, in order, once the connection is back.
-    static let queueable: Set<String> = ["food_thought", "checkin_upsert", "side_effect_upsert", "earn_it", "meal_log", "measurement"]
+    static let queueable: Set<String> = ["weigh_in", "dose_log", "food_thought", "checkin_upsert", "side_effect_upsert", "earn_it", "meal_log", "measurement"]
     static let pendingLimit = 200
     /// Waiting to send (shown on Today so nothing looks lost).
     public private(set) var pendingCount = 0
+
+    /// Refreshes `pendingCount` from disk (called on startup so offline queues show immediately).
+    func reloadPendingCount() {
+        pendingCount = readQueue().count
+    }
 
     private var queueURL: URL? { cacheURL?.deletingLastPathComponent().appendingPathComponent("pending.json") }
 
@@ -342,7 +353,8 @@ public final class LogStore {
         return true
     }
 
-    /// Send what's waiting. Stops at the first network failure; drops one the log rejects.
+    /// Send what's waiting. Stops on network, auth, or transient 5xx/429 failures so nothing is lost;
+    /// drops an item only when the log permanently rejects it (4xx validation error).
     private func flushQueue(_ cred: LogCredential) async {
         var list = readQueue()
         pendingCount = list.count
@@ -354,7 +366,7 @@ public final class LogStore {
             do {
                 _ = try await LogAPI.write(action, payload: payload, credential: cred)
                 list.removeFirst()
-            } catch LogError.network {
+            } catch LogError.network, LogError.unauthorized, LogError.transientServer {
                 break
             } catch {
                 list.removeFirst()
