@@ -18,13 +18,14 @@ public enum LogError: Error, Equatable, Sendable {
     }
 }
 
-/// The two Edge Functions. Auth is a signed-in session (Authorization: Bearer) or the owner's
-/// passcode (x-log-passcode); nothing else is sent. Writes are the log-write actions documented
+/// The Edge Functions the app calls. Auth is a signed-in session (Authorization: Bearer) or the
+/// owner's passcode (x-log-passcode); nothing else is sent. Writes are the log-write actions documented
 /// in the root README (insert-only rules apply).
 public enum LogAPI {
     public static let dashboardURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-dashboard")!
     public static let writeURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-write")!
     public static let officeURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/office-report")!
+    static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
     static var session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -120,28 +121,19 @@ public enum LogAPI {
     /// POST {action, payload} to log-write. Returns the response JSON (counts, ok, etc.).
     @discardableResult
     public static func write(_ action: String, payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
-        let body = try JSONSerialization.data(withJSONObject: ["action": action, "payload": payload])
-        let data = try await withRetry(credential) { cred in
-            var req = URLRequest(url: writeURL)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            authorize(&req, cred)
-            req.httpBody = body
-            let (data, response) = try await send(req)
-            try check(response, data)
-            return data
-        }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        try await post(writeURL, ["action": action, "payload": payload], credential: credential)
     }
-
-    static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
     /// Replace the Apple Health meals (MyFitnessPal) for a window of days with `payload["meals"]`.
     @discardableResult
     public static func syncHealthMeals(_ payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
-        let body = try JSONSerialization.data(withJSONObject: payload)
+        try await post(healthMealsURL, payload, credential: credential)
+    }
+
+    private static func post(_ url: URL, _ json: [String: Any], credential: LogCredential) async throws -> [String: Any] {
+        let body = try JSONSerialization.data(withJSONObject: json)
         let data = try await withRetry(credential) { cred in
-            var req = URLRequest(url: healthMealsURL)
+            var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             authorize(&req, cred)
