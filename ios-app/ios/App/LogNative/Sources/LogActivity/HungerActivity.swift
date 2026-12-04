@@ -22,11 +22,10 @@ public struct HungerAttributes: ActivityAttributes {
         public var levelMg: Double?
         /// "Strong pull at 3:10 PM"
         public var lastLine: String?
-        public var updated: Date
 
-        public init(day: String, thoughts: [Thought], caloriesEaten: Int?, calorieTarget: Int?, levelMg: Double?, lastLine: String?, updated: Date) {
+        public init(day: String, thoughts: [Thought], caloriesEaten: Int?, calorieTarget: Int?, levelMg: Double?, lastLine: String?) {
             self.day = day; self.thoughts = thoughts; self.caloriesEaten = caloriesEaten; self.calorieTarget = calorieTarget
-            self.levelMg = levelMg; self.lastLine = lastLine; self.updated = updated
+            self.levelMg = levelMg; self.lastLine = lastLine
         }
 
         public var caloriesLeft: Int? {
@@ -78,7 +77,7 @@ public enum HungerActivity {
         let target = Analytics.targets(d).calories.map { Int($0.rounded()) }
         let level = d.doses.isEmpty ? nil : Analytics.remaining(at: now, doses: d.doses, protocols: d.protocols)
         return .init(day: today, thoughts: thoughts, caloriesEaten: eaten ?? 0, calorieTarget: target, levelMg: level,
-                     lastLine: last, updated: now)
+                     lastLine: last)
     }
 
     /// Start (when on and none is running) or update the activity from fresh data. Ends one left
@@ -130,7 +129,6 @@ public enum HungerActivity {
         let start = LogTime.startOfDay(s.day)
         s.thoughts.append(.init(minute: max(0, Int(now.timeIntervalSince(start) / 60)), strength: strength))
         s.lastLine = "\(HungerWords.strength(strength)) at \(LogTime.time(now))"
-        s.updated = now
         await a.update(ActivityContent(state: s, staleDate: staleDate(now)))
     }
 }

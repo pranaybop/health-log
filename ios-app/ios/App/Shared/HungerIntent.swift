@@ -20,12 +20,20 @@ struct LogFoodThoughtIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         let s = max(1, min(3, strength))
         guard let credential = await LogCredentials.shared.current() else { return .result() }
-        _ = try? await LogAPI.write("food_thought", payload: ["strength": s], credential: credential)
-        await HungerActivity.appendNow(strength: s)
+        // Quiet on failure: record throws before it touches the activity or the tip.
+        _ = try? await FoodThoughtLog.record(strength: s, credential: credential)
+        return .result()
+    }
+}
+
+/// The Live Activity buttons and the Siri shortcut. The activity and the tip run only after the write succeeds.
+enum FoodThoughtLog {
+    static func record(strength: Int, credential: LogCredential) async throws {
+        _ = try await LogAPI.write("food_thought", payload: ["strength": strength], credential: credential)
+        await HungerActivity.appendNow(strength: strength)
         // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
         await LogStore.shared.refresh()
         let d = await MainActor.run { LogStore.shared.dashboard }
-        await CravingNudge.post(strength: s, dashboard: d)
-        return .result()
+        await CravingNudge.post(strength: strength, dashboard: d)
     }
 }

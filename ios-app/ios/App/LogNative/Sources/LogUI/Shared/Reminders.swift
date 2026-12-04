@@ -315,6 +315,17 @@ final class ReminderModel {
     func setCheckin(_ on: Bool) async { await set(on) { $0.checkin = on } }
     func setWeigh(_ on: Bool) async { await set(on) { $0.weighIn = on } }
 
+    /// Same permission ask as the other switches. Stays off if they decline.
+    func setCravingTips(_ on: Bool) async -> Bool {
+        if on {
+            let ok = await ReminderScheduler.shared.authorize()
+            allowed = ok
+            guard ok else { return false }
+        }
+        CravingNudge.enabled = on
+        return on
+    }
+
     func enableShot() async {
         guard await ReminderScheduler.shared.authorize() else {
             allowed = false
@@ -453,7 +464,9 @@ struct CravingTipsRow: View {
     @State private var on = CravingNudge.enabled
 
     var body: some View {
-        Toggle(isOn: Binding(get: { on }, set: { on = $0; CravingNudge.enabled = $0 })) {
+        Toggle(isOn: Binding(get: { on }, set: { value in
+            Task { @MainActor in on = await ReminderModel.shared.setCravingTips(value) }
+        })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Craving tips").foregroundStyle(LogColor.ink)
                 Text("When you log a strong pull or craving: why you might be hungry, and one thing to try")
