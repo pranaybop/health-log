@@ -128,18 +128,23 @@ public struct CheckinForm: View {
         if !ate.isEmpty { payload["ate_vs_usual"] = ate }
         if !moved.isEmpty { payload["moved_vs_usual"] = moved }
         if !feel.isEmpty { payload["dose_feel"] = feel }
-        let ints: [(String, Int?)] = [
+        for (key, value) in [
             ("mood", mood), ("food_noise", foodNoise), ("energy", energy), ("sleep_quality", sleepQuality),
-            ("exercise_minutes", MLNum.int(exercise)), ("steps", MLNum.int(steps)),
-            ("resting_hr", MLNum.int(restingHr)), ("active_calories", MLNum.int(activeCalories)),
-        ]
-        for (key, value) in ints {
-            if let v = value { payload[key] = v }
+        ] {
+            if let value { payload[key] = value }
         }
-        if let sh = MLNum.double(sleepHours) { payload["sleep_hours"] = sh }
+        func put<T>(_ key: String, _ value: T?) {
+            if let value { payload[key] = value } else { payload[key] = NSNull() }
+        }
+        put("sleep_hours", MLNum.double(sleepHours))
+        put("exercise_minutes", MLNum.int(exercise))
+        put("steps", MLNum.int(steps))
+        put("resting_hr", MLNum.int(restingHr))
+        put("active_calories", MLNum.int(activeCalories))
         let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !n.isEmpty { payload["notes"] = n }
-        if payload.count == 1 {
+        put("notes", n.isEmpty ? nil : n)
+        let answered = payload.contains { key, value in key != "day" && !(value is NSNull) }
+        if !answered && !loadedRow {
             withAnimation { message = MLMessage(ok: false, text: "Answer at least one question first.") }
             return
         }
