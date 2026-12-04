@@ -445,4 +445,33 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(restarted?.cursor)
         XCTAssertEqual(restarted?.running, true)
     }
+
+    /// A finished backfill is this account's cursor. Sign-out drops it so the next account walks history.
+    @MainActor
+    func testDropCursorsOnLock() {
+        let status = HealthSyncStatus.shared
+        var done = HealthBackfillState()
+        done.done = true
+        done.cursor = "2020-01-01"
+        status.setBackfill(done)
+        var record = HealthSyncResult()
+        record.days = 2
+        status.endSync(.manual, record, record: HealthSyncRecord(at: Date(), result: record))
+        XCTAssertTrue(status.backfill.done)
+        XCTAssertNotNil(status.last)
+        let zone = LogTime.zone
+        defer {
+            status.dropCursors()
+            LogTime.reset()
+            LogTime.use(zone: zone)
+        }
+        LogStore.shared.lock()
+        XCTAssertFalse(status.hasBackfillRecord)
+        XCTAssertFalse(status.backfill.done)
+        XCTAssertNil(status.backfill.cursor)
+        XCTAssertNil(status.last)
+        XCTAssertNil(status.message)
+        XCTAssertNil(UserDefaults.standard.data(forKey: HealthSyncStatus.lastKey))
+        XCTAssertNil(UserDefaults.standard.data(forKey: HealthSyncStatus.backfillKey))
+    }
 }

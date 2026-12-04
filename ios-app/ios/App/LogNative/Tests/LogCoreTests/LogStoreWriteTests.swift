@@ -39,6 +39,76 @@ final class LogStoreWriteTests: XCTestCase {
         if let saved = Self.savedSession { LogAPI.session = saved }
     }
 
+    /// Sign-out drops the previous account's office card, journey dates, and Health cursors.
+    func testLockResetsAccountState() throws {
+        let zone = LogTime.zone
+        let locked = store.isLocked
+        let previousWipe = LogStore.clearHealthCursors
+        defer {
+            LogTime.resetPlan()
+            LogTime.use(zone: zone)
+            store.isLocked = locked
+            LogStore.clearHealthCursors = previousWipe
+            UserDefaults.standard.removeObject(forKey: LogStore.healthSyncKey)
+            UserDefaults.standard.removeObject(forKey: LogStore.healthBackfillKey)
+        }
+        LogTime.use(zone: TimeZone(identifier: "Europe/London")!)
+        LogTime.tirzStart = Date(timeIntervalSince1970: 10)
+        LogTime.switchStart = Date(timeIntervalSince1970: 20)
+        LogTime.journeyName = "Previous"
+        LogTime.switchName = "Other"
+        store.office = try OfficeReport.decode(Data(#"{"visits":[]}"#.utf8))
+        UserDefaults.standard.set(Data([1]), forKey: LogStore.healthSyncKey)
+        UserDefaults.standard.set(Data([2]), forKey: LogStore.healthBackfillKey)
+        var wiped = false
+        LogStore.clearHealthCursors = { wiped = true }
+        store.isLocked = false
+        store.lock()
+        XCTAssertNil(store.office)
+        XCTAssertTrue(store.isLocked)
+        XCTAssertTrue(wiped)
+        XCTAssertEqual(LogTime.zone.identifier, "America/Chicago")
+        XCTAssertEqual(LogTime.tirzStart, LogTime.parse("2026-11-02T12:00:00-06:00"))
+        XCTAssertEqual(LogTime.switchStart, LogTime.parse("2026-12-06T12:00:00-06:00"))
+        XCTAssertEqual(LogTime.journeyName, "Tirzepatide")
+        XCTAssertEqual(LogTime.switchName, "Retatrutide")
+        XCTAssertNil(UserDefaults.standard.data(forKey: LogStore.healthSyncKey))
+        XCTAssertNil(UserDefaults.standard.data(forKey: LogStore.healthBackfillKey))
+    }
+
+    /// Every account gets dates from its own payload. An empty one does not keep the previous dates.
+    func testApplyPlanReplacesPreviousAccount() throws {
+        let zone = LogTime.zone
+        defer {
+            LogTime.resetPlan()
+            LogTime.use(zone: zone)
+        }
+        LogTime.tirzStart = Date(timeIntervalSince1970: 10)
+        LogTime.switchStart = Date(timeIntervalSince1970: 20)
+        LogTime.journeyName = "Previous"
+        LogTime.switchName = "Other"
+
+        let empty = try Dashboard.decode(Data(#"{"account":{"kind":"user"}}"#.utf8))
+        LogStore.applyPlan(empty)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.parse("2026-11-02T12:00:00-06:00"))
+        XCTAssertNil(LogTime.switchStart)
+        XCTAssertEqual(LogTime.journeyName, "Tirzepatide")
+
+        let owner = try Dashboard.decode(Data(
+            #"{"account":{"kind":"owner"},"doses":[{"taken_at":"2026-03-08T15:00:00Z","compound":"semaglutide","dose_mg":0.25}]}"#.utf8))
+        LogStore.applyPlan(owner)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.parse("2026-03-08T15:00:00Z"))
+        XCTAssertEqual(LogTime.journeyName, "Semaglutide")
+        XCTAssertNil(LogTime.switchStart)
+
+        let planned = try Dashboard.decode(Data(
+            #"{"account":{"kind":"owner"},"profile":{"settings":{"journey_start":"2024-01-02","switch_on":"2024-06-01","switch_compound":"retatrutide"}}}"#.utf8))
+        LogStore.applyPlan(planned)
+        XCTAssertEqual(LogTime.tirzStart, LogTime.noon("2024-01-02"))
+        XCTAssertEqual(LogTime.switchStart, LogTime.noon("2024-06-01"))
+        XCTAssertEqual(LogTime.switchName, "Retatrutide")
+    }
+
     /// The 201st offline save has to fail. Reporting it queued drops the log and the form says it saved.
     func testFullOfflineQueueFailsTheSave() async throws {
         ScriptedURL.failImmediately = true

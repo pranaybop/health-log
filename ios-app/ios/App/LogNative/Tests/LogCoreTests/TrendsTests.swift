@@ -47,6 +47,19 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(T.firstGlp1At(d), LogTime.parse("2026-03-08T15:00:00Z"))
     }
 
+    /// No shots yet: the earliest GLP-1 protocol start, not only tirzepatide, and not a peptide.
+    func testFirstGlp1AtUsesEarliestGlp1Protocol() throws {
+        let json = """
+        {"protocol":[
+          {"compound":"tesamorelin","started_on":"2020-01-01","status":"active"},
+          {"compound":"semaglutide","started_on":"2024-05-01","status":"paused"},
+          {"compound":"tirzepatide","started_on":"2026-11-02","status":"active"}
+        ]}
+        """
+        let d = try Dashboard.decode(Data(json.utf8))
+        XCTAssertEqual(T.firstGlp1At(d), LogTime.noon("2024-05-01"))
+    }
+
     func testCyclesAndWearOff() {
         let c = T.cycleRecaps(d, now: now)
         XCTAssertEqual(c.count, 4)

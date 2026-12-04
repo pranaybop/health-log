@@ -44,7 +44,7 @@ extension Analytics.Trends {
         public func value(at t: Date) -> Double { fit.intercept + fit.slope * (t.timeIntervalSince(base) / 86400) }
     }
 
-    /// Straight-line fit of daily weigh-ins since the first tirzepatide dose.
+    /// Straight-line fit of daily weigh-ins since journey start.
     public static func weightProjection(_ parsed: [WeightPoint]) -> Projection? {
         let daily = Analytics.dailyWeight(parsed.filter { $0.at >= LogTime.tirzStart })
         guard daily.count >= 4, let first = daily.first, let last = daily.last else { return nil }
@@ -54,9 +54,13 @@ extension Analytics.Trends {
 
     public static func firstGlp1At(_ d: Dashboard) -> Date {
         let times = d.doses.filter { $0.skipped != true && Dose.isGLP1($0.compound) }
-            .compactMap { $0.takenDate }.sorted()
-        if let t = times.first { return t }
-        if let p = Analytics.protocolRow(d, "tirzepatide"), let s = p.startedOn, s.count >= 10 { return LogTime.noon(String(s.prefix(10))) }
+            .compactMap(\.takenDate)
+        if let t = times.min() { return t }
+        let starts = d.protocols.filter { Dose.isGLP1($0.compound) }.compactMap { row -> Date? in
+            guard let s = row.startedOn, s.count >= 10 else { return nil }
+            return LogTime.noon(String(s.prefix(10)))
+        }
+        if let t = starts.min() { return t }
         return LogTime.tirzStart
     }
 

@@ -36,6 +36,9 @@ final class TodayTests: XCTestCase {
         let plan = try XCTUnwrap(Analytics.nextPlanned(shifted))
         XCTAssertEqual(plan.plannedOn, "2026-12-06")
         XCTAssertEqual(LogTime.noon(plan.plannedOn), LogTime.noon("2026-12-06"))
+        let savedSwitch = LogTime.switchStart
+        LogTime.switchStart = LogTime.parse("2026-12-06T12:00:00-06:00")
+        defer { LogTime.switchStart = savedSwitch }
         let lastPlusWeek = LogTime.parse("2026-11-30T16:00:00Z")!.addingTimeInterval(7 * 86400)
         XCTAssertGreaterThanOrEqual(lastPlusWeek, try XCTUnwrap(LogTime.switchStart))
         XCTAssertNotEqual(LogTime.dayKey(lastPlusWeek), plan.plannedOn)
