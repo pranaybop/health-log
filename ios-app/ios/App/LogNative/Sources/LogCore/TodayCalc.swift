@@ -183,6 +183,7 @@ extension Analytics {
         if let inBed = metricValue(d, "sleep_in_bed_h", on: key) { return inBed }
         let parts = ["sleep_core_min", "sleep_deep_min", "sleep_rem_min"].map { metricValue(d, $0, on: key) }
         if parts.contains(where: { $0 != nil }) { return parts.reduce(0.0) { $0 + ($1 ?? 0) } / 60 }
+        if let whoopSleep = metricValue(d, "whoop_sleep_hours", on: key) { return whoopSleep }
         return nil
     }
 
@@ -227,8 +228,22 @@ extension Analytics {
         if spec.daily {
             let field: KeyPath<DailyHealth, Double?> = spec.id == "resting_hr" ? \.restingHr : \.hrvMs
             for r in d.dailyHealth { if let v = r[keyPath: field] { m[r.day] = v } }
+            if spec.id == "hrv_ms" {
+                for p in metric(d, "whoop_hrv_rmssd_ms") {
+                    m[p.key] = m[p.key].map { ($0 + p.value) / 2.0 } ?? p.value
+                }
+            } else if spec.id == "resting_hr" {
+                for p in metric(d, "whoop_min_hr_bpm") where m[p.key] == nil {
+                    m[p.key] = p.value
+                }
+            }
         } else {
             for p in metric(d, spec.id) { m[p.key] = p.value }
+            if spec.id == "wrist_temp_f" {
+                for p in metric(d, "whoop_skin_temp_c") where m[p.key] == nil {
+                    m[p.key] = p.value * 9.0 / 5.0 + 32.0
+                }
+            }
         }
         return m
     }

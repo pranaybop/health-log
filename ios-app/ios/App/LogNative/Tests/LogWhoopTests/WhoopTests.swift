@@ -1,4 +1,5 @@
 import XCTest
+import LogCore
 import Whoop5Protocol
 import WhoopRS
 @testable import LogWhoop
@@ -134,5 +135,33 @@ final class WhoopTests: XCTestCase {
         let rmssd = WhoopRS.hrvRmssd(rrMs: [800, 820, 800, 820, 800, 820])
         XCTAssertNotNil(rmssd)
         XCTAssertEqual(rmssd ?? 0, 20.0, accuracy: 0.5)
+    }
+
+    func testWhoopEnrichesReadinessAndSleepWhenAppleWatchMissing() throws {
+        // 10 baseline days with Apple Health HRV/RHR/Sleep, then day 11 missing Apple Watch
+        // entirely but populated by WHOOP metrics in health_metrics.
+        let baselineDays: [[String: Any]] = (1...10).map { i in
+            let day = String(format: "2026-11-%02d", i)
+            return ["day": day, "hrv_ms": 50.0, "resting_hr": 60.0, "sleep_hours": 7.5]
+        }
+        let payload: [String: Any] = [
+            "daily_health": baselineDays,
+            "health_metrics": [
+                "whoop_hrv_rmssd_ms": [["2026-11-11", 62.0]],
+                "whoop_min_hr_bpm": [["2026-11-11", 56.0]],
+                "whoop_sleep_hours": [["2026-11-11", 8.1]],
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let dashboard = try Dashboard.decode(data)
+
+        XCTAssertEqual(Analytics.sleepHours(dashboard, on: "2026-11-11") ?? 0, 8.1, accuracy: 0.01)
+
+        let readiness = try XCTUnwrap(Readiness.day("2026-11-11", d: dashboard))
+        let byId = Dictionary(uniqueKeysWithValues: readiness.parts.map { ($0.id, $0.value) })
+        XCTAssertEqual(byId["hrv"] ?? 0, 62.0, accuracy: 0.01)
+        XCTAssertEqual(byId["rhr"] ?? 0, 56.0, accuracy: 0.01)
+        XCTAssertEqual(byId["sleep"] ?? 0, 8.1, accuracy: 0.01)
+        XCTAssertGreaterThan(readiness.score, 5.0)
     }
 }
