@@ -431,6 +431,43 @@ public final class WhoopClient {
         }
     }
 
+    /// Trigger a short 2-pulse haptic buzz on the WHOOP 5.0 / MG strap via `whoop-rs`.
+    public func buzzStrap() {
+        sendCodecCommand(WhoopCodec(gen: .gen5).buzzFrameWith(seq: 2, loops: 2), label: "Buzzed strap.")
+    }
+
+    /// Enable standard BLE Heart Rate Broadcast (`2A37`) on the strap via `whoop-rs`.
+    public func enableHRBroadcast() {
+        sendCodecCommand(WhoopCodec(gen: .gen5).broadcastHrFrame(seq: 2, on: true), label: "Enabled BLE HR broadcast (2A37).")
+    }
+
+    private func sendCodecCommand(_ frame: Data, label: String) {
+        guard !Self.isDemoLaunch, !isOffloading else { return }
+        Task { @MainActor in
+            let wasConnected = (state != .disconnected)
+            if wasConnected {
+                disconnect()
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+            let preferredId = savedDevice()?.id
+            let result: Result<Void, Error> = await withCheckedContinuation { cont in
+                var resumed = false
+                offloadClient.sendOneShotCommand(frame, preferredPeripheralId: preferredId) { res in
+                    guard !resumed else { return }
+                    resumed = true
+                    cont.resume(returning: res)
+                }
+            }
+            switch result {
+            case .success:
+                alarmMessage = label
+            case .failure(let err):
+                errorMessage = err.localizedDescription
+            }
+            if wasConnected { connect() }
+        }
+    }
+
     // MARK: - whoop-rs Historical Offload (SpO2, Skin Temp, Steps, Sleep, Strain, HRV)
 
     /// Offload stored historical records directly from the bonded WHOOP 5.0 / MG strap

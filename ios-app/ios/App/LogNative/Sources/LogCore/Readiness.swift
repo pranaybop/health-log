@@ -106,6 +106,7 @@ public enum Readiness {
         let whoopSleep = metricValues(d, "whoop_sleep_hours")
         let whoopTempF = metricValues(d, "whoop_skin_temp_c").mapValues { $0 * 9.0 / 5.0 + 32.0 }
         let whoopSpO2 = metricValues(d, "whoop_spo2_pct")
+        let whoopResp = metricValues(d, "whoop_resp_rate")
 
         func blendedHRV(_ day: String) -> Double? {
             switch (h[day]?.hrvMs, whoopHRV[day]) {
@@ -136,7 +137,8 @@ public enum Readiness {
         func enrichedTemp(_ day: String) -> Double? { wrist[day] ?? whoopTempF[day] }
         addValue("temp", "Wrist temp", "°F", enrichedTemp(key), window.compactMap(enrichedTemp), up: false, minSpread: 0.3)
         let breathing = metricValues(d, "respiratory_rate")
-        addValue("resp", "Breathing", "/min", breathing[key], window.compactMap { breathing[$0] }, up: false, minSpread: 0.5)
+        func enrichedResp(_ day: String) -> Double? { breathing[day] ?? whoopResp[day] }
+        addValue("resp", "Breathing", "/min", enrichedResp(key), window.compactMap(enrichedResp), up: false, minSpread: 0.5)
         let oxygen = metricValues(d, "spo2_avg")
         func enrichedSpO2(_ day: String) -> Double? { oxygen[day] ?? whoopSpO2[day] }
         addValue("spo2", "Blood oxygen", "%", enrichedSpO2(key), window.compactMap(enrichedSpO2), up: true, minSpread: 0.8)

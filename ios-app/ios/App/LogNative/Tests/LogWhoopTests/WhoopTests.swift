@@ -150,6 +150,7 @@ final class WhoopTests: XCTestCase {
                 "whoop_hrv_rmssd_ms": [["2026-11-11", 62.0]],
                 "whoop_min_hr_bpm": [["2026-11-11", 56.0]],
                 "whoop_sleep_hours": [["2026-11-11", 8.1]],
+                "whoop_resp_rate": [["2026-11-11", 14.2]],
             ],
         ]
         let data = try JSONSerialization.data(withJSONObject: payload)

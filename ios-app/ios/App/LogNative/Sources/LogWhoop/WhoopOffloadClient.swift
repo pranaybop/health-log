@@ -17,6 +17,7 @@ final class WhoopOffloadClient: NSObject {
     private var codec = WhoopCodec(gen: .gen5)
     private var helloWritten = false
     private var startedOffload = false
+    private var singleCommandFrame: Data?
     private var records: [HistorySummary] = []
     private var timeoutTask: Task<Void, Never>?
 
@@ -52,8 +53,34 @@ final class WhoopOffloadClient: NSObject {
     ) {
         stop()
         self.preferredPeripheralId = preferredPeripheralId
+        self.singleCommandFrame = nil
         self.onProgress = onProgress
         self.onFinish = onFinish
+        self.records = []
+        self.codec = WhoopCodec(gen: .gen5)
+        self.helloWritten = false
+        self.startedOffload = false
+        self.central = CBCentralManager(delegate: self, queue: nil, options: [
+            CBCentralManagerOptionShowPowerAlertKey: false,
+        ])
+    }
+
+    /// Send a single WHOOP 5.0 command frame (e.g. buzz or HR broadcast) after GET_HELLO.
+    func sendOneShotCommand(
+        _ frame: Data,
+        preferredPeripheralId: UUID? = nil,
+        onFinish: @escaping (Result<Void, Error>) -> Void
+    ) {
+        stop()
+        self.preferredPeripheralId = preferredPeripheralId
+        self.singleCommandFrame = frame
+        self.onProgress = nil
+        self.onFinish = { res in
+            switch res {
+            case .success: onFinish(.success(()))
+            case .failure(let e): onFinish(.failure(e))
+            }
+        }
         self.records = []
         self.codec = WhoopCodec(gen: .gen5)
         self.helloWritten = false
@@ -134,8 +161,13 @@ final class WhoopOffloadClient: NSObject {
     private func sendOffloadStartIfNeeded() {
         guard helloWritten, !startedOffload, let p = peripheral, let cmd = commandChar else { return }
         startedOffload = true
-        p.writeValue(codec.offloadStart(), for: cmd, type: .withResponse)
-        resetTimeout(seconds: 20)
+        if let oneShot = singleCommandFrame {
+            p.writeValue(oneShot, for: cmd, type: .withResponse)
+            resetTimeout(seconds: 8)
+        } else {
+            p.writeValue(codec.offloadStart(), for: cmd, type: .withResponse)
+            resetTimeout(seconds: 20)
+        }
     }
 
     private func channel(for uuid: CBUUID) -> Chan? {
@@ -243,6 +275,8 @@ extension WhoopOffloadClient: CBPeripheralDelegate {
             }
             if self.helloWritten && !self.startedOffload {
                 self.sendOffloadStartIfNeeded()
+            } else if self.startedOffload, self.singleCommandFrame != nil {
+                self.complete(with: .success([]))
             }
         }
     }

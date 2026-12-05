@@ -124,10 +124,17 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var peakMotionG: Double?
     public var spo2Percent: Double?
     public var skinTempC: Double?
+    public var respiratoryRate: Double?
+    public var hrvPnn50Pct: Double?
+    public var hrvLfHfRatio: Double?
     public var steps: Int?
     public var stressScore: Double?
     public var strainScore: Double?
     public var sleepHours: Double?
+    public var detectedWorkouts: Int?
+    public var hrRecovery1Min: Int?
+    public var estimatedVo2Max: Double?
+    public var zoneMinutes: [Double]?
     public var offloadRecordCount: Int
     public var sampleCount: Int
     public var rrWindow: [Int]
@@ -160,6 +167,21 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
             if rrWindow.count > Self.maxRRWindow {
                 rrWindow.removeFirst(rrWindow.count - Self.maxRRWindow)
             }
+            refreshLiveDerivedHRV()
+        }
+    }
+
+    private mutating func refreshLiveDerivedHRV() {
+        guard rrWindow.count >= 5 else { return }
+        let u16 = rrWindow.map { UInt16(clamping: $0) }
+        if let pnn50 = WhoopRS.hrvPnn50Plain(rrMs: u16), pnn50.isFinite {
+            hrvPnn50Pct = pnn50
+        }
+        if let stress = WhoopRS.stressIndex(rrMs: rrWindow.map { Double($0) }), stress.isFinite {
+            stressScore = stress
+        }
+        if rrWindow.count >= 30, let bands = WhoopRS.hrvFreqDomain(rrMs: u16), let ratio = bands.lfhf, ratio.isFinite {
+            hrvLfHfRatio = ratio
         }
     }
 
@@ -214,13 +236,16 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         guard !records.isEmpty else { return }
         offloadRecordCount += records.count
         var rrU16: [UInt16] = []
+        var rrBeats: [RrBeat] = []
         var hrTicks: [HrTick] = []
+        var gravitySamples: [WorkoutGravitySample] = []
         var spo2Vals: [Double] = []
         var tempVals: [Double] = []
         var totalSteps = 0
         var asleepRecords = 0
 
         for rec in records {
+            let ts = Int64(rec.unix)
             if let hr = rec.heartRate, (25...240).contains(Int(hr)) {
                 let h = Int(hr)
                 latestHeartRate = h
@@ -228,12 +253,16 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
                 maxHeartRate = max(maxHeartRate ?? h, h)
                 heartRateSum += h
                 sampleCount += 1
-                hrTicks.append(HrTick(ts: Int64(rec.unix), bpm: Int32(h)))
+                hrTicks.append(HrTick(ts: ts, bpm: Int32(h)))
             }
             for rr in rec.rrIntervals where (300...2000).contains(Int(rr)) {
                 rrU16.append(rr)
+                rrBeats.append(RrBeat(ts: ts, rrMs: rr))
                 latestRRMilliseconds = Int(rr)
                 rrWindow.append(Int(rr))
+            }
+            if let g = rec.gravity, g.count >= 3 {
+                gravitySamples.append(WorkoutGravitySample(ts: ts, x: Double(g[0]), y: Double(g[1]), z: Double(g[2])))
             }
             if let pct = rec.spo2Pct, (70...100).contains(Int(pct)) {
                 spo2Vals.append(Double(pct))
@@ -264,13 +293,23 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
             steps = (steps ?? 0) + totalSteps
         }
         if asleepRecords > 0 {
-            // Historical v18 records are ~1 second each; convert asleep record count to hours.
             let hrs = Double(asleepRecords) / 3600.0
             if hrs >= 0.1 { sleepHours = max(sleepHours ?? 0, hrs) }
         }
         if rrU16.count >= 5 {
+            if let pnn50 = WhoopRS.hrvPnn50Plain(rrMs: rrU16), pnn50.isFinite {
+                hrvPnn50Pct = pnn50
+            }
             if let stress = WhoopRS.stressIndex(rrMs: rrU16.map { Double($0) }), stress.isFinite {
                 stressScore = stress
+            }
+            if rrU16.count >= 30, let bands = WhoopRS.hrvFreqDomain(rrMs: rrU16), let ratio = bands.lfhf, ratio.isFinite {
+                hrvLfHfRatio = ratio
+            }
+        }
+        if let firstTs = rrBeats.first?.ts, let lastTs = rrBeats.last?.ts, lastTs > firstTs + 60 {
+            if let resp = WhoopRS.respRateFromRr(beats: rrBeats, start: firstTs, end: lastTs), resp.isFinite, (6...35).contains(resp) {
+                respiratoryRate = resp
             }
         }
         if hrTicks.count >= 10 {
@@ -284,6 +323,33 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
                 denominator: WhoopRS.strainDefaultDenominator()
             ), strain.isFinite {
                 strainScore = strain
+            }
+            let zones = WhoopRS.hrTimeInZone(hr: hrTicks, age: 30, maxHrOverride: nil)
+            if zones.seconds.count == 5 {
+                zoneMinutes = zones.seconds.map { $0 / 60.0 }
+            }
+            let workouts = WhoopRS.workoutDetect(
+                hr: hrTicks,
+                gravity: gravitySamples,
+                restingHr: rhr,
+                maxHr: nil,
+                age: 30,
+                weightKg: 80,
+                heightCm: 178,
+                sex: "male"
+            )
+            if !workouts.isEmpty {
+                detectedWorkouts = workouts.count
+                if let lastW = workouts.last,
+                   let hrr = WhoopRS.hrRecoveryCalculate(hr: hrTicks, workoutStart: lastW.start, workoutEnd: lastW.end, maxHr: lastW.hrmax ?? 190),
+                   let after1 = hrr.after1min {
+                    let drop = Int(hrr.endHr - after1)
+                    if drop >= 0 { hrRecovery1Min = drop }
+                }
+            }
+            let vo2 = WhoopRS.vo2maxEstimate(age: 30, sex: "male", waistCm: 88, restingHr: rhr, paIndex: 3.0)
+            if vo2.isFinite, (15...85).contains(vo2) {
+                estimatedVo2Max = vo2
             }
         }
         updatedAt = now
@@ -315,10 +381,21 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         if let motion = peakMotionG { add("whoop_motion_g", motion, unit: "g") }
         if let spo2 = spo2Percent { add("whoop_spo2_pct", spo2, unit: "%") }
         if let temp = skinTempC { add("whoop_skin_temp_c", temp, unit: "C") }
+        if let resp = respiratoryRate { add("whoop_resp_rate", resp, unit: "/min") }
+        if let pnn50 = hrvPnn50Pct { add("whoop_hrv_pnn50_pct", pnn50, unit: "%") }
+        if let lfhf = hrvLfHfRatio { add("whoop_hrv_lf_hf", lfhf, unit: "ratio") }
         if let st = steps { add("whoop_steps", Double(st), unit: "steps") }
         if let stress = stressScore { add("whoop_stress", stress, unit: "score") }
         if let strain = strainScore { add("whoop_strain", strain, unit: "score") }
         if let sleep = sleepHours { add("whoop_sleep_hours", sleep, unit: "h") }
+        if let w = detectedWorkouts { add("whoop_workouts", Double(w), unit: "count") }
+        if let hrr = hrRecovery1Min { add("whoop_hrr_1m_bpm", Double(hrr), unit: "bpm") }
+        if let vo2 = estimatedVo2Max { add("whoop_vo2max", vo2, unit: "mL/kg") }
+        if let zones = zoneMinutes, zones.count == 5 {
+            for (idx, mins) in zones.enumerated() where mins > 0 {
+                add("whoop_z\(idx + 1)_min", mins, unit: "min")
+            }
+        }
         return rows
     }
 }

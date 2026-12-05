@@ -243,6 +243,10 @@ extension Analytics {
                 for p in metric(d, "whoop_skin_temp_c") where m[p.key] == nil {
                     m[p.key] = p.value * 9.0 / 5.0 + 32.0
                 }
+            } else if spec.id == "respiratory_rate" {
+                for p in metric(d, "whoop_resp_rate") where m[p.key] == nil {
+                    m[p.key] = p.value
+                }
             }
         }
         return m

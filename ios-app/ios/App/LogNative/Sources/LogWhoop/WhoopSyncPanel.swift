@@ -133,6 +133,12 @@ private struct WhoopSyncPanelBody: View {
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    Button("Buzz") { client.buzzStrap() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("HR Broadcast") { client.enableHRBroadcast() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     Spacer()
                 }
 
@@ -305,6 +311,23 @@ private struct WhoopSyncPanelBody: View {
                     unit: "bpm"
                 )
                 Spacer(minLength: 0)
+            }
+            if client.summary.stressScore != nil || client.summary.hrvPnn50Pct != nil || client.summary.respiratoryRate != nil || client.summary.estimatedVo2Max != nil {
+                HStack(spacing: 14) {
+                    if let stress = client.summary.stressScore {
+                        metricCell(label: "Stress", value: String(format: "%.1f", stress), unit: "")
+                    }
+                    if let pnn50 = client.summary.hrvPnn50Pct {
+                        metricCell(label: "pNN50", value: "\(Int(pnn50.rounded()))", unit: "%")
+                    }
+                    if let resp = client.summary.respiratoryRate {
+                        metricCell(label: "Breath", value: String(format: "%.1f", resp), unit: "/m")
+                    }
+                    if let vo2 = client.summary.estimatedVo2Max {
+                        metricCell(label: "VO₂", value: String(format: "%.0f", vo2), unit: "")
+                    }
+                    Spacer(minLength: 0)
+                }
             }
             if client.summary.spo2Percent != nil || client.summary.skinTempC != nil || client.summary.strainScore != nil || client.summary.steps != nil {
                 HStack(spacing: 14) {
