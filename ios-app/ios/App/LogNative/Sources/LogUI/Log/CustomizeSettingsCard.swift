@@ -54,21 +54,9 @@ struct CustomizeSettingsCard: View {
                 ))
                 .font(.subheadline)
 
-                Toggle("Habits", isOn: Binding(
-                    get: { prefs.showTodayHabits },
-                    set: { prefs.showTodayHabits = $0 }
-                ))
-                .font(.subheadline)
-
                 Toggle("Office, home & gym", isOn: Binding(
                     get: { prefs.showTodayOffice },
                     set: { prefs.showTodayOffice = $0 }
-                ))
-                .font(.subheadline)
-
-                Toggle("Check-in & feel nudges", isOn: Binding(
-                    get: { prefs.showTodayNudges },
-                    set: { prefs.showTodayNudges = $0 }
                 ))
                 .font(.subheadline)
             }

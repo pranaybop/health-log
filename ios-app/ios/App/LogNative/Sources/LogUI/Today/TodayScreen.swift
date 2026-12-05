@@ -97,13 +97,13 @@ public struct TodayScreen: View {
             }
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
-            if m.isToday, LogPreferences.shared.showTodayHabits {
+            if m.isToday {
                 TodayHabitsCard(m: m).id("habits")
             }
-            if m.isToday, LogPreferences.shared.showTodayWhoop, TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key) {
+            if m.isToday, TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key) {
                 TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
             }
-            if m.isToday, LogPreferences.shared.showTodayOffice, let office = store.office {
+            if m.isToday, let office = store.office {
                 TodayOfficeCard(report: office, now: m.now).id("office")
             }
             if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
@@ -114,10 +114,10 @@ public struct TodayScreen: View {
                     RegimenCard(status: s, compact: true).id("regimen")
                 }
             }
-            if LogPreferences.shared.showTodayNudges, TodayCheckinNudge.shows(m) {
+            if TodayCheckinNudge.shows(m) {
                 TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
             }
-            if LogPreferences.shared.showTodayNudges, TodayFeelNow.shows(m) {
+            if TodayFeelNow.shows(m) {
                 TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
             }
             if m.isToday {

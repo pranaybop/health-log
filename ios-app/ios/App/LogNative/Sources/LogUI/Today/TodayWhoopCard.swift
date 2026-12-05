@@ -12,6 +12,7 @@ struct TodayWhoopCard: View {
 
     /// Whether the card should be shown on Today.
     static func shows(dashboard: Dashboard, dayKey: String) -> Bool {
+        guard LogPreferences.shared.showTodayWhoop else { return false }
         let client = WhoopClient.shared
         if client.state != .disconnected || (client.summary.day == dayKey && client.summary.hasSyncableData) {
             return true
