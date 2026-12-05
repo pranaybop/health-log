@@ -55,10 +55,12 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.pranaybop.log.healthsync</string>
+		<string>com.pranaybop.log.whoopsync</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
@@ -68,6 +70,8 @@
 	<string>Log reads your steps, sleep, resting heart rate, HRV, weigh-ins, body fat and workouts from Apple Health to show them on your dashboard.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Log doesn't write to Apple Health. iOS asks apps that use Health to explain this anyway.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Log connects to your WHOOP 5.0 strap over Bluetooth to read live heart rate, HRV, and battery level.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Log uses the camera so you can add a private progress photo after a weigh-in.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
