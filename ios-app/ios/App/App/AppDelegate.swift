@@ -19,8 +19,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             WhoopClient.resetSaved()
         }
         #endif
-        // Apple Health catch-up in the background (BGAppRefreshTask). Has to be registered before launch ends.
+        // Apple Health & WHOOP catch-up in the background (BGAppRefreshTask). Has to be registered before launch ends.
         NativeHealthSync.registerBackgroundTasks()
+        WhoopClient.registerBackgroundTasks()
         ReminderScheduler.shared.install()
         // Old builds downloaded on-device models (gigabytes); remove them, off the main thread.
         DispatchQueue.global(qos: .utility).async { StorageCleanup.run() }

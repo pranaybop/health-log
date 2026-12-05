@@ -55,6 +55,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.pranaybop.log.healthsync</string>
+		<string>com.pranaybop.log.whoopsync</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

@@ -1,6 +1,7 @@
 import UIKit
 import LogHealth
 import LogUI
+import LogWhoop
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -19,9 +20,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
-    // Leaving the app: ask iOS for the next background Apple Health catch-up.
+    // Leaving the app: ask iOS for the next background Apple Health & WHOOP catch-up.
     func sceneDidEnterBackground(_ scene: UIScene) {
         NativeHealthSync.scheduleBackgroundRefresh()
+        WhoopClient.scheduleBackgroundRefresh()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

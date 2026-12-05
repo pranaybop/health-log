@@ -93,6 +93,20 @@ private struct WhoopSyncPanelBody: View {
             .disabled(client.isOffloading)
             .accessibilityIdentifier("whoop.offload")
 
+            Toggle(isOn: Binding(
+                get: { client.autoOffloadEnabled },
+                set: { client.autoOffloadEnabled = $0 }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Auto-offload history")
+                        .font(.subheadline)
+                    Text(autoOffloadSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("whoop.autoOffload")
+
             if let offloadMsg = client.offloadStatus {
                 Text(offloadMsg)
                     .font(.footnote)
@@ -208,6 +222,13 @@ private struct WhoopSyncPanelBody: View {
             .font(.footnote.weight(.medium))
             .foregroundStyle(.secondary)
         }
+    }
+
+    private var autoOffloadSubtitle: String {
+        if let last = client.lastOffloadAt {
+            return "Runs automatically on open & hourly in background · last \(LogTime.time(last))"
+        }
+        return "Runs automatically on app open & hourly in background."
     }
 
     private var alarmDisclosureTitle: String {

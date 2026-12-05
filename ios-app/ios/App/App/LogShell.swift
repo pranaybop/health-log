@@ -3,6 +3,7 @@ import LogActivity
 import LogCore
 import LogUI
 import LogHealth
+import LogWhoop
 
 enum LogTab: Int, CaseIterable {
     case today, meds, trends, log
@@ -48,7 +49,10 @@ final class ShellTabBarController: UITabBarController {
         }
         #endif
 
-        store.healthSync = { days in _ = await NativeHealthSync.shared.sync(days: days) }
+        store.healthSync = { days in
+            _ = await NativeHealthSync.shared.sync(days: days)
+            _ = await WhoopClient.shared.catchUpOffloadIfNeeded()
+        }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
         store.onDataChange = { [weak self] in self?.gateChanged() }
         ReminderProbe.install(on: view)

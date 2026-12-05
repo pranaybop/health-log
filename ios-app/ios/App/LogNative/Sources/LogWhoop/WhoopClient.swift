@@ -1,8 +1,10 @@
 import Foundation
+import BackgroundTasks
 import Observation
 import LogCore
 import WhoopBLE
 import Whoop5Protocol
+import WhoopRS
 
 /// Connection lifecycle for a WHOOP 5.0 / MG strap.
 public enum WhoopConnectionState: String, Sendable, Equatable {
@@ -63,6 +65,16 @@ public final class WhoopClient {
     public private(set) var lastStrapTapAt: Date?
     public private(set) var isOffloading = false
     public private(set) var offloadStatus: String?
+    public private(set) var lastOffloadAt: Date?
+    public var autoOffloadEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoOffloadEnabled, forKey: Keys.autoOffloadEnabled)
+            if autoOffloadEnabled { Self.scheduleBackgroundRefresh() }
+        }
+    }
+
+    public static let backgroundTaskId = "com.pranaybop.log.whoopsync"
+    private static var bgRegistered = false
 
     /// True when the strap is streaming and the latest sample has a valid on-wrist reading.
     public var isOnWrist: Bool {
@@ -95,6 +107,8 @@ public final class WhoopClient {
         static let strapName = "log.whoop.strapName"
         static let summary = "log.whoop.dailySummary"
         static let lastSyncedAt = "log.whoop.lastSyncedAt"
+        static let lastOffloadAt = "log.whoop.lastOffloadAt"
+        static let autoOffloadEnabled = "log.whoop.autoOffloadEnabled"
     }
 
     private static let unbondedHint =
@@ -124,6 +138,47 @@ public final class WhoopClient {
         self.strapName = UserDefaults.standard.string(forKey: Keys.strapName)
         self.hasSavedStrap = UserDefaults.standard.string(forKey: Keys.peripheralId) != nil
         self.lastSyncedAt = UserDefaults.standard.object(forKey: Keys.lastSyncedAt) as? Date
+        self.lastOffloadAt = UserDefaults.standard.object(forKey: Keys.lastOffloadAt) as? Date
+        if UserDefaults.standard.object(forKey: Keys.autoOffloadEnabled) == nil {
+            self.autoOffloadEnabled = true
+        } else {
+            self.autoOffloadEnabled = UserDefaults.standard.bool(forKey: Keys.autoOffloadEnabled)
+        }
+    }
+
+    // MARK: - Background refresh
+
+    /// Register `com.pranaybop.log.whoopsync` from `application(_:didFinishLaunchingWithOptions:)`.
+    public static func registerBackgroundTasks() {
+        guard !bgRegistered else { return }
+        bgRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundTaskId, using: nil) { task in
+            guard let refresh = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            Task { @MainActor in
+                Self.scheduleBackgroundRefresh()
+                let work = Task { @MainActor in
+                    let ok = await WhoopClient.shared.catchUpOffloadIfNeeded(minInterval: 1800)
+                    refresh.setTaskCompleted(success: ok && !Task.isCancelled)
+                }
+                refresh.expirationHandler = {
+                    work.cancel()
+                    Task { @MainActor in WhoopClient.shared.cancelOffload() }
+                }
+            }
+        }
+    }
+
+    /// Ask iOS for a background WHOOP history offload in ~1 hour when auto-offload is enabled.
+    public static func scheduleBackgroundRefresh() {
+        guard !isDemoLaunch,
+              shared.autoOffloadEnabled,
+              shared.hasSavedStrap,
+              PasscodeStore.read() != nil || SessionStore.read() != nil else { return }
+        let request = BGAppRefreshTaskRequest(identifier: backgroundTaskId)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        try? BGTaskScheduler.shared.submit(request)
     }
 
     // MARK: - Connection lifecycle
@@ -376,40 +431,76 @@ public final class WhoopClient {
     /// Offload stored historical records directly from the bonded WHOOP 5.0 / MG strap
     /// using `tanarchytan/whoop-rs` (`WhoopCodec`), compute derived metrics, and sync to Supabase.
     public func offloadHistory() {
-        guard !Self.isDemoLaunch else {
-            errorMessage = "Bluetooth is disabled in demo mode."
-            return
+        Task { _ = await offloadHistoryAndWait(manual: true) }
+    }
+
+    /// Automatic foreground / background catch-up offload. Runs silently at most once per
+    /// `minInterval` (default 30 min) when auto-offload is on, a strap is saved, and live
+    /// streaming isn't currently active.
+    @discardableResult
+    public func catchUpOffloadIfNeeded(minInterval: TimeInterval = 1800) async -> Bool {
+        guard !Self.isDemoLaunch,
+              autoOffloadEnabled,
+              hasSavedStrap,
+              state == .disconnected,
+              !isOffloading else { return false }
+        if let last = lastOffloadAt, Date().timeIntervalSince(last) < minInterval {
+            return false
         }
-        guard !isOffloading else { return }
+        return await offloadHistoryAndWait(manual: false)
+    }
+
+    public func cancelOffload() {
+        offloadClient.stop()
+        isOffloading = false
+    }
+
+    @discardableResult
+    public func offloadHistoryAndWait(manual: Bool) async -> Bool {
+        guard !Self.isDemoLaunch else {
+            if manual { errorMessage = "Bluetooth is disabled in demo mode." }
+            return false
+        }
+        guard !isOffloading else { return false }
         if state != .disconnected {
             disconnect()
         }
         isOffloading = true
-        errorMessage = nil
-        offloadStatus = "Connecting to strap for history offload…"
+        if manual { errorMessage = nil }
+        offloadStatus = manual ? "Connecting to strap for history offload…" : "Auto-offloading strap history…"
         rollDayIfNeeded()
 
-        offloadClient.startOffload(
-            onProgress: { [weak self] count in
-                self?.offloadStatus = "Decoded \(count) strap records…"
-            },
-            onFinish: { [weak self] result in
-                guard let self else { return }
-                self.isOffloading = false
-                switch result {
-                case .success(let records):
-                    self.rollDayIfNeeded()
-                    self.summary.applyOffload(records: records)
-                    self.hasUnsyncedChanges = true
-                    self.persistSummary()
-                    self.offloadStatus = "Offloaded \(records.count) records via whoop-rs."
-                    Task { _ = await self.syncNow(manual: true) }
-                case .failure(let err):
-                    self.offloadStatus = nil
-                    self.errorMessage = err.localizedDescription
+        let result: Result<[HistorySummary], Error> = await withCheckedContinuation { cont in
+            var resumed = false
+            offloadClient.startOffload(
+                onProgress: { [weak self] count in
+                    self?.offloadStatus = "Decoded \(count) strap records…"
+                },
+                onFinish: { result in
+                    guard !resumed else { return }
+                    resumed = true
+                    cont.resume(returning: result)
                 }
-            }
-        )
+            )
+        }
+
+        isOffloading = false
+        switch result {
+        case .success(let records):
+            rollDayIfNeeded()
+            summary.applyOffload(records: records)
+            let now = Date()
+            lastOffloadAt = now
+            UserDefaults.standard.set(now, forKey: Keys.lastOffloadAt)
+            hasUnsyncedChanges = true
+            persistSummary()
+            offloadStatus = "Offloaded \(records.count) records via whoop-rs."
+            return await syncNow(manual: manual)
+        case .failure(let err):
+            offloadStatus = nil
+            if manual { errorMessage = err.localizedDescription }
+            return false
+        }
     }
 
     // MARK: - Supabase sync
@@ -461,6 +552,8 @@ public final class WhoopClient {
         UserDefaults.standard.removeObject(forKey: Keys.strapName)
         UserDefaults.standard.removeObject(forKey: Keys.summary)
         UserDefaults.standard.removeObject(forKey: Keys.lastSyncedAt)
+        UserDefaults.standard.removeObject(forKey: Keys.lastOffloadAt)
+        UserDefaults.standard.removeObject(forKey: Keys.autoOffloadEnabled)
     }
 
     // MARK: - Private helpers
