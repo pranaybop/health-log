@@ -6,6 +6,7 @@ import LogCore
 
 struct TrMedsSectionView: View {
     @Environment(LogStore.self) private var store
+    @State private var showMore = false
     var m: TrMedsModel
 
     var body: some View {
@@ -14,16 +15,26 @@ struct TrMedsSectionView: View {
             if let d = store.dashboard, let recovery = WhoopAnalytics.doseRecovery(dashboard: d) {
                 TrDoseRecoveryCard(r: recovery).id("dose-recovery")
             }
-            if let a = m.appetite { TrAppetiteCard(a: a).id("appetite") }
-            if let reta = m.reta { TrRetaCard(r: reta).id("reta-vs-tirz") }
-            TrCyclesCard(recaps: m.recaps).id("cycles")
-            TrFeelCard(f: m.feel).id("feel")
-            LogCard("Wear-off") {
-                if m.wearOff.ready { TrLead(m.wearOff.summary) } else { EmptyNote(m.wearOff.summary) }
-                if m.wearOff.ready && !m.wearOff.details.isEmpty { TrReceipts(items: m.wearOff.details) }
+            DisclosureGroup(isExpanded: $showMore) {
+                VStack(alignment: .leading, spacing: LogMetric.stack) {
+                    if let a = m.appetite { TrAppetiteCard(a: a).id("appetite") }
+                    if let reta = m.reta { TrRetaCard(r: reta).id("reta-vs-tirz") }
+                    TrCyclesCard(recaps: m.recaps).id("cycles")
+                    TrFeelCard(f: m.feel).id("feel")
+                    LogCard("Wear-off") {
+                        if m.wearOff.ready { TrLead(m.wearOff.summary) } else { EmptyNote(m.wearOff.summary) }
+                        if m.wearOff.ready && !m.wearOff.details.isEmpty { TrReceipts(items: m.wearOff.details) }
+                    }
+                    .id("wear-off")
+                    TrSideEffectsCard(effects: m.effects).id("side-effects")
+                }
+                .padding(.top, 8)
+            } label: {
+                Text("More med insights (appetite, cycles, wear-off, side effects)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LogColor.link)
             }
-            .id("wear-off")
-            TrSideEffectsCard(effects: m.effects).id("side-effects")
+            .padding(.horizontal, 4)
         }
     }
 }

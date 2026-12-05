@@ -73,9 +73,9 @@ public final class LogPreferences: @unchecked Sendable {
         } else {
             self.sensorPriority = .autoBlend
         }
-        self.showTodayWhoop = d.object(forKey: Keys.showTodayWhoop) as? Bool ?? true
-        self.showTodayOffice = d.object(forKey: Keys.showTodayOffice) as? Bool ?? true
-        self.showTodayHabits = d.object(forKey: Keys.showTodayHabits) as? Bool ?? true
+        self.showTodayWhoop = d.object(forKey: Keys.showTodayWhoop) as? Bool ?? false
+        self.showTodayOffice = d.object(forKey: Keys.showTodayOffice) as? Bool ?? false
+        self.showTodayHabits = d.object(forKey: Keys.showTodayHabits) as? Bool ?? false
         self.showTodayNudges = d.object(forKey: Keys.showTodayNudges) as? Bool ?? true
         self.focusedTrends = d.object(forKey: Keys.focusedTrends) as? Bool ?? true
     }

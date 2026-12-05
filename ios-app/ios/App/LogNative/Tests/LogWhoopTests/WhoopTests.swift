@@ -227,4 +227,33 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(fallback?.value, 70)
         XCTAssertEqual(fallback?.source, "WHOOP")
     }
+
+    func testSleepCalcScoreDebtAndMetabolicCue() throws {
+        let payload: [String: Any] = [
+            "daily_health": [
+                ["day": "2026-12-01", "sleep_hours": 7.5],
+                ["day": "2026-12-02", "sleep_hours": 6.5],
+                ["day": "2026-12-03", "sleep_hours": 5.5],
+            ],
+            "health_metrics": [
+                "whoop_sleep_hours": [["2026-12-04", 5.4]],
+                "sleep_in_bed_h": [["2026-12-04", 6.0]],
+                "sleep_core_min": [["2026-12-04", 180.0]],
+                "sleep_deep_min": [["2026-12-04", 72.0]],
+                "sleep_rem_min": [["2026-12-04", 72.0]],
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let dashboard = try Dashboard.decode(data)
+        let now = LogTime.noon("2026-12-04")
+        let report = SleepCalc.report(dashboard, now: now)
+
+        XCTAssertEqual(report.hours ?? 0, 5.4, accuracy: 0.01)
+        XCTAssertEqual(report.efficiencyPct ?? 0, 90.0, accuracy: 0.5)
+        XCTAssertEqual(report.restorativePct ?? 0, 44.4, accuracy: 0.5)
+        XCTAssertGreaterThan(report.debt7dHours, 4.0)
+        XCTAssertTrue(report.metabolicIsWarning)
+        XCTAssertNotNil(report.score)
+        XCTAssertEqual(report.last7Nights.count, 7)
+    }
 }
