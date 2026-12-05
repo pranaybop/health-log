@@ -57,6 +57,22 @@ struct TodayWhoopCard: View {
                 }
             }
 
+            if let fuel = WhoopAnalytics.fuelCue(dashboard: dashboard, dayKey: dayKey, liveStrain: strainValue) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: fuel.isUnderFueled ? "flame.fill" : "bolt.heart.fill")
+                        .font(.footnote)
+                        .foregroundStyle(fuel.isUnderFueled ? LogColor.warnInk : LogColor.accent)
+                    Text(fuel.message)
+                        .font(.footnote.weight(fuel.isUnderFueled ? .semibold : .regular))
+                        .foregroundStyle(fuel.isUnderFueled ? LogColor.warnInk : LogColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(fuel.isUnderFueled ? LogColor.warnSoft : LogColor.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             if let note = footerNote {
                 TodayCaption(note)
             }

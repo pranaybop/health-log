@@ -164,4 +164,43 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(byId["sleep"] ?? 0, 8.1, accuracy: 0.01)
         XCTAssertGreaterThan(readiness.score, 5.0)
     }
+
+    func testWhoopFuelCueAndDoseRecoveryCorrelation() throws {
+        let payload: [String: Any] = [
+            "goals": [
+                ["kind": "calories", "target": 2000, "status": "active"],
+                ["kind": "protein", "target": 180, "status": "active"],
+            ],
+            "daily_totals": [
+                ["date": "2026-12-04", "calories": 1100, "protein_g": 95],
+            ],
+            "doses": [
+                ["id": "d1", "taken_at": "2026-11-20T14:00:00Z", "compound": "retatrutide", "dose_mg": 4.0],
+                ["id": "d2", "taken_at": "2026-11-27T14:00:00Z", "compound": "retatrutide", "dose_mg": 4.0],
+            ],
+            "health_metrics": [
+                "whoop_strain": [["2026-12-04", 14.5]],
+                "whoop_min_hr_bpm": [
+                    ["2026-11-20", 64.0], ["2026-11-21", 65.0],
+                    ["2026-11-24", 58.0], ["2026-11-25", 59.0],
+                    ["2026-11-27", 63.0], ["2026-11-28", 64.0],
+                    ["2026-12-01", 58.0], ["2026-12-02", 59.0],
+                ],
+                "whoop_hrv_rmssd_ms": [
+                    ["2026-11-20", 42.0], ["2026-11-21", 44.0],
+                    ["2026-11-24", 56.0], ["2026-11-25", 54.0],
+                ],
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let dashboard = try Dashboard.decode(data)
+
+        let fuel = try XCTUnwrap(WhoopAnalytics.fuelCue(dashboard: dashboard, dayKey: "2026-12-04"))
+        XCTAssertTrue(fuel.isUnderFueled)
+        XCTAssertTrue(fuel.message.contains("High strain (14.5)"))
+
+        let recovery = try XCTUnwrap(WhoopAnalytics.doseRecovery(dashboard: dashboard))
+        XCTAssertGreaterThan(recovery.rhrDelta ?? 0, 4.0)
+        XCTAssertLessThan(recovery.hrvDelta ?? 0, -8.0)
+    }
 }

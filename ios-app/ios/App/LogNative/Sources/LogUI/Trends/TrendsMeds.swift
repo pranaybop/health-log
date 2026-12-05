@@ -5,11 +5,15 @@ import LogCore
 // recaps, feel report, wear-off and side effects.
 
 struct TrMedsSectionView: View {
+    @Environment(LogStore.self) private var store
     var m: TrMedsModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if let rows = m.shotWeek { TrShotWeekCard(rows: rows).id("shot-week") }
+            if let d = store.dashboard, let recovery = WhoopAnalytics.doseRecovery(dashboard: d) {
+                TrDoseRecoveryCard(r: recovery).id("dose-recovery")
+            }
             if let a = m.appetite { TrAppetiteCard(a: a).id("appetite") }
             if let reta = m.reta { TrRetaCard(r: reta).id("reta-vs-tirz") }
             TrCyclesCard(recaps: m.recaps).id("cycles")
@@ -21,6 +25,28 @@ struct TrMedsSectionView: View {
             .id("wear-off")
             TrSideEffectsCard(effects: m.effects).id("side-effects")
         }
+    }
+}
+
+/// Correlates WHOOP + Apple Watch Resting HR and HRV in the 48h after a shot vs later in the week.
+struct TrDoseRecoveryCard: View {
+    var r: WhoopAnalytics.DoseRecovery
+
+    var body: some View {
+        LogCard("Shot-day recovery (WHOOP + Watch)") {
+            TrLead(r.summary)
+            VStack(spacing: 0) {
+                if let post = r.postShotRHR, let base = r.baselineRHR {
+                    PropRow("Resting HR (D0–D2 vs D3–D6)", "\(Fmt.num(post, 1)) vs \(Fmt.num(base, 1)) bpm")
+                }
+                if let post = r.postShotHRV, let base = r.baselineHRV {
+                    if r.postShotRHR != nil { Rectangle().fill(LogColor.hairline).frame(height: 1) }
+                    PropRow("HRV (D0–D2 vs D3–D6)", "\(Int(post.rounded())) vs \(Int(base.rounded())) ms")
+                }
+            }
+            Caption("Based on \(r.postShotDays) post-shot days and \(r.baselineDays) baseline days across \(r.doseCount) doses.")
+        }
+        .accessibilityIdentifier("trends.doseRecovery")
     }
 }
 
