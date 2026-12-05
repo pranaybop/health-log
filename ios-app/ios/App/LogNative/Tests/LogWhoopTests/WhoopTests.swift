@@ -1,5 +1,6 @@
 import XCTest
 import Whoop5Protocol
+import WhoopRS
 @testable import LogWhoop
 
 final class WhoopTests: XCTestCase {
@@ -118,5 +119,20 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(reading?.heartRate, 76)
         XCTAssertEqual(reading?.rrMilliseconds, 800)
         XCTAssertEqual(reading?.valid, true)
+    }
+
+    func testWhoopRSCodecAndPhysioMath() {
+        let codec = WhoopCodec(gen: .gen5)
+        let hello = codec.getHelloFrame(seq: 1)
+        XCTAssertGreaterThan(hello.count, 12)
+        XCTAssertEqual(hello.first, 0xAA)
+
+        let offload = codec.offloadStart()
+        XCTAssertGreaterThan(offload.count, 12)
+
+        // Verify physio-algo RMSSD via WhoopFFI.xcframework.
+        let rmssd = WhoopRS.hrvRmssd(rrMs: [800, 820, 800, 820, 800, 820])
+        XCTAssertNotNil(rmssd)
+        XCTAssertEqual(rmssd ?? 0, 20.0, accuracy: 0.5)
     }
 }

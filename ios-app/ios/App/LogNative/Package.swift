@@ -14,7 +14,7 @@ let package = Package(
     name: "LogNative",
     platforms: [.iOS(.v17)],
     products: [
-        .library(name: "LogNative", targets: ["LogCore", "LogUI", "LogHealth", "LogWhoop", "LogActivity"]),
+        .library(name: "LogNative", targets: ["LogCore", "LogUI", "LogHealth", "LogWhoop", "WhoopRS", "LogActivity"]),
         .library(name: "LogActivity", targets: ["LogActivity", "LogCore"]),
     ],
     dependencies: [
@@ -22,6 +22,8 @@ let package = Package(
         .package(url: "https://github.com/Asherlc/whoop-ble-swift.git", exact: "0.1.44"),
     ],
     targets: [
+        .binaryTarget(name: "WhoopFFI", path: "Frameworks/WhoopFFI.xcframework"),
+        .target(name: "WhoopRS", dependencies: ["WhoopFFI"]),
         .target(name: "LogCore"),
         // FoundationModels (Apple Intelligence, iOS 26) is weak-linked so the app still opens on iOS 17-25.
         .target(name: "LogUI", dependencies: ["LogCore", "LogHealth", "LogWhoop", "LogActivity"],
@@ -30,6 +32,7 @@ let package = Package(
         .target(name: "LogHealth", dependencies: ["LogCore"], linkerSettings: [.linkedFramework("HealthKit")]),
         .target(name: "LogWhoop", dependencies: [
             "LogCore",
+            "WhoopRS",
             .product(name: "Whoop5Protocol", package: "whoop5-protocol"),
             .product(name: "WhoopBLE", package: "whoop-ble-swift"),
         ], linkerSettings: [.linkedFramework("CoreBluetooth")]),
@@ -37,6 +40,7 @@ let package = Package(
         .testTarget(name: "LogHealthTests", dependencies: ["LogHealth", "LogCore"]),
         .testTarget(name: "LogWhoopTests", dependencies: [
             "LogWhoop",
+            "WhoopRS",
             "LogCore",
             .product(name: "Whoop5Protocol", package: "whoop5-protocol"),
             .product(name: "WhoopBLE", package: "whoop-ble-swift"),

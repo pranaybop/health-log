@@ -42,6 +42,21 @@ struct TodayWhoopCard: View {
                 Spacer(minLength: 0)
             }
 
+            if spo2Value != nil || skinTempC != nil || strainValue != nil {
+                HStack(spacing: 18) {
+                    if let spo2 = spo2Value {
+                        stat(label: "SpO₂", value: "\(Int(spo2.rounded()))", unit: "%")
+                    }
+                    if let temp = skinTempC {
+                        stat(label: "Skin temp", value: String(format: "%.1f", temp), unit: "°C")
+                    }
+                    if let strain = strainValue {
+                        stat(label: "Strain", value: String(format: "%.1f", strain), unit: "")
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+
             if let note = footerNote {
                 TodayCaption(note)
             }
@@ -73,6 +88,21 @@ struct TodayWhoopCard: View {
             return b
         }
         return Self.syncedValue("whoop_battery_pct", on: dayKey, in: dashboard).map { Int($0.rounded()) }
+    }
+
+    private var spo2Value: Double? {
+        if client.summary.day == dayKey, let v = client.summary.spo2Percent { return v }
+        return Self.syncedValue("whoop_spo2_pct", on: dayKey, in: dashboard)
+    }
+
+    private var skinTempC: Double? {
+        if client.summary.day == dayKey, let v = client.summary.skinTempC { return v }
+        return Self.syncedValue("whoop_skin_temp_c", on: dayKey, in: dashboard)
+    }
+
+    private var strainValue: Double? {
+        if client.summary.day == dayKey, let v = client.summary.strainScore { return v }
+        return Self.syncedValue("whoop_strain", on: dayKey, in: dashboard)
     }
 
     private var rangeText: String? {

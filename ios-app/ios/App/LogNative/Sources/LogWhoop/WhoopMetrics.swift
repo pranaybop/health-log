@@ -1,5 +1,6 @@
 import Foundation
 import Whoop5Protocol
+import WhoopRS
 
 /// A single decoded live heart-rate sample from a WHOOP 5.0 / MG strap.
 public struct WhoopReading: Sendable, Equatable, Codable {
@@ -121,6 +122,13 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var heartRateSum: Int
     public var batteryPercent: Int?
     public var peakMotionG: Double?
+    public var spo2Percent: Double?
+    public var skinTempC: Double?
+    public var steps: Int?
+    public var stressScore: Double?
+    public var strainScore: Double?
+    public var sleepHours: Double?
+    public var offloadRecordCount: Int
     public var sampleCount: Int
     public var rrWindow: [Int]
     public var updatedAt: Date?
@@ -130,6 +138,7 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public init(day: String) {
         self.day = day
         self.heartRateSum = 0
+        self.offloadRecordCount = 0
         self.sampleCount = 0
         self.rrWindow = []
     }
@@ -199,8 +208,90 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         return variance.squareRoot()
     }
 
+    /// Apply decoded WHOOP 5.0/MG historical records from `whoop-rs` (`WhoopCodec.feed`),
+    /// computing HRV (RMSSD/SDNN), Stress, Strain, SpO2, Skin Temp, Steps, and Sleep.
+    public mutating func applyOffload(records: [HistorySummary], at now: Date = Date()) {
+        guard !records.isEmpty else { return }
+        offloadRecordCount += records.count
+        var rrU16: [UInt16] = []
+        var hrTicks: [HrTick] = []
+        var spo2Vals: [Double] = []
+        var tempVals: [Double] = []
+        var totalSteps = 0
+        var asleepRecords = 0
+
+        for rec in records {
+            if let hr = rec.heartRate, (25...240).contains(Int(hr)) {
+                let h = Int(hr)
+                latestHeartRate = h
+                minHeartRate = min(minHeartRate ?? h, h)
+                maxHeartRate = max(maxHeartRate ?? h, h)
+                heartRateSum += h
+                sampleCount += 1
+                hrTicks.append(HrTick(ts: Int64(rec.unix), bpm: Int32(h)))
+            }
+            for rr in rec.rrIntervals where (300...2000).contains(Int(rr)) {
+                rrU16.append(rr)
+                latestRRMilliseconds = Int(rr)
+                rrWindow.append(Int(rr))
+            }
+            if let pct = rec.spo2Pct, (70...100).contains(Int(pct)) {
+                spo2Vals.append(Double(pct))
+            }
+            if let temp = rec.skinTempC, temp.isFinite, (25...42).contains(temp) {
+                tempVals.append(Double(temp))
+            }
+            if let st = rec.steps, st > 0 {
+                totalSteps += Int(st)
+            }
+            if let g = rec.dynamicAccelerationG, g.isFinite, g >= 0, g < 32 {
+                peakMotionG = max(peakMotionG ?? 0, Double(g))
+            }
+            if let sleep = rec.sleepState, sleep > 0 {
+                asleepRecords += 1
+            }
+        }
+        if rrWindow.count > Self.maxRRWindow {
+            rrWindow.removeFirst(rrWindow.count - Self.maxRRWindow)
+        }
+        if !spo2Vals.isEmpty {
+            spo2Percent = spo2Vals.reduce(0, +) / Double(spo2Vals.count)
+        }
+        if !tempVals.isEmpty {
+            skinTempC = tempVals.reduce(0, +) / Double(tempVals.count)
+        }
+        if totalSteps > 0 {
+            steps = (steps ?? 0) + totalSteps
+        }
+        if asleepRecords > 0 {
+            // Historical v18 records are ~1 second each; convert asleep record count to hours.
+            let hrs = Double(asleepRecords) / 3600.0
+            if hrs >= 0.1 { sleepHours = max(sleepHours ?? 0, hrs) }
+        }
+        if rrU16.count >= 5 {
+            if let stress = WhoopRS.stressIndex(rrMs: rrU16.map { Double($0) }), stress.isFinite {
+                stressScore = stress
+            }
+        }
+        if hrTicks.count >= 10 {
+            let rhr = Double(minHeartRate ?? 55)
+            if let strain = WhoopRS.strainScore(
+                hr: hrTicks,
+                maxHr: nil,
+                restingHr: rhr,
+                method: .edwards,
+                sex: "male",
+                denominator: WhoopRS.strainDefaultDenominator()
+            ), strain.isFinite {
+                strainScore = strain
+            }
+        }
+        updatedAt = now
+    }
+
     public var hasSyncableData: Bool {
         latestHeartRate != nil || batteryPercent != nil || peakMotionG != nil
+            || spo2Percent != nil || skinTempC != nil || steps != nil || strainScore != nil
     }
 
     /// Build `log-write` `health_metrics` rows matching `^[a-z0-9_]{2,40}$`.
@@ -222,6 +313,12 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         if let sdnn = hrvSdnnMs { add("whoop_hrv_sdnn_ms", sdnn, unit: "ms") }
         if let bat = batteryPercent { add("whoop_battery_pct", Double(bat), unit: "%") }
         if let motion = peakMotionG { add("whoop_motion_g", motion, unit: "g") }
+        if let spo2 = spo2Percent { add("whoop_spo2_pct", spo2, unit: "%") }
+        if let temp = skinTempC { add("whoop_skin_temp_c", temp, unit: "C") }
+        if let st = steps { add("whoop_steps", Double(st), unit: "steps") }
+        if let stress = stressScore { add("whoop_stress", stress, unit: "score") }
+        if let strain = strainScore { add("whoop_strain", strain, unit: "score") }
+        if let sleep = sleepHours { add("whoop_sleep_hours", sleep, unit: "h") }
         return rows
     }
 }

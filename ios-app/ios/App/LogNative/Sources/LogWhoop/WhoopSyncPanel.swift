@@ -66,6 +66,7 @@ private struct WhoopSyncPanelBody: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                .disabled(client.isOffloading)
                 .accessibilityIdentifier("whoop.connect")
 
                 if client.summary.hasSyncableData {
@@ -76,9 +77,27 @@ private struct WhoopSyncPanelBody: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
-                    .disabled(client.isSyncing)
+                    .disabled(client.isSyncing || client.isOffloading)
                     .accessibilityIdentifier("whoop.sync")
                 }
+            }
+
+            Button {
+                client.offloadHistory()
+            } label: {
+                Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(client.isOffloading)
+            .accessibilityIdentifier("whoop.offload")
+
+            if let offloadMsg = client.offloadStatus {
+                Text(offloadMsg)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
 
             if client.isActive {
@@ -242,28 +261,47 @@ private struct WhoopSyncPanelBody: View {
     }
 
     private var metricsRow: some View {
-        HStack(spacing: 14) {
-            metricCell(
-                label: "HR",
-                value: client.latestReading.map { "\($0.heartRate)" } ?? client.summary.latestHeartRate.map { "\($0)" } ?? "—",
-                unit: "bpm"
-            )
-            metricCell(
-                label: "HRV",
-                value: client.summary.hrvRmssdMs.map { "\(Int($0.rounded()))" } ?? "—",
-                unit: "ms"
-            )
-            metricCell(
-                label: "SDNN",
-                value: client.summary.hrvSdnnMs.map { "\(Int($0.rounded()))" } ?? "—",
-                unit: "ms"
-            )
-            metricCell(
-                label: "Range",
-                value: rangeText,
-                unit: "bpm"
-            )
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                metricCell(
+                    label: "HR",
+                    value: client.latestReading.map { "\($0.heartRate)" } ?? client.summary.latestHeartRate.map { "\($0)" } ?? "—",
+                    unit: "bpm"
+                )
+                metricCell(
+                    label: "HRV",
+                    value: client.summary.hrvRmssdMs.map { "\(Int($0.rounded()))" } ?? "—",
+                    unit: "ms"
+                )
+                metricCell(
+                    label: "SDNN",
+                    value: client.summary.hrvSdnnMs.map { "\(Int($0.rounded()))" } ?? "—",
+                    unit: "ms"
+                )
+                metricCell(
+                    label: "Range",
+                    value: rangeText,
+                    unit: "bpm"
+                )
+                Spacer(minLength: 0)
+            }
+            if client.summary.spo2Percent != nil || client.summary.skinTempC != nil || client.summary.strainScore != nil || client.summary.steps != nil {
+                HStack(spacing: 14) {
+                    if let spo2 = client.summary.spo2Percent {
+                        metricCell(label: "SpO₂", value: "\(Int(spo2.rounded()))", unit: "%")
+                    }
+                    if let temp = client.summary.skinTempC {
+                        metricCell(label: "Skin", value: String(format: "%.1f", temp), unit: "°C")
+                    }
+                    if let strain = client.summary.strainScore {
+                        metricCell(label: "Strain", value: String(format: "%.1f", strain), unit: "")
+                    }
+                    if let steps = client.summary.steps {
+                        metricCell(label: "Steps", value: "\(steps)", unit: "")
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .padding(.vertical, 6)
     }

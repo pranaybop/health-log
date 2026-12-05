@@ -53,7 +53,7 @@ public final class WhoopClient {
     public private(set) var errorMessage: String?
     public private(set) var hasSavedStrap = false
 
-    // MARK: - IMU & Haptic Alarm state
+    // MARK: - IMU, Haptic Alarm & whoop-rs Offload state
 
     public private(set) var imuStreaming = false
     public private(set) var latestMotionG: Double?
@@ -61,6 +61,8 @@ public final class WhoopClient {
     public private(set) var alarmBusy = false
     public private(set) var alarmMessage: String?
     public private(set) var lastStrapTapAt: Date?
+    public private(set) var isOffloading = false
+    public private(set) var offloadStatus: String?
 
     /// True when the strap is streaming and the latest sample has a valid on-wrist reading.
     public var isOnWrist: Bool {
@@ -79,6 +81,7 @@ public final class WhoopClient {
 
     private var bleClient: WhoopBleClient?
     private let batteryReader = WhoopBatteryReader()
+    private let offloadClient = WhoopOffloadClient()
     private var connectTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
     private var imuTask: Task<Void, Never>?
@@ -146,9 +149,14 @@ public final class WhoopClient {
             guard let self else { return }
             do {
                 let device: WhoopDevice
-                if let saved = self.savedDevice() {
+                if let saved = self.savedDevice(), !(saved.name?.uppercased().contains("BP") ?? false) {
                     device = saved
                 } else if let discovered = await client.discover() {
+                    if discovered.name?.uppercased().contains("BP") == true {
+                        self.state = .disconnected
+                        self.errorMessage = "Found WHOOP Battery Pack (\(discovered.name ?? "BP")) instead of the strap. Take the battery pack off or move it away, then tap Connect again."
+                        return
+                    }
                     device = discovered
                 } else {
                     self.state = .disconnected
@@ -361,6 +369,47 @@ public final class WhoopClient {
         } catch {
             alarmMessage = "Couldn't stop vibration: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - whoop-rs Historical Offload (SpO2, Skin Temp, Steps, Sleep, Strain, HRV)
+
+    /// Offload stored historical records directly from the bonded WHOOP 5.0 / MG strap
+    /// using `tanarchytan/whoop-rs` (`WhoopCodec`), compute derived metrics, and sync to Supabase.
+    public func offloadHistory() {
+        guard !Self.isDemoLaunch else {
+            errorMessage = "Bluetooth is disabled in demo mode."
+            return
+        }
+        guard !isOffloading else { return }
+        if state != .disconnected {
+            disconnect()
+        }
+        isOffloading = true
+        errorMessage = nil
+        offloadStatus = "Connecting to strap for history offload…"
+        rollDayIfNeeded()
+
+        offloadClient.startOffload(
+            onProgress: { [weak self] count in
+                self?.offloadStatus = "Decoded \(count) strap records…"
+            },
+            onFinish: { [weak self] result in
+                guard let self else { return }
+                self.isOffloading = false
+                switch result {
+                case .success(let records):
+                    self.rollDayIfNeeded()
+                    self.summary.applyOffload(records: records)
+                    self.hasUnsyncedChanges = true
+                    self.persistSummary()
+                    self.offloadStatus = "Offloaded \(records.count) records via whoop-rs."
+                    Task { _ = await self.syncNow(manual: true) }
+                case .failure(let err):
+                    self.offloadStatus = nil
+                    self.errorMessage = err.localizedDescription
+                }
+            }
+        )
     }
 
     // MARK: - Supabase sync
