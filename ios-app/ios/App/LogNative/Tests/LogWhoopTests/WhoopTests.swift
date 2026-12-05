@@ -204,4 +204,22 @@ final class WhoopTests: XCTestCase {
         XCTAssertGreaterThan(recovery.rhrDelta ?? 0, 4.0)
         XCTAssertLessThan(recovery.hrvDelta ?? 0, -8.0)
     }
+
+    func testSensorPriorityCombineModes() {
+        let blended = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .autoBlend)
+        XCTAssertEqual(blended?.value, 60)
+        XCTAssertEqual(blended?.source, "Blended")
+
+        let whoopFirst = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .whoopFirst)
+        XCTAssertEqual(whoopFirst?.value, 70)
+        XCTAssertEqual(whoopFirst?.source, "WHOOP")
+
+        let watchFirst = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .watchFirst)
+        XCTAssertEqual(watchFirst?.value, 50)
+        XCTAssertEqual(watchFirst?.source, "Watch")
+
+        let fallback = LogPreferences.combine(watch: nil, whoop: 70, blend: true, priority: .watchFirst)
+        XCTAssertEqual(fallback?.value, 70)
+        XCTAssertEqual(fallback?.source, "WHOOP")
+    }
 }

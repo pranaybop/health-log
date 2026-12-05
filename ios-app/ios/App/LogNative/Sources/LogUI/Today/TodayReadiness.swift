@@ -148,8 +148,16 @@ private struct SignalMeter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(part.label).font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                if let src = part.source, src == "WHOOP" || src == "Blended" {
+                    Text(src)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(LogColor.accent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(LogColor.accent.opacity(0.12), in: Capsule())
+                }
                 Spacer(minLength: 4)
                 Text(value).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(LogColor.ink)
             }

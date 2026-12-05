@@ -108,15 +108,29 @@ public struct TrendsScreen: View {
 }
 
 /// The section chips: a sideways-scrolling row that keeps the chosen one in view.
+/// When Focused Trends is enabled in Settings, shows the core sections and tucks
+/// secondary sections into a compact menu to cut tab-bar clutter.
 struct TrSectionPicker: View {
     var active: String
     var onPick: (String) -> Void
+
+    private static let primaryIds: Set<String> = ["summary", "weight", "food", "meds", "body", "biology"]
+
+    private var visibleSections: [TrSection] {
+        guard LogPreferences.shared.focusedTrends else { return TrSection.all }
+        return TrSection.all.filter { Self.primaryIds.contains($0.id) || $0.id == active }
+    }
+
+    private var overflowSections: [TrSection] {
+        guard LogPreferences.shared.focusedTrends else { return [] }
+        return TrSection.all.filter { !Self.primaryIds.contains($0.id) && $0.id != active }
+    }
 
     var body: some View {
         ScrollViewReader { p in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(TrSection.all) { s in
+                    ForEach(visibleSections) { s in
                         Button { onPick(s.id) } label: {
                             Text(s.label)
                                 .font(.subheadline.weight(.semibold))
@@ -128,6 +142,26 @@ struct TrSectionPicker: View {
                         .buttonStyle(.plain)
                         .id("chip-\(s.id)")
                         .accessibilityAddTraits(s.id == active ? [.isSelected] : [])
+                    }
+                    if !overflowSections.isEmpty {
+                        Menu {
+                            ForEach(overflowSections) { s in
+                                Button(s.label) { onPick(s.id) }
+                            }
+                            Divider()
+                            Button("Show all tabs") { LogPreferences.shared.focusedTrends = false }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("More")
+                                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(LogColor.ink2)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(LogColor.surface, in: Capsule())
+                        }
+                        .accessibilityIdentifier("trends.moreMenu")
                     }
                 }
                 .padding(.vertical, 2)

@@ -53,6 +53,7 @@ public struct LogScreen: View {
                     .accessibilityAddTraits(.isHeader)
                     .id("settings")
                 ReminderSettingsCard().id("reminders")
+                CustomizeSettingsCard().id("customize")
                 LogCard("Apple Health") {
                     Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
                     HealthSyncPanel()

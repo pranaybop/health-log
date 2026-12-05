@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 import LogCore
 
-/// Settings panel for connecting a WHOOP 5.0 / MG strap, viewing live telemetry
-/// (HR, RMSSD/SDNN HRV, battery, 6-axis IMU motion), configuring haptic alarms,
-/// and syncing daily WHOOP readings to Supabase (`log.health_metrics`).
+/// Decluttered Settings panel for WHOOP 5.0 / MG: keeps status, live HR/HRV, Connect/Sync,
+/// and Auto-offload at the top, and tucks secondary strap controls & diagnostics into one
+/// collapsed disclosure group.
 public struct WhoopSyncPanel: View {
     public init() {}
 
@@ -28,8 +28,7 @@ private enum WhoopPanelStyle {
 
 private struct WhoopSyncPanelBody: View {
     let client: WhoopClient
-    @State private var showSetupHelp = false
-    @State private var showAlarmControls = false
+    @State private var showControls = false
     @State private var alarmPickerDate = Calendar.current.date(byAdding: .hour, value: 8, to: Date()) ?? Date()
 
     var body: some View {
@@ -82,17 +81,6 @@ private struct WhoopSyncPanelBody: View {
                 }
             }
 
-            Button {
-                client.offloadHistory()
-            } label: {
-                Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(client.isOffloading)
-            .accessibilityIdentifier("whoop.offload")
-
             Toggle(isOn: Binding(
                 get: { client.autoOffloadEnabled },
                 set: { client.autoOffloadEnabled = $0 }
@@ -107,45 +95,69 @@ private struct WhoopSyncPanelBody: View {
             }
             .accessibilityIdentifier("whoop.autoOffload")
 
-            if let offloadMsg = client.offloadStatus {
+            if let error = client.errorMessage {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(WhoopPanelStyle.errorInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("whoop.error")
+            } else if let offloadMsg = client.offloadStatus {
                 Text(offloadMsg)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            } else if let msg = client.syncMessage {
+                Text(msg)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let synced = client.lastSyncedAt {
+                Text("Last synced \(LogTime.time(synced))")
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
 
-            if client.isActive {
-                HStack(spacing: 8) {
+            DisclosureGroup("Strap controls & diagnostics", isExpanded: $showControls) {
+                VStack(alignment: .leading, spacing: 10) {
                     Button {
-                        client.toggleImuStreaming()
+                        client.offloadHistory()
                     } label: {
-                        Label(
-                            client.imuStreaming ? "Stop 6-axis IMU" : "Start 6-axis IMU",
-                            systemImage: client.imuStreaming ? "waveform.path.ecg" : "gyroscope"
-                        )
-                        .font(.footnote.weight(.medium))
+                        Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .controlSize(.regular)
+                    .disabled(client.isOffloading)
+                    .accessibilityIdentifier("whoop.offload")
 
-                    if let g = client.latestMotionG {
-                        Text(String(format: "%.2fg", g))
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Buzz") { client.buzzStrap() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    Button("HR Broadcast") { client.enableHRBroadcast() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    Spacer()
-                }
+                    if client.isActive {
+                        HStack(spacing: 8) {
+                            Button(client.imuStreaming ? "Stop IMU" : "6-axis IMU") {
+                                client.toggleImuStreaming()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
 
-                DisclosureGroup(alarmDisclosureTitle, isExpanded: $showAlarmControls) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        DatePicker("Wake time", selection: $alarmPickerDate, displayedComponents: [.date, .hourAndMinute])
-                            .font(.footnote)
+                            Button("Buzz") { client.buzzStrap() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                            Button("HR Broadcast") { client.enableHRBroadcast() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Spacer()
+                        }
+
+                        if let g = client.latestMotionG {
+                            Text(String(format: "Live motion: %.2fg", g))
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+
+                        DatePicker("Haptic wake alarm", selection: $alarmPickerDate, displayedComponents: [.date, .hourAndMinute])
+                            .font(.caption)
                         HStack(spacing: 8) {
                             Button("Set alarm") {
                                 Task { await client.setAlarm(at: alarmPickerDate) }
@@ -170,60 +182,34 @@ private struct WhoopSyncPanelBody: View {
                             .controlSize(.small)
                             .disabled(client.alarmBusy)
                         }
-                        if let msg = client.alarmMessage {
-                            Text(msg)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
                     }
-                    .padding(.top, 4)
+
+                    if let msg = client.alarmMessage {
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let debug = client.lastSampleDebug, client.isActive {
+                        Text(debug)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text("Keep your WHOOP 5.0 paired in the official WHOOP app on this iPhone so iOS shares the encrypted Bluetooth bond with Log.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if client.hasSavedStrap && client.state == .disconnected {
+                        Button("Forget saved strap", role: .destructive) {
+                            client.forgetStrap()
+                        }
+                        .font(.footnote)
+                        .accessibilityIdentifier("whoop.forget")
+                    }
                 }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-            }
-
-            if let error = client.errorMessage {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(WhoopPanelStyle.errorInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("whoop.error")
-            } else if let msg = client.syncMessage {
-                Text(msg)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let synced = client.lastSyncedAt {
-                Text("Last synced \(LogTime.time(synced))")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-
-            if let debug = client.lastSampleDebug, client.isActive {
-                Text(debug)
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-
-            if client.hasSavedStrap && client.state == .disconnected {
-                Button("Forget saved strap", role: .destructive) {
-                    client.forgetStrap()
-                }
-                .font(.footnote)
-                .accessibilityIdentifier("whoop.forget")
-            }
-
-            DisclosureGroup("Pairing & bonding tips", isExpanded: $showSetupHelp) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("• Keep your WHOOP 5.0 paired in the official WHOOP app on this iPhone (do not unpair it). iOS shares the encrypted bond with Log.")
-                    Text("• If the strap is flashing blue, it is unpaired and won't stream HR over iOS CoreBluetooth — re-pair it in the WHOOP app first, wear it, then tap Connect here.")
-                    Text("• Live HR, R-R intervals (RMSSD & SDNN HRV), battery, 6-axis IMU motion, and haptic alarms work directly over BLE.")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
+                .padding(.top, 6)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.secondary)
@@ -232,16 +218,9 @@ private struct WhoopSyncPanelBody: View {
 
     private var autoOffloadSubtitle: String {
         if let last = client.lastOffloadAt {
-            return "Runs automatically on open & hourly in background · last \(LogTime.time(last))"
+            return "On open & hourly in background · last \(LogTime.time(last))"
         }
-        return "Runs automatically on app open & hourly in background."
-    }
-
-    private var alarmDisclosureTitle: String {
-        if let d = client.scheduledAlarmDate {
-            return "Haptic alarm · \(LogTime.time(d))"
-        }
-        return "Haptic alarm"
+        return "On app open & hourly in background."
     }
 
     private var statusTitle: String {
@@ -301,35 +280,16 @@ private struct WhoopSyncPanelBody: View {
                     unit: "ms"
                 )
                 metricCell(
-                    label: "SDNN",
-                    value: client.summary.hrvSdnnMs.map { "\(Int($0.rounded()))" } ?? "—",
-                    unit: "ms"
-                )
-                metricCell(
                     label: "Range",
                     value: rangeText,
                     unit: "bpm"
                 )
+                if let stress = client.summary.stressScore {
+                    metricCell(label: "Stress", value: String(format: "%.1f", stress), unit: "")
+                }
                 Spacer(minLength: 0)
             }
-            if client.summary.stressScore != nil || client.summary.hrvPnn50Pct != nil || client.summary.respiratoryRate != nil || client.summary.estimatedVo2Max != nil {
-                HStack(spacing: 14) {
-                    if let stress = client.summary.stressScore {
-                        metricCell(label: "Stress", value: String(format: "%.1f", stress), unit: "")
-                    }
-                    if let pnn50 = client.summary.hrvPnn50Pct {
-                        metricCell(label: "pNN50", value: "\(Int(pnn50.rounded()))", unit: "%")
-                    }
-                    if let resp = client.summary.respiratoryRate {
-                        metricCell(label: "Breath", value: String(format: "%.1f", resp), unit: "/m")
-                    }
-                    if let vo2 = client.summary.estimatedVo2Max {
-                        metricCell(label: "VO₂", value: String(format: "%.0f", vo2), unit: "")
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            if client.summary.spo2Percent != nil || client.summary.skinTempC != nil || client.summary.strainScore != nil || client.summary.steps != nil {
+            if client.summary.spo2Percent != nil || client.summary.skinTempC != nil || client.summary.strainScore != nil || client.summary.respiratoryRate != nil {
                 HStack(spacing: 14) {
                     if let spo2 = client.summary.spo2Percent {
                         metricCell(label: "SpO₂", value: "\(Int(spo2.rounded()))", unit: "%")
@@ -337,11 +297,11 @@ private struct WhoopSyncPanelBody: View {
                     if let temp = client.summary.skinTempC {
                         metricCell(label: "Skin", value: String(format: "%.1f", temp), unit: "°C")
                     }
+                    if let resp = client.summary.respiratoryRate {
+                        metricCell(label: "Breath", value: String(format: "%.1f", resp), unit: "/m")
+                    }
                     if let strain = client.summary.strainScore {
                         metricCell(label: "Strain", value: String(format: "%.1f", strain), unit: "")
-                    }
-                    if let steps = client.summary.steps {
-                        metricCell(label: "Steps", value: "\(steps)", unit: "")
                     }
                     Spacer(minLength: 0)
                 }
