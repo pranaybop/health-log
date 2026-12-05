@@ -41,10 +41,21 @@ private struct WhoopSyncPanelBody: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if let battery = client.summary.batteryPercent {
-                    Label("\(battery)%", systemImage: batteryIcon(battery))
+                    HStack(spacing: 6) {
+                        Label(
+                            client.summary.isCharging ? "\(battery)% · Charging" : "\(battery)%",
+                            systemImage: batteryIcon(battery, charging: client.summary.isCharging)
+                        )
                         .font(.footnote.weight(.medium))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(client.summary.isCharging ? WhoopPanelStyle.liveInk : .secondary)
+                        if let pack = client.summary.packBatteryPercent {
+                            Text("Pack \(pack)%")
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
 
@@ -335,7 +346,8 @@ private struct WhoopSyncPanelBody: View {
         }
     }
 
-    private func batteryIcon(_ pct: Int) -> String {
+    private func batteryIcon(_ pct: Int, charging: Bool) -> String {
+        if charging { return "battery.100.bolt" }
         switch pct {
         case 80...100: return "battery.100"
         case 55..<80: return "battery.75"

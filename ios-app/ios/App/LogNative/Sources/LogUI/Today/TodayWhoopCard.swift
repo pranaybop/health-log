@@ -27,10 +27,21 @@ struct TodayWhoopCard: View {
                 badge
                 Spacer()
                 if let battery = batteryPercent {
-                    Label("\(battery)%", systemImage: batteryIcon(battery))
+                    HStack(spacing: 6) {
+                        Label(
+                            isCharging ? "\(battery)% · Charging" : "\(battery)%",
+                            systemImage: batteryIcon(battery, charging: isCharging)
+                        )
                         .font(.footnote.weight(.medium))
                         .monospacedDigit()
-                        .foregroundStyle(LogColor.ink2)
+                        .foregroundStyle(isCharging ? LogColor.goodInk : LogColor.ink2)
+                        if let pack = packBatteryPercent {
+                            Text("Pack \(pack)%")
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(LogColor.ink2)
+                        }
+                    }
                 }
             }
 
@@ -105,6 +116,17 @@ struct TodayWhoopCard: View {
             return b
         }
         return Self.syncedValue("whoop_battery_pct", on: dayKey, in: dashboard).map { Int($0.rounded()) }
+    }
+
+    private var isCharging: Bool {
+        client.summary.day == dayKey && client.summary.isCharging
+    }
+
+    private var packBatteryPercent: Int? {
+        if client.summary.day == dayKey, let p = client.summary.packBatteryPercent {
+            return p
+        }
+        return Self.syncedValue("whoop_pack_battery_pct", on: dayKey, in: dashboard).map { Int($0.rounded()) }
     }
 
     private var spo2Value: Double? {
@@ -205,7 +227,8 @@ struct TodayWhoopCard: View {
         }
     }
 
-    private func batteryIcon(_ pct: Int) -> String {
+    private func batteryIcon(_ pct: Int, charging: Bool) -> String {
+        if charging { return "battery.100.bolt" }
         switch pct {
         case 80...100: return "battery.100"
         case 55..<80: return "battery.75"

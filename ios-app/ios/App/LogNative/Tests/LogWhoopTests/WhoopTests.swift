@@ -84,6 +84,8 @@ final class WhoopTests: XCTestCase {
             summary.record(WhoopReading(timestamp: now, receivedAt: now, heartRate: hr, rrMilliseconds: rr, flag: 2))
         }
         summary.recordBattery(84, at: now)
+        summary.recordPackBattery(92, at: now)
+        summary.recordCharging(true, at: now)
         summary.recordMotionG(0.42, at: now)
 
         XCTAssertEqual(summary.latestHeartRate, 71)
@@ -91,6 +93,8 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(summary.maxHeartRate, 75)
         XCTAssertEqual(summary.avgHeartRate ?? 0, 72.5, accuracy: 0.01)
         XCTAssertEqual(summary.batteryPercent, 84)
+        XCTAssertEqual(summary.packBatteryPercent, 92)
+        XCTAssertTrue(summary.isCharging)
         XCTAssertEqual(summary.hrvRmssdMs ?? 0, 20.0, accuracy: 0.01)
         XCTAssertEqual(summary.hrvSdnnMs ?? 0, 10.0, accuracy: 0.01)
 
@@ -103,6 +107,7 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(byMetric["whoop_hrv_rmssd_ms"], 20.0)
         XCTAssertEqual(byMetric["whoop_hrv_sdnn_ms"], 10.0)
         XCTAssertEqual(byMetric["whoop_battery_pct"], 84)
+        XCTAssertEqual(byMetric["whoop_pack_battery_pct"], 92)
         XCTAssertEqual(byMetric["whoop_motion_g"], 0.4)
 
         // Every metric name must satisfy log.health_metrics CHECK (metric ~ '^[a-z0-9_]{2,40}$').
