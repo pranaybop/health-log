@@ -1,0 +1,116 @@
+import XCTest
+import Whoop5Protocol
+@testable import LogWhoop
+
+final class WhoopTests: XCTestCase {
+
+    private func hexData(_ hex: String) -> Data {
+        let clean = hex.filter { !$0.isWhitespace }
+        var bytes: [UInt8] = []
+        var idx = clean.startIndex
+        while idx < clean.endIndex {
+            let next = clean.index(idx, offsetBy: 2)
+            bytes.append(UInt8(clean[idx..<next], radix: 16)!)
+            idx = next
+        }
+        return Data(bytes)
+    }
+
+    func testDeviceFamilyDetection() {
+        XCTAssertEqual(
+            DeviceFamily.detect(fromServiceUUIDs: ["fd4b0001-cce1-4033-93ce-002d5875f58a"]),
+            .whoop5
+        )
+        XCTAssertEqual(
+            DeviceFamily.detect(fromServiceUUIDs: ["61080001-8d6d-82b8-614a-1c8cb0f8dcc6"]),
+            .whoop4
+        )
+        XCTAssertNil(DeviceFamily.detect(fromServiceUUIDs: ["180d"]))
+    }
+
+    func testBatteryFixturesFromRealHardware() {
+        var processor = WhoopFrameProcessor()
+        // Captured WHOOP 5.0 0x1A battery frames from rudra5417/whoop5-protocol: 41% and 45%.
+        let frame41 = hexData("aa0110000100208124021a040129000000000000d5a361c3")
+        let frame45 = hexData("aa01100001002081244a1a02012d000000000000e606bf28")
+
+        // Split across two BLE notifications to verify reassembly.
+        XCTAssertTrue(processor.ingestFramed(frame41.prefix(10)).isEmpty)
+        XCTAssertEqual(processor.ingestFramed(frame41.dropFirst(10)), [.battery(41)])
+        XCTAssertEqual(processor.ingestFramed(frame45), [.battery(45)])
+    }
+
+    func testRealtimePacketDecodingAndOffWristFlag() {
+        // Captured WHOOP 5.0 0x28 packet (HR 81, flag 2, R-R 708 ms).
+        let packetBytes = [UInt8](hexData("28021070b06a0a375102c402bf020000000001003ce5fab7"))
+        let live = Whoop5Wire.Realtime(packet: packetBytes)
+        XCTAssertNotNil(live)
+        XCTAssertEqual(live?.heartRate, 81)
+        XCTAssertEqual(live?.flag, 2)
+        XCTAssertEqual(live?.valid, true)
+        XCTAssertEqual(live?.rrMilliseconds, 708)
+
+        // Wrap in a valid WHOOP 5.0 frame and feed through WhoopFrameProcessor.
+        var payload = Array(packetBytes.prefix(20))
+        payload += Whoop5Wire.littleEndian32(Whoop5Wire.crc32IEEE(payload))
+        let framed = Whoop5Wire.wrap(payload)
+        var processor = WhoopFrameProcessor()
+        let events = processor.ingestFramed(framed)
+        XCTAssertEqual(events.count, 1)
+        if case .realtime(let r) = events.first {
+            XCTAssertEqual(r.heartRate, 81)
+            XCTAssertEqual(r.rrMilliseconds, 708)
+            XCTAssertTrue(r.valid)
+        } else {
+            XCTFail("Expected .realtime event")
+        }
+    }
+
+    func testDailySummaryRMSSDAndMetricsPayload() {
+        var summary = WhoopDailySummary(day: "2026-12-04")
+        let now = Date()
+
+        // Off-wrist (flag 0) sample must be ignored for daily aggregation.
+        summary.record(WhoopReading(timestamp: now, receivedAt: now, heartRate: 99, rrMilliseconds: 600, flag: 0))
+        XCTAssertNil(summary.latestHeartRate)
+        XCTAssertEqual(summary.sampleCount, 0)
+
+        // Record 6 valid samples with known R-R intervals: diffs = +20, -20, +20, -20, +20 -> RMSSD = 20.0 ms.
+        let rrs = [800, 820, 800, 820, 800, 820]
+        let hrs = [72, 70, 75, 74, 73, 71]
+        for (hr, rr) in zip(hrs, rrs) {
+            summary.record(WhoopReading(timestamp: now, receivedAt: now, heartRate: hr, rrMilliseconds: rr, flag: 2))
+        }
+        summary.recordBattery(84, at: now)
+
+        XCTAssertEqual(summary.latestHeartRate, 71)
+        XCTAssertEqual(summary.minHeartRate, 70)
+        XCTAssertEqual(summary.maxHeartRate, 75)
+        XCTAssertEqual(summary.batteryPercent, 84)
+        XCTAssertEqual(summary.hrvRmssdMs ?? 0, 20.0, accuracy: 0.01)
+
+        let rows = summary.healthMetricsPayload()
+        let byMetric = Dictionary(uniqueKeysWithValues: rows.map { ($0["metric"] as! String, $0["value"] as! Double) })
+        XCTAssertEqual(byMetric["whoop_hr_bpm"], 71)
+        XCTAssertEqual(byMetric["whoop_min_hr_bpm"], 70)
+        XCTAssertEqual(byMetric["whoop_max_hr_bpm"], 75)
+        XCTAssertEqual(byMetric["whoop_hrv_rmssd_ms"], 20.0)
+        XCTAssertEqual(byMetric["whoop_battery_pct"], 84)
+
+        // Every metric name must satisfy log.health_metrics CHECK (metric ~ '^[a-z0-9_]{2,40}$').
+        let regex = try! NSRegularExpression(pattern: "^[a-z0-9_]{2,40}$")
+        for key in byMetric.keys {
+            let range = NSRange(key.startIndex..., in: key)
+            XCTAssertNotNil(regex.firstMatch(in: key, range: range), "Invalid metric key: \(key)")
+        }
+    }
+
+    func testStandardHeartRateFallbackParser() {
+        // 8-bit HR (76 bpm) + R-R interval (819 -> ~800 ms).
+        let data = Data([0x10, 76, 0x33, 0x03])
+        let reading = WhoopFrameProcessor.parseStandardHeartRate(data)
+        XCTAssertEqual(reading?.heartRate, 76)
+        XCTAssertEqual(reading?.rrMilliseconds, 800)
+        XCTAssertEqual(reading?.valid, true)
+    }
+}

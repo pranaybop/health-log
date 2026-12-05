@@ -1,0 +1,168 @@
+import SwiftUI
+import LogCore
+import LogWhoop
+
+/// Compact live WHOOP 5.0 card shown on Today when the strap is connected or has
+/// readings recorded/synced for today.
+struct TodayWhoopCard: View {
+    let dashboard: Dashboard
+    let dayKey: String
+
+    private var client: WhoopClient { WhoopClient.shared }
+
+    /// Whether the card should be shown on Today.
+    static func shows(dashboard: Dashboard, dayKey: String) -> Bool {
+        let client = WhoopClient.shared
+        if client.state != .disconnected || (client.summary.day == dayKey && client.summary.hasSyncableData) {
+            return true
+        }
+        return syncedValue("whoop_hr_bpm", on: dayKey, in: dashboard) != nil
+            || syncedValue("whoop_hrv_rmssd_ms", on: dayKey, in: dashboard) != nil
+    }
+
+    var body: some View {
+        LogCard("WHOOP 5.0") {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                badge
+                Spacer()
+                if let battery = batteryPercent {
+                    Label("\(battery)%", systemImage: batteryIcon(battery))
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+
+            HStack(spacing: 18) {
+                stat(label: "Heart rate", value: hrText, unit: "bpm")
+                stat(label: "HRV (RMSSD)", value: hrvText, unit: "ms")
+                if let range = rangeText {
+                    stat(label: "Range", value: range, unit: "bpm")
+                }
+                Spacer(minLength: 0)
+            }
+
+            if let note = footerNote {
+                TodayCaption(note)
+            }
+        }
+        .accessibilityIdentifier("today.whoop")
+    }
+
+    // MARK: - Resolved values (live first, then synced Supabase health_metrics)
+
+    private var liveHR: Int? {
+        if client.state == .connected, let r = client.latestReading {
+            return r.heartRate
+        }
+        if client.summary.day == dayKey, let hr = client.summary.latestHeartRate {
+            return hr
+        }
+        return Self.syncedValue("whoop_hr_bpm", on: dayKey, in: dashboard).map { Int($0.rounded()) }
+    }
+
+    private var hrvMs: Double? {
+        if client.summary.day == dayKey, let hrv = client.summary.hrvRmssdMs {
+            return hrv
+        }
+        return Self.syncedValue("whoop_hrv_rmssd_ms", on: dayKey, in: dashboard)
+    }
+
+    private var batteryPercent: Int? {
+        if client.summary.day == dayKey, let b = client.summary.batteryPercent {
+            return b
+        }
+        return Self.syncedValue("whoop_battery_pct", on: dayKey, in: dashboard).map { Int($0.rounded()) }
+    }
+
+    private var rangeText: String? {
+        if client.summary.day == dayKey,
+           let lo = client.summary.minHeartRate,
+           let hi = client.summary.maxHeartRate {
+            return "\(lo)–\(hi)"
+        }
+        if let lo = Self.syncedValue("whoop_min_hr_bpm", on: dayKey, in: dashboard),
+           let hi = Self.syncedValue("whoop_max_hr_bpm", on: dayKey, in: dashboard) {
+            return "\(Int(lo.rounded()))–\(Int(hi.rounded()))"
+        }
+        return nil
+    }
+
+    private var hrText: String { liveHR.map { "\($0)" } ?? "—" }
+    private var hrvText: String { hrvMs.map { "\(Int($0.rounded()))" } ?? "—" }
+
+    @ViewBuilder
+    private var badge: some View {
+        switch client.state {
+        case .connected:
+            let label = client.isOnWrist ? "Live" : "Off-wrist"
+            let fg = client.isOnWrist ? LogColor.goodInk : LogColor.warnInk
+            let bg = client.isOnWrist ? LogColor.goodSoft : LogColor.warnSoft
+            Text(label)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(fg)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(bg, in: Capsule())
+        case .scanning, .connecting, .handshaking:
+            Text(client.state.label)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LogColor.ink2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(LogColor.surface2, in: Capsule())
+        case .disconnected:
+            Text("Synced today")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LogColor.ink2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(LogColor.surface2, in: Capsule())
+        }
+    }
+
+    private var footerNote: String? {
+        if let err = client.errorMessage { return err }
+        if client.state == .connected, let r = client.latestReading, !r.valid {
+            return "Strap is off-wrist (flag 0). Link stays active; readings resume once worn."
+        }
+        if let synced = client.lastSyncedAt {
+            return "Last synced \(LogTime.time(synced))."
+        }
+        return nil
+    }
+
+    private func stat(label: String, value: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(LogColor.ink2)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.title2.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(LogColor.ink)
+                if value != "—" {
+                    Text(unit)
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+        }
+    }
+
+    private func batteryIcon(_ pct: Int) -> String {
+        switch pct {
+        case 80...100: return "battery.100"
+        case 55..<80: return "battery.75"
+        case 30..<55: return "battery.50"
+        case 10..<30: return "battery.25"
+        default: return "battery.0"
+        }
+    }
+
+    private static func syncedValue(_ metric: String, on dayKey: String, in dashboard: Dashboard) -> Double? {
+        guard let series = dashboard.healthMetrics[metric] else { return nil }
+        return series.last(where: { $0.day == dayKey })?.value
+    }
+}
