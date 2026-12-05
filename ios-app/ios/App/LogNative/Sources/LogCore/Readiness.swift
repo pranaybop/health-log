@@ -30,6 +30,8 @@ public enum Readiness {
         public var z: Double
         public var weight: Double
         public var unit: String
+        /// Optional sensor source label ("Watch", "WHOOP", or "Blended").
+        public var source: String? = nil
     }
 
     public struct Day: Hashable, Sendable, Identifiable {
@@ -94,12 +96,12 @@ public enum Readiness {
         let window = (1...28).map { LogTime.shift(key, -$0) }
         var parts: [Part] = []
 
-        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double)) {
-            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit))
+        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double), source: String? = nil) {
+            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit, source: source))
         }
-        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double) {
+        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double, source: String? = nil) {
             guard let v = value, let r = robustZ(v, base: base, higherIsBetter: up, minSpread: minSpread) else { return }
-            append(id, label, unit, v, r)
+            append(id, label, unit, v, r, source: source)
         }
         let whoopHRV = metricValues(d, "whoop_hrv_rmssd_ms")
         let whoopRHR = metricValues(d, "whoop_min_hr_bpm")
@@ -107,22 +109,25 @@ public enum Readiness {
         let whoopTempF = metricValues(d, "whoop_skin_temp_c").mapValues { $0 * 9.0 / 5.0 + 32.0 }
         let whoopSpO2 = metricValues(d, "whoop_spo2_pct")
         let whoopResp = metricValues(d, "whoop_resp_rate")
+        let pref = LogPreferences.shared.sensorPriority
 
-        func blendedHRV(_ day: String) -> Double? {
-            switch (h[day]?.hrvMs, whoopHRV[day]) {
-            case let (a?, b?): return (a + b) / 2.0
-            case let (a?, nil): return a
-            case let (nil, b?): return b
-            case (nil, nil): return nil
-            }
+        func blendedHRV(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: h[day]?.hrvMs, whoop: whoopHRV[day], blend: true, priority: pref)
         }
-        func enrichedRHR(_ day: String) -> Double? { h[day]?.restingHr ?? whoopRHR[day] }
-        func enrichedSleep(_ day: String) -> Double? { h[day]?.sleepHours ?? whoopSleep[day] }
+        func enrichedRHR(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: h[day]?.restingHr, whoop: whoopRHR[day], priority: pref)
+        }
+        func enrichedSleep(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: h[day]?.sleepHours, whoop: whoopSleep[day], priority: pref)
+        }
 
-        addValue("hrv", "HRV", "ms", blendedHRV(key), window.compactMap(blendedHRV), up: true, minSpread: 3)
-        addValue("rhr", "Resting HR", "bpm", enrichedRHR(key), window.compactMap(enrichedRHR), up: false, minSpread: 1.5)
+        let hrvToday = blendedHRV(key)
+        addValue("hrv", "HRV", "ms", hrvToday?.value, window.compactMap { blendedHRV($0)?.value }, up: true, minSpread: 3, source: hrvToday?.source)
+        let rhrToday = enrichedRHR(key)
+        addValue("rhr", "Resting HR", "bpm", rhrToday?.value, window.compactMap { enrichedRHR($0)?.value }, up: false, minSpread: 1.5, source: rhrToday?.source)
         guard !parts.isEmpty else { return nil }
-        addValue("sleep", "Sleep", "h", enrichedSleep(key), window.compactMap(enrichedSleep), up: true, minSpread: 0.4)
+        let sleepToday = enrichedSleep(key)
+        addValue("sleep", "Sleep", "h", sleepToday?.value, window.compactMap { enrichedSleep($0)?.value }, up: true, minSpread: 0.4, source: sleepToday?.source)
 
         // Deep + REM, in minutes. Both stages have to be stored; a missing one is not a zero.
         let deep = metricValues(d, "sleep_deep_min")
@@ -131,17 +136,26 @@ public enum Readiness {
             guard let a = deep[day], let b = rem[day] else { return nil }
             return a + b
         }
-        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20)
+        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20, source: "Watch")
 
         let wrist = metricValues(d, "wrist_temp_f")
-        func enrichedTemp(_ day: String) -> Double? { wrist[day] ?? whoopTempF[day] }
-        addValue("temp", "Wrist temp", "°F", enrichedTemp(key), window.compactMap(enrichedTemp), up: false, minSpread: 0.3)
+        func enrichedTemp(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: wrist[day], whoop: whoopTempF[day], priority: pref)
+        }
+        let tempToday = enrichedTemp(key)
+        addValue("temp", "Wrist temp", "°F", tempToday?.value, window.compactMap { enrichedTemp($0)?.value }, up: false, minSpread: 0.3, source: tempToday?.source)
         let breathing = metricValues(d, "respiratory_rate")
-        func enrichedResp(_ day: String) -> Double? { breathing[day] ?? whoopResp[day] }
-        addValue("resp", "Breathing", "/min", enrichedResp(key), window.compactMap(enrichedResp), up: false, minSpread: 0.5)
+        func enrichedResp(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: breathing[day], whoop: whoopResp[day], priority: pref)
+        }
+        let respToday = enrichedResp(key)
+        addValue("resp", "Breathing", "/min", respToday?.value, window.compactMap { enrichedResp($0)?.value }, up: false, minSpread: 0.5, source: respToday?.source)
         let oxygen = metricValues(d, "spo2_avg")
-        func enrichedSpO2(_ day: String) -> Double? { oxygen[day] ?? whoopSpO2[day] }
-        addValue("spo2", "Blood oxygen", "%", enrichedSpO2(key), window.compactMap(enrichedSpO2), up: true, minSpread: 0.8)
+        func enrichedSpO2(_ day: String) -> (value: Double, source: String)? {
+            LogPreferences.combine(watch: oxygen[day], whoop: whoopSpO2[day], priority: pref)
+        }
+        let spo2Today = enrichedSpO2(key)
+        addValue("spo2", "Blood oxygen", "%", spo2Today?.value, window.compactMap { enrichedSpO2($0)?.value }, up: true, minSpread: 0.8, source: spo2Today?.source)
 
         // Load: average of the 3 days before this one vs the 4 weeks before; more = less ready.
         let acute = (1...3).map { loads[LogTime.shift(key, -$0)] ?? 0 }.reduce(0, +) / 3
