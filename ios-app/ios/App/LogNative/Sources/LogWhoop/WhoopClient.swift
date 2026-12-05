@@ -99,6 +99,7 @@ public final class WhoopClient {
     private var imuTask: Task<Void, Never>?
     private var alarmEventTask: Task<Void, Never>?
     private var firstFrameWatchdogTask: Task<Void, Never>?
+    private var lastProprietaryValidAt: Date?
     private var lastAutoSyncAt: Date?
     private var hasUnsyncedChanges = false
 
@@ -274,8 +275,11 @@ public final class WhoopClient {
                     },
                     onStandardHR: { [weak self] reading in
                         guard let self else { return }
-                        // Use standard 2A37 whenever proprietary 0x28 hasn't delivered a valid HR yet.
-                        guard self.latestReading?.valid != true else { return }
+                        // Only defer to proprietary 0x28 when 0x28 delivered a valid HR in the last 3 seconds.
+                        if let last0x28 = self.lastProprietaryValidAt,
+                           Date().timeIntervalSince(last0x28) < 3 {
+                            return
+                        }
                         self.rollDayIfNeeded()
                         self.firstFrameWatchdogTask?.cancel()
                         self.firstFrameWatchdogTask = nil
@@ -314,6 +318,7 @@ public final class WhoopClient {
         cancelTasks()
         batteryReader.stop()
         imuStreaming = false
+        lastProprietaryValidAt = nil
         let client = bleClient
         state = .disconnected
         Task {
@@ -624,6 +629,7 @@ public final class WhoopClient {
         }
 
         if reading.valid {
+            lastProprietaryValidAt = now
             summary.record(reading)
             hasUnsyncedChanges = true
             persistSummary()
