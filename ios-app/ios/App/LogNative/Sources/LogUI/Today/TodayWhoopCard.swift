@@ -104,6 +104,13 @@ struct TodayWhoopCard: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 3)
                 .background(bg, in: Capsule())
+        case .waitingForData:
+            Text("Waiting for data")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LogColor.warnInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(LogColor.warnSoft, in: Capsule())
         case .scanning, .connecting, .handshaking:
             Text(client.state.label)
                 .font(.footnote.weight(.semibold))

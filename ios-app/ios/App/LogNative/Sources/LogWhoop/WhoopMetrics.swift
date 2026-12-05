@@ -115,9 +115,12 @@ public struct WhoopFrameProcessor: Sendable {
 public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var day: String
     public var latestHeartRate: Int?
+    public var latestRRMilliseconds: Int?
     public var minHeartRate: Int?
     public var maxHeartRate: Int?
+    public var heartRateSum: Int
     public var batteryPercent: Int?
+    public var peakMotionG: Double?
     public var sampleCount: Int
     public var rrWindow: [Int]
     public var updatedAt: Date?
@@ -126,6 +129,7 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
 
     public init(day: String) {
         self.day = day
+        self.heartRateSum = 0
         self.sampleCount = 0
         self.rrWindow = []
     }
@@ -137,10 +141,12 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         latestHeartRate = reading.heartRate
         minHeartRate = min(minHeartRate ?? reading.heartRate, reading.heartRate)
         maxHeartRate = max(maxHeartRate ?? reading.heartRate, reading.heartRate)
+        heartRateSum += reading.heartRate
         sampleCount += 1
         updatedAt = reading.receivedAt
 
         if (300...2000).contains(reading.rrMilliseconds) {
+            latestRRMilliseconds = reading.rrMilliseconds
             rrWindow.append(reading.rrMilliseconds)
             if rrWindow.count > Self.maxRRWindow {
                 rrWindow.removeFirst(rrWindow.count - Self.maxRRWindow)
@@ -154,6 +160,18 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         updatedAt = now
     }
 
+    /// Record linear motion magnitude in g (e.g. |sqrt(ax^2+ay^2+az^2) - 1.0|).
+    public mutating func recordMotionG(_ g: Double, at now: Date = Date()) {
+        guard g.isFinite, g >= 0, g < 32 else { return }
+        peakMotionG = max(peakMotionG ?? 0, g)
+        updatedAt = now
+    }
+
+    public var avgHeartRate: Double? {
+        guard sampleCount > 0 else { return nil }
+        return Double(heartRateSum) / Double(sampleCount)
+    }
+
     /// Rolling RMSSD HRV in milliseconds from the recent valid R-R intervals.
     /// Requires at least 5 consecutive plausible intervals (adjacent jump <= 250 ms).
     public var hrvRmssdMs: Double? {
@@ -162,7 +180,6 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         var pairs = 0
         for i in 1..<rrWindow.count {
             let diff = Double(rrWindow[i] - rrWindow[i - 1])
-            // Reject ectopic / motion artifacts where consecutive R-R jumps > 250 ms.
             guard abs(diff) <= 250 else { continue }
             sumSquares += diff * diff
             pairs += 1
@@ -171,8 +188,19 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         return (sumSquares / Double(pairs)).squareRoot()
     }
 
+    /// Rolling SDNN HRV in milliseconds (standard deviation of recent valid R-R intervals).
+    public var hrvSdnnMs: Double? {
+        guard rrWindow.count >= 5 else { return nil }
+        let mean = Double(rrWindow.reduce(0, +)) / Double(rrWindow.count)
+        let variance = rrWindow.reduce(0.0) { acc, rr in
+            let d = Double(rr) - mean
+            return acc + d * d
+        } / Double(rrWindow.count)
+        return variance.squareRoot()
+    }
+
     public var hasSyncableData: Bool {
-        latestHeartRate != nil || batteryPercent != nil
+        latestHeartRate != nil || batteryPercent != nil || peakMotionG != nil
     }
 
     /// Build `log-write` `health_metrics` rows matching `^[a-z0-9_]{2,40}$`.
@@ -189,8 +217,11 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         if let hr = latestHeartRate { add("whoop_hr_bpm", Double(hr), unit: "bpm") }
         if let lo = minHeartRate { add("whoop_min_hr_bpm", Double(lo), unit: "bpm") }
         if let hi = maxHeartRate { add("whoop_max_hr_bpm", Double(hi), unit: "bpm") }
+        if let avg = avgHeartRate { add("whoop_avg_hr_bpm", avg, unit: "bpm") }
         if let hrv = hrvRmssdMs { add("whoop_hrv_rmssd_ms", hrv, unit: "ms") }
+        if let sdnn = hrvSdnnMs { add("whoop_hrv_sdnn_ms", sdnn, unit: "ms") }
         if let bat = batteryPercent { add("whoop_battery_pct", Double(bat), unit: "%") }
+        if let motion = peakMotionG { add("whoop_motion_g", motion, unit: "g") }
         return rows
     }
 }

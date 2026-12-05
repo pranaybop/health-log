@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import LogCore
 
-/// Settings panel for connecting a WHOOP 5.0 / MG strap, viewing live telemetry,
+/// Settings panel for connecting a WHOOP 5.0 / MG strap, viewing live telemetry
+/// (HR, RMSSD/SDNN HRV, battery, 6-axis IMU motion), configuring haptic alarms,
 /// and syncing daily WHOOP readings to Supabase (`log.health_metrics`).
 public struct WhoopSyncPanel: View {
     public init() {}
@@ -28,6 +29,8 @@ private enum WhoopPanelStyle {
 private struct WhoopSyncPanelBody: View {
     let client: WhoopClient
     @State private var showSetupHelp = false
+    @State private var showAlarmControls = false
+    @State private var alarmPickerDate = Calendar.current.date(byAdding: .hour, value: 8, to: Date()) ?? Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +49,7 @@ private struct WhoopSyncPanelBody: View {
                 }
             }
 
-            if client.state == .connected || client.summary.hasSyncableData {
+            if client.isActive || client.summary.hasSyncableData {
                 metricsRow
             }
 
@@ -78,6 +81,68 @@ private struct WhoopSyncPanelBody: View {
                 }
             }
 
+            if client.isActive {
+                HStack(spacing: 8) {
+                    Button {
+                        client.toggleImuStreaming()
+                    } label: {
+                        Label(
+                            client.imuStreaming ? "Stop 6-axis IMU" : "Start 6-axis IMU",
+                            systemImage: client.imuStreaming ? "waveform.path.ecg" : "gyroscope"
+                        )
+                        .font(.footnote.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    if let g = client.latestMotionG {
+                        Text(String(format: "%.2fg", g))
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                DisclosureGroup(alarmDisclosureTitle, isExpanded: $showAlarmControls) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DatePicker("Wake time", selection: $alarmPickerDate, displayedComponents: [.date, .hourAndMinute])
+                            .font(.footnote)
+                        HStack(spacing: 8) {
+                            Button("Set alarm") {
+                                Task { await client.setAlarm(at: alarmPickerDate) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(client.alarmBusy)
+
+                            if client.scheduledAlarmDate != nil {
+                                Button("Clear", role: .destructive) {
+                                    Task { await client.clearAlarm() }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(client.alarmBusy)
+                            }
+
+                            Button("Stop buzz") {
+                                Task { await client.stopAlarmVibration() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(client.alarmBusy)
+                        }
+                        if let msg = client.alarmMessage {
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+
             if let error = client.errorMessage {
                 Text(error)
                     .font(.footnote)
@@ -96,6 +161,13 @@ private struct WhoopSyncPanelBody: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let debug = client.lastSampleDebug, client.isActive {
+                Text(debug)
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
             if client.hasSavedStrap && client.state == .disconnected {
                 Button("Forget saved strap", role: .destructive) {
                     client.forgetStrap()
@@ -106,9 +178,9 @@ private struct WhoopSyncPanelBody: View {
 
             DisclosureGroup("Pairing & bonding tips", isExpanded: $showSetupHelp) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("• WHOOP 5.0 holds one Bluetooth bond at a time. To re-pair, first unpair inside the WHOOP app (Device Settings → Advanced → Unpair); removing it only in iOS Settings isn't enough.")
-                    Text("• Keep the strap off-wrist with green LEDs off, hold by the sides without covering the sensors, and tap firmly 5–8 times until only the blue LED flashes.")
-                    Text("• The official WHOOP app won't sync concurrently while Log holds the active BLE connection.")
+                    Text("• Keep your WHOOP 5.0 paired in the official WHOOP app on this iPhone (do not unpair it). iOS shares the encrypted bond with Log.")
+                    Text("• If the strap is flashing blue, it is unpaired and won't stream HR over iOS CoreBluetooth — re-pair it in the WHOOP app first, wear it, then tap Connect here.")
+                    Text("• Live HR, R-R intervals (RMSSD & SDNN HRV), battery, 6-axis IMU motion, and haptic alarms work directly over BLE.")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -117,6 +189,13 @@ private struct WhoopSyncPanelBody: View {
             .font(.footnote.weight(.medium))
             .foregroundStyle(.secondary)
         }
+    }
+
+    private var alarmDisclosureTitle: String {
+        if let d = client.scheduledAlarmDate {
+            return "Haptic alarm · \(LogTime.time(d))"
+        }
+        return "Haptic alarm"
     }
 
     private var statusTitle: String {
@@ -130,6 +209,8 @@ private struct WhoopSyncPanelBody: View {
             return "Connecting to \(name)…"
         case .handshaking:
             return "Opening session…"
+        case .waitingForData:
+            return "\(name) · Waiting for data…"
         case .connected:
             if let r = client.latestReading {
                 return r.valid ? "\(name) · Live" : "\(name) · Off-wrist"
@@ -142,6 +223,8 @@ private struct WhoopSyncPanelBody: View {
         switch client.state {
         case .connected:
             return client.isOnWrist ? WhoopPanelStyle.liveInk : .orange
+        case .waitingForData:
+            return .orange
         case .scanning, .connecting, .handshaking:
             return .blue
         case .disconnected:
@@ -154,7 +237,7 @@ private struct WhoopSyncPanelBody: View {
         case .disconnected: return client.hasSavedStrap ? "Reconnect WHOOP 5.0" : "Connect WHOOP 5.0"
         case .scanning: return "Stop scanning"
         case .connecting, .handshaking: return "Cancel"
-        case .connected: return "Disconnect"
+        case .waitingForData, .connected: return "Disconnect"
         }
     }
 
@@ -168,6 +251,11 @@ private struct WhoopSyncPanelBody: View {
             metricCell(
                 label: "HRV",
                 value: client.summary.hrvRmssdMs.map { "\(Int($0.rounded()))" } ?? "—",
+                unit: "ms"
+            )
+            metricCell(
+                label: "SDNN",
+                value: client.summary.hrvSdnnMs.map { "\(Int($0.rounded()))" } ?? "—",
                 unit: "ms"
             )
             metricCell(

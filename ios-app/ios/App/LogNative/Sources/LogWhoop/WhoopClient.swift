@@ -10,6 +10,7 @@ public enum WhoopConnectionState: String, Sendable, Equatable {
     case scanning
     case connecting
     case handshaking
+    case waitingForData
     case connected
 
     public var label: String {
@@ -18,15 +19,16 @@ public enum WhoopConnectionState: String, Sendable, Equatable {
         case .scanning: return "Scanning…"
         case .connecting: return "Connecting…"
         case .handshaking: return "Opening session…"
+        case .waitingForData: return "Waiting for strap data…"
         case .connected: return "Connected"
         }
     }
 }
 
 /// CoreBluetooth + Supabase sync manager for a WHOOP strap, backed by `WhoopBLE`
-/// (`Asherlc/whoop-ble-swift`) for bonded discovery, handshake, reconnection, and
-/// realtime streaming, alongside `Whoop5Protocol` (`Rudra5417/whoop5-protocol`)
-/// for WHOOP 5.0 frame decoding and unit-tested wire verification.
+/// (`Asherlc/whoop-ble-swift`) for bonded discovery, handshake, reconnection,
+/// realtime HR/R-R streaming, 6-axis IMU streaming, and haptic alarms, plus
+/// `WhoopBatteryReader` (`180F`/`2A19`) and `Whoop5Protocol` (`Rudra5417/whoop5-protocol`).
 ///
 /// Lazy-initializes `WhoopBleClient` on first `connect()` so the app never prompts
 /// for Bluetooth permission at launch or during `-demo` / `-uiTest` runs.
@@ -35,7 +37,7 @@ public enum WhoopConnectionState: String, Sendable, Equatable {
 public final class WhoopClient {
     public static let shared = WhoopClient()
 
-    // MARK: - Observable state
+    // MARK: - Observable telemetry state
 
     public private(set) var state: WhoopConnectionState = .disconnected
     public private(set) var strapName: String?
@@ -43,6 +45,7 @@ public final class WhoopClient {
     /// Tracks BLE link liveness independently of `latestReading?.valid` (off-wrist flag 0).
     public private(set) var lastPacketAt: Date?
     public private(set) var receivedFrameCount = 0
+    public private(set) var lastSampleDebug: String?
     public private(set) var summary: WhoopDailySummary
     public private(set) var isSyncing = false
     public private(set) var lastSyncedAt: Date?
@@ -50,7 +53,16 @@ public final class WhoopClient {
     public private(set) var errorMessage: String?
     public private(set) var hasSavedStrap = false
 
-    /// True when the strap is connected and the latest sample has a valid on-wrist reading.
+    // MARK: - IMU & Haptic Alarm state
+
+    public private(set) var imuStreaming = false
+    public private(set) var latestMotionG: Double?
+    public private(set) var scheduledAlarmDate: Date?
+    public private(set) var alarmBusy = false
+    public private(set) var alarmMessage: String?
+    public private(set) var lastStrapTapAt: Date?
+
+    /// True when the strap is streaming and the latest sample has a valid on-wrist reading.
     public var isOnWrist: Bool {
         latestReading?.valid ?? false
     }
@@ -59,11 +71,19 @@ public final class WhoopClient {
         state == .connected && latestReading != nil
     }
 
+    public var isActive: Bool {
+        state == .connected || state == .waitingForData
+    }
+
     // MARK: - Private BLE state
 
     private var bleClient: WhoopBleClient?
+    private let batteryReader = WhoopBatteryReader()
     private var connectTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
+    private var imuTask: Task<Void, Never>?
+    private var alarmEventTask: Task<Void, Never>?
+    private var firstFrameWatchdogTask: Task<Void, Never>?
     private var lastAutoSyncAt: Date?
     private var hasUnsyncedChanges = false
 
@@ -74,8 +94,11 @@ public final class WhoopClient {
         static let lastSyncedAt = "log.whoop.lastSyncedAt"
     }
 
-    private static let bondingHint =
-        "No bonded WHOOP strap found. Keep the strap paired in the WHOOP app (or unpair in WHOOP Device Settings → Advanced → Unpair, hold off-wrist by the sides with green LEDs off, tap 5–8 times until only the blue LED flashes, then pair in iOS Bluetooth)."
+    private static let unbondedHint =
+        "No data received from the strap yet. On iOS, keep the WHOOP 5.0 paired in the official WHOOP app (not flashing blue) so iOS shares the encrypted bond with Log, then tap Reconnect."
+
+    private static let notFoundHint =
+        "No bonded WHOOP strap found. Pair your WHOOP 5.0 in the official WHOOP app on this iPhone first (leave it paired there), then tap Connect."
 
     static var isDemoLaunch: Bool {
         #if DEBUG
@@ -100,18 +123,19 @@ public final class WhoopClient {
         self.lastSyncedAt = UserDefaults.standard.object(forKey: Keys.lastSyncedAt) as? Date
     }
 
-    // MARK: - Public actions
+    // MARK: - Connection lifecycle
 
-    /// Discover and connect to a bonded WHOOP strap, then start live HR/R-R streaming.
+    /// Discover and connect to a bonded WHOOP strap, then start live HR/R-R streaming,
+    /// battery reading, and strap event listening.
     public func connect() {
         guard !Self.isDemoLaunch else {
             errorMessage = "Bluetooth is disabled in demo mode."
             return
         }
-        connectTask?.cancel()
-        streamTask?.cancel()
+        cancelTasks()
         errorMessage = nil
         syncMessage = nil
+        alarmMessage = nil
         rollDayIfNeeded()
 
         let client = bleClient ?? WhoopBleClient()
@@ -131,7 +155,7 @@ public final class WhoopClient {
                     if !client.isBluetoothAvailable {
                         self.errorMessage = WhoopBleError.bluetoothUnavailable(state: client.bluetoothState).localizedDescription
                     } else {
-                        self.errorMessage = Self.bondingHint
+                        self.errorMessage = Self.notFoundHint
                     }
                     return
                 }
@@ -146,8 +170,9 @@ public final class WhoopClient {
                 UserDefaults.standard.set(device.id.uuidString, forKey: Keys.peripheralId)
                 UserDefaults.standard.set(self.strapName, forKey: Keys.strapName)
 
-                // Subscribe to the AsyncStream before starting realtime streaming so no initial samples are dropped.
+                // Subscribe to streams BEFORE starting streaming so initial frames aren't missed.
                 self.state = .handshaking
+                self.receivedFrameCount = 0
                 let stream = client.realtimeSamples()
                 self.streamTask = Task { [weak self] in
                     for await sample in stream {
@@ -156,15 +181,64 @@ public final class WhoopClient {
                     }
                 }
 
+                let events = client.alarmEvents()
+                self.alarmEventTask = Task { [weak self] in
+                    for await event in events {
+                        guard !Task.isCancelled, let self else { break }
+                        self.handleAlarmEvent(event)
+                    }
+                }
+
                 try await client.startRealtimeStreaming()
-                self.state = .connected
-                self.errorMessage = nil
+                // Hold at .waitingForData until the first real 0x28 frame arrives, so an unbonded
+                // flashing-blue strap never falsely claims "Connected".
+                if self.receivedFrameCount == 0 {
+                    self.state = .waitingForData
+                    self.startFirstFrameWatchdog()
+                } else {
+                    self.state = .connected
+                }
+
+                // Read standard 180F/2A19 battery level and 180D/2A37 HR fallback on the bonded peripheral.
+                self.batteryReader.start(
+                    peripheralId: device.id,
+                    onBattery: { [weak self] pct in
+                        guard let self else { return }
+                        self.rollDayIfNeeded()
+                        self.summary.recordBattery(pct)
+                        self.hasUnsyncedChanges = true
+                        self.persistSummary()
+                    },
+                    onStandardHR: { [weak self] reading in
+                        guard let self else { return }
+                        // Use standard 2A37 whenever proprietary 0x28 hasn't delivered a valid HR yet.
+                        guard self.latestReading?.valid != true else { return }
+                        self.rollDayIfNeeded()
+                        self.firstFrameWatchdogTask?.cancel()
+                        self.firstFrameWatchdogTask = nil
+                        self.latestReading = reading
+                        self.lastPacketAt = reading.receivedAt
+                        self.receivedFrameCount += 1
+                        self.lastSampleDebug = "2A37 · hr=\(reading.heartRate) rr=\(reading.rrMilliseconds)ms"
+                        if self.state == .handshaking || self.state == .waitingForData {
+                            self.state = .connected
+                            self.errorMessage = nil
+                        }
+                        self.summary.record(reading)
+                        self.hasUnsyncedChanges = true
+                        self.persistSummary()
+                        self.maybeAutoSync()
+                    }
+                )
+
+                // Best-effort read of any existing haptic wake alarm on WHOOP 5.0.
+                await self.refreshScheduledAlarm(silent: true)
             } catch is CancellationError {
                 self.state = .disconnected
             } catch let e as WhoopBleError {
                 self.state = .disconnected
                 let detail = [e.errorDescription, e.recoverySuggestion].compactMap { $0 }.joined(separator: " ")
-                self.errorMessage = detail.isEmpty ? Self.bondingHint : detail
+                self.errorMessage = detail.isEmpty ? Self.notFoundHint : detail
             } catch {
                 self.state = .disconnected
                 self.errorMessage = error.localizedDescription
@@ -174,10 +248,9 @@ public final class WhoopClient {
 
     /// Stop streaming, disconnect from the strap, and flush any unsynced readings.
     public func disconnect() {
-        connectTask?.cancel()
-        connectTask = nil
-        streamTask?.cancel()
-        streamTask = nil
+        cancelTasks()
+        batteryReader.stop()
+        imuStreaming = false
         let client = bleClient
         state = .disconnected
         Task {
@@ -197,11 +270,102 @@ public final class WhoopClient {
         strapName = nil
         hasSavedStrap = false
         latestReading = nil
+        latestMotionG = nil
+        scheduledAlarmDate = nil
         errorMessage = nil
+        alarmMessage = nil
     }
 
-    /// Push today's accumulated WHOOP metrics (`whoop_hr_bpm`, `whoop_min_hr_bpm`,
-    /// `whoop_max_hr_bpm`, `whoop_hrv_rmssd_ms`, `whoop_battery_pct`) to `log-write`.
+    // MARK: - 6-axis IMU streaming
+
+    public func toggleImuStreaming() {
+        guard let client = bleClient, isActive else { return }
+        if imuStreaming {
+            imuTask?.cancel()
+            imuTask = nil
+            imuStreaming = false
+            return
+        }
+        let stream = client.imuSamples()
+        imuTask = Task { [weak self] in
+            for await sample in stream {
+                guard !Task.isCancelled, let self else { break }
+                self.handleImuSample(sample)
+            }
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await client.startImuStreaming()
+                self.imuStreaming = true
+            } catch {
+                self.imuTask?.cancel()
+                self.imuTask = nil
+                self.imuStreaming = false
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - Haptic alarms (WHOOP 5.0 / MG)
+
+    public func refreshScheduledAlarm(silent: Bool = false) async {
+        guard let client = bleClient, isActive else { return }
+        if !silent { alarmBusy = true; alarmMessage = nil }
+        defer { if !silent { alarmBusy = false } }
+        do {
+            scheduledAlarmDate = try await client.scheduledAlarm()
+            if !silent { alarmMessage = "Alarm read from strap." }
+        } catch {
+            scheduledAlarmDate = nil
+            if !silent { alarmMessage = "No haptic alarm scheduled on strap." }
+        }
+    }
+
+    public func setAlarm(at date: Date) async {
+        guard let client = bleClient, isActive else { return }
+        alarmBusy = true
+        alarmMessage = nil
+        defer { alarmBusy = false }
+        do {
+            try await client.setAlarm(at: date)
+            scheduledAlarmDate = (try? await client.scheduledAlarm()) ?? date
+            alarmMessage = "Haptic alarm set for \(LogTime.time(scheduledAlarmDate ?? date))."
+        } catch {
+            alarmMessage = "Couldn't set alarm: \(error.localizedDescription)"
+        }
+    }
+
+    public func clearAlarm() async {
+        guard let client = bleClient, isActive else { return }
+        alarmBusy = true
+        alarmMessage = nil
+        defer { alarmBusy = false }
+        do {
+            try await client.clearScheduledAlarm()
+            scheduledAlarmDate = nil
+            alarmMessage = "Haptic alarm cleared."
+        } catch {
+            alarmMessage = "Couldn't clear alarm: \(error.localizedDescription)"
+        }
+    }
+
+    public func stopAlarmVibration() async {
+        guard let client = bleClient, isActive else { return }
+        alarmBusy = true
+        alarmMessage = nil
+        defer { alarmBusy = false }
+        do {
+            try await client.stopAlarmVibration()
+            alarmMessage = "Stopped strap vibration."
+        } catch {
+            alarmMessage = "Couldn't stop vibration: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Supabase sync
+
+    /// Push today's accumulated WHOOP metrics to `log-write` (`health_metrics`).
     @discardableResult
     public func syncNow(manual: Bool = true) async -> Bool {
         guard !Self.isDemoLaunch else { return false }
@@ -250,7 +414,29 @@ public final class WhoopClient {
         UserDefaults.standard.removeObject(forKey: Keys.lastSyncedAt)
     }
 
-    // MARK: - Sample handling
+    // MARK: - Private helpers
+
+    private func cancelTasks() {
+        connectTask?.cancel()
+        connectTask = nil
+        streamTask?.cancel()
+        streamTask = nil
+        imuTask?.cancel()
+        imuTask = nil
+        alarmEventTask?.cancel()
+        alarmEventTask = nil
+        firstFrameWatchdogTask?.cancel()
+        firstFrameWatchdogTask = nil
+    }
+
+    private func startFirstFrameWatchdog() {
+        firstFrameWatchdogTask?.cancel()
+        firstFrameWatchdogTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled, let self, self.state == .waitingForData, self.receivedFrameCount == 0 else { return }
+            self.errorMessage = Self.unbondedHint
+        }
+    }
 
     private func savedDevice() -> WhoopDevice? {
         guard let idStr = UserDefaults.standard.string(forKey: Keys.peripheralId),
@@ -260,13 +446,23 @@ public final class WhoopClient {
 
     private func handleRealtimeSample(_ sample: WhoopRealtimeDataSample) {
         rollDayIfNeeded()
+        firstFrameWatchdogTask?.cancel()
+        firstFrameWatchdogTask = nil
         let now = Date()
         let ts = sample.timestampSeconds > 1_000_000_000
             ? Date(timeIntervalSince1970: TimeInterval(sample.timestampSeconds))
             : now
-        let hr = Int(sample.heartRate)
+        let rawHR = Int(sample.heartRate)
         let rr = Int(sample.rrIntervalMs)
-        // Treat heartRate == 0 as off-wrist / invalid; keep the BLE link alive regardless.
+        // If reported HR is 0 but a valid R-R interval arrived, derive HR from R-R.
+        let hr: Int
+        if (25...240).contains(rawHR) {
+            hr = rawHR
+        } else if (300...2000).contains(rr) {
+            hr = Int((60_000.0 / Double(rr)).rounded())
+        } else {
+            hr = rawHR
+        }
         let flag: UInt8 = (25...240).contains(hr) ? (rr > 0 ? 2 : 1) : 0
         let reading = WhoopReading(
             timestamp: ts,
@@ -278,13 +474,37 @@ public final class WhoopClient {
         latestReading = reading
         lastPacketAt = now
         receivedFrameCount += 1
-        if state == .handshaking { state = .connected }
+        let hex = sample.opticalBytes.prefix(6).map { String(format: "%02x", $0) }.joined()
+        lastSampleDebug = "Frames: \(receivedFrameCount) · hr=\(rawHR) rr=\(rr)ms · \(hex)"
+        if state == .handshaking || state == .waitingForData {
+            state = .connected
+            errorMessage = nil
+        }
 
         if reading.valid {
             summary.record(reading)
             hasUnsyncedChanges = true
             persistSummary()
             maybeAutoSync()
+        }
+    }
+
+    private func handleImuSample(_ sample: WhoopImuSample) {
+        let ax = Double(sample.accelerometerX)
+        let ay = Double(sample.accelerometerY)
+        let az = Double(sample.accelerometerZ)
+        let totalG = (ax * ax + ay * ay + az * az).squareRoot()
+        let linearG = abs(totalG - 1.0)
+        latestMotionG = linearG
+        rollDayIfNeeded()
+        summary.recordMotionG(linearG)
+        hasUnsyncedChanges = true
+    }
+
+    private func handleAlarmEvent(_ event: WhoopBleAlarmEvent) {
+        if event.kind == .doubleTap {
+            lastStrapTapAt = event.timestamp
+            alarmMessage = "Strap double-tapped at \(LogTime.time(event.timestamp))."
         }
     }
 
