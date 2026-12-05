@@ -13,7 +13,9 @@ final class WhoopOffloadClient: NSObject {
     private var peripheral: CBPeripheral?
     private var commandChar: CBCharacteristic?
     private var pendingNotify: Set<CBUUID> = []
+    private var preferredPeripheralId: UUID?
     private var codec = WhoopCodec(gen: .gen5)
+    private var helloWritten = false
     private var startedOffload = false
     private var records: [HistorySummary] = []
     private var timeoutTask: Task<Void, Never>?
@@ -44,14 +46,17 @@ final class WhoopOffloadClient: NSObject {
     }
 
     func startOffload(
+        preferredPeripheralId: UUID? = nil,
         onProgress: @escaping (Int) -> Void,
         onFinish: @escaping (Result<[HistorySummary], Error>) -> Void
     ) {
         stop()
+        self.preferredPeripheralId = preferredPeripheralId
         self.onProgress = onProgress
         self.onFinish = onFinish
         self.records = []
         self.codec = WhoopCodec(gen: .gen5)
+        self.helloWritten = false
         self.startedOffload = false
         self.central = CBCentralManager(delegate: self, queue: nil, options: [
             CBCentralManagerOptionShowPowerAlertKey: false,
@@ -84,9 +89,17 @@ final class WhoopOffloadClient: NSObject {
             complete(with: .failure(OffloadError.bluetoothUnavailable))
             return
         }
-        let connected = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID])
-        // Prefer the actual strap (e.g. MGB...) over a WHOOP Battery Pack (WBB5BP...).
-        let strap = connected.first(where: { !($0.name?.uppercased().contains("BP") ?? false) }) ?? connected.first
+        var strap: CBPeripheral?
+        if let id = preferredPeripheralId,
+           let known = central.retrievePeripherals(withIdentifiers: [id]).first,
+           !(known.name?.uppercased().contains("BP") ?? false) {
+            strap = known
+        }
+        if strap == nil {
+            let connected = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID])
+            // Prefer the actual strap (e.g. MGB...) over a WHOOP Battery Pack (WBB5BP...).
+            strap = connected.first(where: { !($0.name?.uppercased().contains("BP") ?? false) }) ?? connected.first
+        }
         guard let strap else {
             complete(with: .failure(OffloadError.noStrapFound))
             return
@@ -111,9 +124,16 @@ final class WhoopOffloadClient: NSObject {
     }
 
     private func beginOffloadIfReady() {
-        guard !startedOffload, let p = peripheral, let cmd = commandChar, pendingNotify.isEmpty else { return }
-        startedOffload = true
+        guard !helloWritten, let p = peripheral, let cmd = commandChar, pendingNotify.isEmpty else { return }
+        helloWritten = true
+        // Wait for GET_HELLO write confirmation in didWriteValueFor before sending offloadStart().
         p.writeValue(codec.getHelloFrame(seq: 1), for: cmd, type: .withResponse)
+        resetTimeout(seconds: 20)
+    }
+
+    private func sendOffloadStartIfNeeded() {
+        guard helloWritten, !startedOffload, let p = peripheral, let cmd = commandChar else { return }
+        startedOffload = true
         p.writeValue(codec.offloadStart(), for: cmd, type: .withResponse)
         resetTimeout(seconds: 20)
     }
@@ -211,6 +231,19 @@ extension WhoopOffloadClient: CBPeripheralDelegate {
             }
             self.pendingNotify.remove(uuid)
             self.beginOffloadIfReady()
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let error {
+                self.complete(with: .failure(OffloadError.failed("Strap command failed: \(error.localizedDescription)")))
+                return
+            }
+            if self.helloWritten && !self.startedOffload {
+                self.sendOffloadStartIfNeeded()
+            }
         }
     }
 

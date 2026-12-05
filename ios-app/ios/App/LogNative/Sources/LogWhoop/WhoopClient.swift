@@ -467,17 +467,21 @@ public final class WhoopClient {
             return false
         }
         guard !isOffloading else { return false }
-        if state != .disconnected {
+        let wasConnected = (state != .disconnected)
+        if wasConnected {
             disconnect()
+            try? await Task.sleep(nanoseconds: 400_000_000)
         }
         isOffloading = true
         if manual { errorMessage = nil }
         offloadStatus = manual ? "Connecting to strap for history offload…" : "Auto-offloading strap history…"
         rollDayIfNeeded()
 
+        let preferredId = savedDevice()?.id
         let result: Result<[HistorySummary], Error> = await withCheckedContinuation { cont in
             var resumed = false
             offloadClient.startOffload(
+                preferredPeripheralId: preferredId,
                 onProgress: { [weak self] count in
                     self?.offloadStatus = "Decoded \(count) strap records…"
                 },
@@ -490,22 +494,32 @@ public final class WhoopClient {
         }
 
         isOffloading = false
+        let synced: Bool
         switch result {
         case .success(let records):
             rollDayIfNeeded()
-            summary.applyOffload(records: records)
             let now = Date()
             lastOffloadAt = now
             UserDefaults.standard.set(now, forKey: Keys.lastOffloadAt)
-            hasUnsyncedChanges = true
-            persistSummary()
-            offloadStatus = "Offloaded \(records.count) records via whoop-rs."
-            return await syncNow(manual: manual)
+            if records.isEmpty {
+                offloadStatus = "Strap history is up to date (0 new records)."
+                synced = true
+            } else {
+                summary.applyOffload(records: records)
+                hasUnsyncedChanges = true
+                persistSummary()
+                offloadStatus = "Offloaded \(records.count) records via whoop-rs."
+                synced = await syncNow(manual: manual)
+            }
         case .failure(let err):
             offloadStatus = nil
             if manual { errorMessage = err.localizedDescription }
-            return false
+            synced = false
         }
+        if wasConnected {
+            connect()
+        }
+        return synced
     }
 
     // MARK: - Supabase sync
