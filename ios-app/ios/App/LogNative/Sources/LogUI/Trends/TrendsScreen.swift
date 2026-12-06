@@ -4,6 +4,9 @@ import LogCore
 
 /// Each section's numbers are worked out once per payload (TrendsCache), not on every render.
 public struct TrendsScreen: View {
+    #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
+    @ObservedObject private var hotReload = HotReload.shared
+    #endif
     @Environment(LogStore.self) var store
     @AppStorage("log.trendsSection") var savedSection: String = "summary"
     @State var picked: String? = nil

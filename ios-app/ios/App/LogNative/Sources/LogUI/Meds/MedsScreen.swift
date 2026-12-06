@@ -2,6 +2,9 @@ import SwiftUI
 import LogCore
 
 public struct MedsScreen: View {
+    #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
+    @ObservedObject private var hotReload = HotReload.shared
+    #endif
     @Environment(LogStore.self) private var store
 
     public init() {}

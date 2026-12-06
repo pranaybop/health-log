@@ -2,6 +2,9 @@ import SwiftUI
 import LogCore
 
 struct TodayHero: View {
+    #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
+    @ObservedObject private var hotReload = HotReload.shared
+    #endif
     let m: TodayModel
 
     var body: some View {
