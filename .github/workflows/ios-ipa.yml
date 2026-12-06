@@ -6,6 +6,18 @@ name: iPhone app (.ipa)
 
 on:
   workflow_dispatch:
+    inputs:
+      run_simulator:
+        description: "Run simulator tests and screenshots after building the .ipa"
+        type: boolean
+        default: false
+      shots:
+        description: "Screenshot set when run_simulator is enabled"
+        type: choice
+        options:
+          - quick
+          - all
+        default: quick
   push:
     branches: [main, "cursor/**", "native/**", "claude/**"]
     paths:
@@ -130,11 +142,12 @@ jobs:
   # After the .ipa, so on the one Mac mini the installable app is ready in ~5 minutes instead of
   # waiting behind the screenshots. Runs even if the device build failed, but not when the run
   # is cancelled (a newer push replaced it): always() would keep it running on the mini.
+  # Skipped by default on manual workflow_dispatch runs unless run_simulator is checked.
   simulator:
     needs: [pick-runner, build]
-    if: ${{ !cancelled() && needs.pick-runner.result == 'success' }}
+    if: ${{ !cancelled() && needs.pick-runner.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.run_simulator) }}
     uses: ./.github/workflows/ios-check.yml
     with:
       runs_on: ${{ needs.pick-runner.outputs.runs_on }}
-      # Full screenshot lists on main and on Run workflow. One shot per tab on feature-branch pushes.
-      shots: ${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'all' || 'quick' }}
+      # Full screenshot lists on main pushes. Feature-branch pushes use quick. Manual dispatches use the chosen shots input (default quick).
+      shots: ${{ github.event_name == 'workflow_dispatch' && inputs.shots || (github.ref == 'refs/heads/main' && 'all' || 'quick') }}
