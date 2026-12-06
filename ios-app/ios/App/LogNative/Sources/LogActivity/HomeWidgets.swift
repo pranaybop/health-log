@@ -58,7 +58,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             let t = LogTime.noon(LogTime.shift(today, -i)).addingTimeInterval(6 * 3600)
             if let v = Analytics.trend(at: t, in: sm) { spark.append(v) }
         }
-        let r = Readiness.day(today, d: d, trend: sm) ?? Readiness.day(LogTime.shift(today, -1), d: d, trend: sm)
+        let r = Readiness.day(today, d: d, trend: sm)
         let food = d.dailyTotals.first { $0.date == today }
         let t = Analytics.Trends.targets(d)
         return WidgetSnapshot(asOf: now, trend: sm.last?.trend, lost: p?.done, goal: p?.goal,
@@ -334,36 +334,41 @@ struct FoodWidgetView: View {
         return t - (s.isToday(entry.date) ? (s.calories ?? 0) : 0)
     }
 
+    func share(_ value: Double, _ target: Double?) -> Double {
+        guard let target, target > 0 else { return 0 }
+        return min(1, max(0, value / target))
+    }
+
     @ViewBuilder
     func content(_ s: WidgetSnapshot) -> some View {
-        let kcal = s.isToday(entry.date) ? (s.calories ?? 0) : 0
         let protein = s.isToday(entry.date) ? (s.protein ?? 0) : 0
+        let remain = left(s)
         switch family {
         case .accessoryCircular:
-            Gauge(value: min(1, kcal / max(1, s.calorieTarget ?? 2000))) {
+            Gauge(value: share(remain ?? 0, s.calorieTarget)) {
                 Text("kcal")
             } currentValueLabel: {
-                Text(wnum(left(s)))
+                Text(wnum(remain))
             }
             .gaugeStyle(.accessoryCircularCapacity)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(wnum(left(s))) kcal left").font(.headline)
+                Text("\(wnum(remain)) kcal left").font(.headline)
                 Text("\(wnum(protein)) / \(wnum(s.proteinTarget)) g protein").font(.caption)
             }
         case .accessoryInline:
-            Text("\(wnum(left(s))) kcal left · \(wnum(protein)) g protein")
+            Text("\(wnum(remain)) kcal left · \(wnum(protein)) g protein")
         default:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Food today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(wnum(left(s))).font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
+                    Text(wnum(remain)).font(.system(size: 30, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
                     Text("kcal left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                ProgressView(value: min(1, kcal / max(1, s.calorieTarget ?? 2000))).tint(WColor.teal)
+                ProgressView(value: share(remain ?? 0, s.calorieTarget)).tint(WColor.teal)
                 Spacer(minLength: 0)
                 Text("Protein \(wnum(protein)) / \(wnum(s.proteinTarget)) g").font(.caption.weight(.semibold))
-                ProgressView(value: min(1, protein / max(1, s.proteinTarget ?? 150))).tint(WColor.orange)
+                ProgressView(value: share(protein, s.proteinTarget)).tint(WColor.orange)
             }
         }
     }
