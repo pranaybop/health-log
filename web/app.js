@@ -895,6 +895,38 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     return { labels, seriesFor };
   }
 
+  // Local HTML equivalent of ObsidianUI's Analytics Dashboard stat card.
+  function statCard(view, label, value, unit, detail, indicator) {
+    return `<button type="button" class="stat" data-jump-view="${view}">
+      <span class="stat-label">${label}</span>
+      <span class="stat-row">
+        <span class="stat-value">${value}<small>${unit}</small></span>
+        ${indicator}
+      </span>
+      <span class="stat-detail">${detail}</span>
+    </button>`;
+  }
+
+  // ObsidianUI Status Bars, keyed to journal days in the profile time zone.
+  function mealLogStrip(totals, today) {
+    const counts = new Map((totals || []).map((row) => [String(row.date).slice(0, 10), num(row.meal_count)]));
+    const days = Array.from({ length: 14 }, (_, i) => shiftDay(today, i - 13));
+    const logged = days.filter((day) => counts.get(day) > 0).length;
+    return `<section class="card meal-log" aria-labelledby="meal-log-title">
+      <div><h2 class="card-title" id="meal-log-title">Meal log</h2>
+        <div class="kpi-sub">${logged} of 14 days logged</div>
+        <div class="log-range">${formatShortDate(days[0])} – ${formatShortDate(today)}</div>
+      </div>
+      <div class="status-bars">${days.map((day) => {
+        const count = counts.get(day) || 0;
+        const label = `${formatFullDate(day)} · ${count ? `${fmt(count)} meal${count === 1 ? "" : "s"} logged` : "No meals logged"}`;
+        return `<button type="button" class="status-day" data-inspect-day="${day}"
+          data-logged="${count > 0}" aria-label="${esc(label)}" title="${esc(label)}">
+          <span aria-hidden="true">${Number(day.slice(-2))}</span></button>`;
+      }).join("")}</div>
+    </section>`;
+  }
+
   // View Renderers
   function renderOverview(d) {
     const g = getGoals(d);
@@ -939,42 +971,19 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
     $("view-overview").innerHTML = `
       <div class="stack">
-        <div class="hero-rings">
-          <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "var(--chart-amber)" : "var(--chart-blue)")}
-            <div>
-              <div class="ring-label">Calories</div>
-              <div class="ring-val">${fmt(todayCal)}</div>
-              <div class="ring-sub">${g.calories ? `of ${fmt(g.calories)} kcal` : "No calorie target"}</div>
-            </div>
-          </div>
-
-          <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-periwinkle)")}
-            <div>
-              <div class="ring-label">Protein Floor</div>
-              <div class="ring-val">${fmt(todayPro)}g</div>
-              <div class="ring-sub">${g.protein ? `of ${fmt(g.protein)} g target` : "No protein target"}</div>
-            </div>
-          </div>
-
-          <div class="ring-card" role="button" tabindex="0" data-jump-view="health">
-            ${buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "var(--chart-violet)")}
-            <div>
-              <div class="ring-label">Sleep &amp; HRV</div>
-              <div class="ring-val">${fmt(latestSleep?.sleep_hours, 1)}h</div>
-              <div class="ring-sub">HRV ${fmt(latestHrv?.hrv_ms, 0)} ms · RHR ${fmt(latestHealth?.resting_hr, 0)}</div>
-            </div>
-          </div>
-
-          <div class="ring-card" role="button" tabindex="0" data-jump-view="glp1">
-            <span class="dose-mark" aria-hidden="true">mg</span>
-            <div>
-              <div class="ring-label">Active GLP-1</div>
-              <div class="ring-val">${fmt(estMg, 2)} mg</div>
-              <div class="ring-sub">${nextPlan ? `Next ${formatShortDate(nextPlan.planned_on)}` : "Estimated from doses"}</div>
-            </div>
-          </div>
+        <div class="stats">
+          ${statCard("nutrition", "Calories today", fmt(todayCal), "kcal",
+            g.calories ? `Goal ${fmt(g.calories)} kcal` : "No calorie target",
+            buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "var(--chart-amber)" : "var(--chart-blue)"))}
+          ${statCard("nutrition", "Protein today", fmt(todayPro), "g",
+            g.protein ? `Goal ${fmt(g.protein)} g` : "No protein target",
+            buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-periwinkle)"))}
+          ${statCard("health", "Latest sleep", fmt(latestSleep?.sleep_hours, 1), "h",
+            `HRV ${fmt(latestHrv?.hrv_ms)} ms · RHR ${fmt(latestHealth.resting_hr)}`,
+            buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "var(--chart-violet)"))}
+          ${statCard("glp1", "Estimated GLP-1", fmt(estMg, 2), "mg",
+            nextPlan ? `Next dose ${esc(formatShortDate(nextPlan.planned_on))}` : "From logged doses",
+            '<svg class="dose-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7Zm4-4 7 7"/></svg>')}
         </div>
 
         <div class="grid grid-2">
@@ -1009,6 +1018,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             })}
           </div>
         </div>
+
+        ${mealLogStrip(d.daily_totals, todayKey)}
 
         <div class="grid grid-3">
           <div class="card card-interactive" role="button" tabindex="0" data-jump-view="weight">
@@ -1135,8 +1146,10 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <span data-result="correlation">${corrBadge}</span>
           </div>
 
-          <div class="preset-row" data-result="presets">
-            ${presets.map(([a, b, title]) => `<button type="button" class="btn sm ${state.compareA === a && state.compareB === b ? "primary" : "ghost"}" data-preset-a="${a}" data-preset-b="${b}">${esc(title)}</button>`).join("")}
+          <div class="preset-row">
+            <div class="preset-buttons" data-result="presets">
+              ${presets.map(([a, b, title]) => `<button type="button" class="btn sm ${state.compareA === a && state.compareB === b ? "primary" : "ghost"}" data-preset-a="${a}" data-preset-b="${b}">${esc(title)}</button>`).join("")}
+            </div>
             <label class="mobile-preset">Quick comparison
               <select id="compare-preset" class="control-select">
                 <option value="">Custom pair</option>
@@ -1153,7 +1166,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
               ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareB === k ? "selected" : ""} ${state.compareA === k ? "disabled" : ""}>${esc(m.label)}</option>`).join("")}
             </select>
             <div class="seg-group">
-              ${[30, 90, 180, 365].map((days) => `<button type="button" class="seg-btn ${state.compareRange === days ? "active" : ""}" data-compare-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
+              ${[30, 90, 180, 365].map((days) => `<button type="button" class="seg-btn ${state.compareRange === days ? "active" : ""}" aria-pressed="${state.compareRange === days}" data-compare-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
             </div>
           </div>
 
@@ -1280,7 +1293,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card-header">
             <h2 class="card-title">Weight History &amp; Trend</h2>
             <div class="seg-group">
-              ${[30, 90, 365, 9999].map((days) => `<button type="button" class="seg-btn ${state.weightRange === days ? "active" : ""}" data-weight-range="${days}">${days === 9999 ? "All" : days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
+              ${[30, 90, 365, 9999].map((days) => `<button type="button" class="seg-btn ${state.weightRange === days ? "active" : ""}" aria-pressed="${state.weightRange === days}" data-weight-range="${days}">${days === 9999 ? "All" : days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
             </div>
           </div>
           ${buildLineChart({
@@ -1404,7 +1417,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <div class="card-header">
               <h2 class="card-title">Daily Calories vs. Target</h2>
               <div class="seg-group">
-                ${[14, 30, 90].map((days) => `<button type="button" class="seg-btn ${state.nutritionRange === days ? "active" : ""}" data-nutrition-range="${days}">${days}D</button>`).join("")}
+                ${[14, 30, 90].map((days) => `<button type="button" class="seg-btn ${state.nutritionRange === days ? "active" : ""}" aria-pressed="${state.nutritionRange === days}" data-nutrition-range="${days}">${days}D</button>`).join("")}
               </div>
             </div>
             ${buildBarChart({
@@ -1650,7 +1663,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card-header">
             <h2 class="card-title">Latest biometrics</h2>
             <div class="seg-group">
-              ${[14, 30, 90, 365].map((days) => `<button type="button" class="seg-btn ${state.healthRange === days ? "active" : ""}" data-health-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
+              ${[14, 30, 90, 365].map((days) => `<button type="button" class="seg-btn ${state.healthRange === days ? "active" : ""}" aria-pressed="${state.healthRange === days}" data-health-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
             </div>
           </div>
           <div class="metric-chip-grid">
@@ -1783,10 +1796,24 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     attachChartInteractions();
   }
 
+  function setComparison(left, right) {
+    state.compareA = left;
+    state.compareB = right;
+    const selectA = $("compare-a");
+    const selectB = $("compare-b");
+    for (const option of selectA.options) option.disabled = option.value === right;
+    for (const option of selectB.options) option.disabled = option.value === left;
+    selectA.value = left;
+    selectB.value = right;
+    const preset = $("compare-preset");
+    const pair = `${left}/${right}`;
+    preset.value = Array.from(preset.options).some((option) => option.value === pair) ? pair : "";
+    updateResults(renderDeepDive, "deepdive");
+  }
+
   function showView(name) {
     if (!Object.prototype.hasOwnProperty.call(views, name)) return;
     state.activeView = name;
-    document.querySelector(".section-heading").dataset.section = name;
     document.querySelectorAll(".nav-tab").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === name);
       if (btn.dataset.view === name) {
@@ -1911,6 +1938,14 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     $("dashboard-main").focus();
   });
 
+  $("rail-toggle").addEventListener("click", (event) => {
+    const collapsed = $("app-shell").classList.toggle("rail-collapsed");
+    const button = event.currentTarget;
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    button.setAttribute("aria-label", button.title);
+  });
+
   $("nav-tabs").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-view]");
     if (btn && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
@@ -1967,7 +2002,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     if (e.target.id === "lightbox") closePhoto();
   });
   document.addEventListener("keydown", (e) => {
-    if (["Enter", " "].includes(e.key) && e.target.matches("[data-jump-view], [data-photo-url], tr[data-inspect-day]")) {
+    if (["Enter", " "].includes(e.key) && e.target.matches('[data-jump-view][role="button"], [data-photo-url], tr[data-inspect-day]')) {
       e.preventDefault();
       e.target.click();
     }
@@ -2039,9 +2074,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
     const preset = e.target.closest("[data-preset-a]");
     if (preset) {
-      state.compareA = preset.dataset.presetA;
-      state.compareB = preset.dataset.presetB;
-      rerenderSection(renderDeepDive);
+      setComparison(preset.dataset.presetA, preset.dataset.presetB);
+      document.querySelector('[data-preset-a].primary')?.focus({ preventScroll: true });
       return;
     }
 
@@ -2070,15 +2104,11 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       updateResults(renderNutrition, "nutrition");
     } else if (e.target.id === "compare-preset") {
       if (e.target.value) {
-        [state.compareA, state.compareB] = e.target.value.split("/");
-        rerenderSection(renderDeepDive);
-      } else $("compare-a").focus();
+        const [left, right] = e.target.value.split("/");
+        setComparison(left, right);
+      }
     } else if (e.target.id === "compare-a" || e.target.id === "compare-b") {
-      state.compareA = $("compare-a").value;
-      state.compareB = $("compare-b").value;
-      for (const option of $("compare-a").options) option.disabled = option.value === state.compareB;
-      for (const option of $("compare-b").options) option.disabled = option.value === state.compareA;
-      updateResults(renderDeepDive, "deepdive");
+      setComparison($("compare-a").value, $("compare-b").value);
     } else if (e.target.id === "workout-activity-select") {
       state.workoutActivity = e.target.value;
       updateResults(renderHealth, "health");
