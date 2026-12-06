@@ -224,15 +224,20 @@ struct MLDoseForm: View {
         }
         return list
     }
+    private var planned: DosePlanRow? {
+        guard let data = store.dashboard else { return nil }
+        let reference = timeEdited ? takenAt : (TodayDebug.now ?? Date())
+        return Analytics.loggingSlot(data, compound: compoundValue, at: reference)
+    }
     private var mgValue: String {
         if let mgText { return mgText }
         if isPeptide { return MLNum.plain(regimen?.doseMg) }
-        return MLNum.plain(active?.typicalDoseMg ?? 3)
+        return MLNum.plain(planned?.doseMg)
     }
     private var unitsValue: String {
         if let unitsText { return unitsText }
         if isPeptide { return MLNum.plain(regimen?.drawUnits.map { $0.rounded() }) }
-        return MLNum.plain(active?.units)
+        return MLNum.plain(planned?.units)
     }
     private var siteValue: String {
         if let site { return site }
@@ -268,7 +273,7 @@ struct MLDoseForm: View {
                 }
                 HStack(alignment: .top, spacing: 12) {
                     MLInput(label: "Dose (mg)", text: Binding(get: { mgValue }, set: { mgText = $0; fillUnits(fromMg: $0) }), keyboard: .decimalPad)
-                    MLInput(label: "Units (optional)", text: Binding(get: { unitsValue }, set: { unitsText = $0; fillMg(fromUnits: $0) }), keyboard: .numberPad)
+                    MLInput(label: "Units (optional)", text: Binding(get: { unitsValue }, set: { unitsText = $0; fillMg(fromUnits: $0) }), keyboard: .decimalPad)
                 }
                 if let strengthNote { Caption(strengthNote) }
                 MLField("Injection site") {
@@ -535,7 +540,6 @@ struct MLReconForm: View {
     var body: some View {
         MLFold("Reconstitution calculator", hint: "Units to draw for a dose. Not saved", icon: "function", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
-                Caption(Self.mixNote(store.dashboard))
                 MLInput(label: "Vial amount (mg)", text: $vialMg, keyboard: .decimalPad)
                 MLInput(label: "Diluent (mL)", text: $diluent, keyboard: .decimalPad)
                 MLInput(label: "Desired dose (mg)", text: $wantMg, keyboard: .decimalPad)
@@ -562,14 +566,7 @@ struct MLReconForm: View {
         return "Draw \(Fmt.num(units, 1)) units. That’s \(Fmt.num(conc, 2)) mg/mL after mixing. Not saved."
     }
 
-    static func mixNote(_ d: Dashboard?) -> String {
-        let p = d.flatMap { Analytics.protocolRow($0, "retatrutide") }
-        guard let units = p?.units, let mg = p?.typicalDoseMg, units > 0 else {
-            return "For the retatrutide start: mix the vial with 1 mL, then use the units in your plan."
-        }
-        let conc = mg / (units / 100)
-        return "For the retatrutide start: \(Fmt.num(units, 0)) units is \(Fmt.num(mg, 1)) mg at \(Fmt.num(conc, 0)) mg/mL (a \(Fmt.num(conc, 0)) mg vial mixed with 1 mL)."
-    }
+
 }
 
 enum MLAppVersion {

@@ -9,19 +9,19 @@ struct MLNextDoseHero: View {
     @State private var busy = false
     @State private var message: MLMessage?
 
-    static func shows(_ d: Dashboard) -> Bool { Analytics.nextPlanned(d) != nil }
+    static func shows(_ d: Dashboard) -> Bool { Analytics.nextPlanned(d, now: TodayDebug.now ?? Date()) != nil }
 
     var body: some View {
-        if let row = Analytics.nextPlanned(data) {
+        if let row = Analytics.nextPlanned(data, now: TodayDebug.now ?? Date()) {
             let now = TodayDebug.now ?? Date()
             let days = LogTime.dayDiff(row.plannedOn, LogTime.today(now))
-            let due = days <= 0
+            let due = days == 0 && row.compound.map { Analytics.loggingSlot(data, compound: $0, at: now) == row } == true
             let site = Analytics.siteRotation(data).next
             VStack(alignment: .leading, spacing: 6) {
                 Text(whenLine(days)).font(.footnote.weight(.semibold))
-                    .foregroundStyle(days < 0 ? LogColor.warn : LogColor.heroInk2)
+                    .foregroundStyle(LogColor.heroInk2)
                     .accessibilityIdentifier("dose.when")
-                Text("\(MLFmt.compound(row.compound)) \(Fmt.mg(row.doseMg)) mg")
+                Text("\(MLFmt.compound(row.compound)) \(DosePlanRow.amount(row.doseMg)) mg")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(.white)
                 Text(detail(row, site: site))
@@ -29,7 +29,7 @@ struct MLNextDoseHero: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if due {
                     Button { log(row, site: site) } label: {
-                        Text(busy ? "Saving…" : "Log this dose now")
+                        Text(busy ? "Saving…" : "Record as taken")
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -60,15 +60,14 @@ struct MLNextDoseHero: View {
     }
 
     private func whenLine(_ days: Int) -> String {
-        if days < 0 { return "Overdue · planned \(TodayText.daysWord(days))" }
         if days == 0 { return "Next dose · today" }
         return "Next dose · \(TodayText.daysWord(days))"
     }
 
     /// "Sun, Nov 29 · 25 units · Right love handle · Crush 2.5 mg (25 u)"
     private func detail(_ row: DosePlanRow, site: String?) -> String {
-        var parts = [MLFmt.day(LogTime.noon(row.plannedOn))]
-        if let u = row.units { parts.append("\(Fmt.num(u, 0)) units") }
+        var parts = [row.when]
+        if let u = row.units { parts.append("\(DosePlanRow.amount(u)) units") }
         if let site { parts.append(MLFmt.site(site)) }
         if let v = row.vialDraw, !v.isEmpty, !v.lowercased().hasPrefix("none") { parts.append(v) }
         return parts.joined(separator: " · ")
@@ -83,7 +82,7 @@ struct MLNextDoseHero: View {
         busy = true
         message = nil
         Task {
-            let m = await MLWrite.send(store, "dose_log", payload, success: "Logged \(compound) \(Fmt.mg(row.doseMg)) mg.")
+            let m = await MLWrite.send(store, "dose_log", payload, success: "Logged \(compound) \(DosePlanRow.amount(row.doseMg)) mg.")
             busy = false
             withAnimation { message = m }
         }

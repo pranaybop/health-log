@@ -5,8 +5,6 @@ import Foundation
 
 public struct ReminderSettings: Codable, Equatable, Sendable {
     public var shot: Bool
-    public var shotHour: Int
-    public var shotMinute: Int
     public var checkin: Bool
     public var checkinHour: Int
     public var checkinMinute: Int
@@ -18,13 +16,11 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
 
     public static let storageKey = "log.reminders"
 
-    public init(shot: Bool = false, shotHour: Int = 9, shotMinute: Int = 0,
+    public init(shot: Bool = false,
                 checkin: Bool = false, checkinHour: Int = 18, checkinMinute: Int = 0,
                 weighIn: Bool = false, weighHour: Int = 8, weighMinute: Int = 0,
                 shotPromptDismissed: Bool = false) {
         self.shot = shot
-        self.shotHour = Self.hour(shotHour, 9)
-        self.shotMinute = Self.minute(shotMinute)
         self.checkin = checkin
         self.checkinHour = Self.hour(checkinHour, 18)
         self.checkinMinute = Self.minute(checkinMinute)
@@ -64,8 +60,6 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let base = ReminderSettings()
         shot = try c.decodeIfPresent(Bool.self, forKey: .shot) ?? base.shot
-        shotHour = Self.hour(try c.decodeIfPresent(Int.self, forKey: .shotHour) ?? base.shotHour, base.shotHour)
-        shotMinute = Self.minute(try c.decodeIfPresent(Int.self, forKey: .shotMinute) ?? base.shotMinute)
         checkin = try c.decodeIfPresent(Bool.self, forKey: .checkin) ?? base.checkin
         checkinHour = Self.hour(try c.decodeIfPresent(Int.self, forKey: .checkinHour) ?? base.checkinHour, base.checkinHour)
         checkinMinute = Self.minute(try c.decodeIfPresent(Int.self, forKey: .checkinMinute) ?? base.checkinMinute)
@@ -76,15 +70,13 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case shot, shotHour, shotMinute, checkin, checkinHour, checkinMinute
+        case shot, checkin, checkinHour, checkinMinute
         case weighIn, weighHour, weighMinute, shotPromptDismissed
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(shot, forKey: .shot)
-        try c.encode(shotHour, forKey: .shotHour)
-        try c.encode(shotMinute, forKey: .shotMinute)
         try c.encode(checkin, forKey: .checkin)
         try c.encode(checkinHour, forKey: .checkinHour)
         try c.encode(checkinMinute, forKey: .checkinMinute)
@@ -118,9 +110,6 @@ public struct ReminderRequest: Equatable, Sendable {
 }
 
 public enum ReminderPlanner {
-    /// Days after a missed dose to keep reminding, stopping before the next planned dose.
-    public static let maxCatchUpDays = 6
-
     /// Check-in and weigh-in reminders are scheduled one day at a time this far ahead (refreshed
     /// whenever the app opens), so a day that's already done gets no reminder.
     public static let habitDays = 14
@@ -139,7 +128,7 @@ public enum ReminderPlanner {
                 "log.weigh", title: "Weigh in", body: "Log this morning's weight.", route: "weigh",
                 hour: settings.weighHour, minute: settings.weighMinute, done: done, now: now))
         }
-        if settings.shot { out.append(contentsOf: shots(d, settings: settings, now: now)) }
+        if settings.shot { out.append(contentsOf: shots(d, now: now)) }
         return out
     }
 
@@ -164,51 +153,15 @@ public enum ReminderPlanner {
         return LogTime.calendar.date(from: parts)
     }
 
-    private static func shots(_ d: Dashboard, settings: ReminderSettings, now: Date) -> [ReminderRequest] {
-        let open = Analytics.openPlan(d)
-        guard let first = open.first else { return [] }
-        var out: [ReminderRequest] = []
-        for row in open {
-            if let at = fireDate(row.plannedOn, settings.shotHour, settings.shotMinute), at > now {
-                out.append(shotDay(row, day: row.plannedOn, settings: settings))
-            }
+    private static func shots(_ d: Dashboard, now: Date) -> [ReminderRequest] {
+        // Leave space in the system notification queue for check-ins, weigh-ins and progress alerts.
+        let horizon = LogTime.startOfDay(LogTime.shift(LogTime.today(now), habitDays))
+        return Analytics.openPlan(d).compactMap { row in
+            guard let at = row.slotStart, at > now, at < horizon, let compound = row.compound else { return nil }
+            let clock = LogTime.calendar.dateComponents([.hour, .minute], from: at)
+            return ReminderRequest(id: "log.shot.\(compound).\(row.plannedOn)", title: "Scheduled entry",
+                                   body: "Review your \(compound) record.", route: "meds",
+                                   day: LogTime.dayKey(at), hour: clock.hour ?? 0, minute: clock.minute ?? 0)
         }
-        // Keep mentioning the earliest open dose on the days after it was due, including when
-        // that was weeks ago, and stop before the next planned day that hasn't arrived yet.
-        let today = LogTime.today(now)
-        var day = LogTime.shift(first.plannedOn, 1)
-        if day < today { day = today }
-        let later = open.dropFirst().first { $0.plannedOn > today }?.plannedOn
-        let stop = later ?? LogTime.shift(max(today, first.plannedOn), maxCatchUpDays + 1)
-        var n = 0
-        while day < stop && n < maxCatchUpDays {
-            if let at = fireDate(day, settings.shotHour, settings.shotMinute), at > now {
-                out.append(overdue(first, on: day, settings: settings))
-                n += 1
-            }
-            day = LogTime.shift(day, 1)
-        }
-        return out
-    }
-
-    private static func doseName(_ row: DosePlanRow) -> String {
-        let raw = row.compound ?? ""
-        let name = raw.isEmpty ? "Dose" : raw.prefix(1).uppercased() + raw.dropFirst()
-        guard let mg = row.doseMg else { return name }
-        return "\(name) \(String(format: "%.1f", mg)) mg"
-    }
-
-    private static func shotDay(_ row: DosePlanRow, day: String, settings: ReminderSettings) -> ReminderRequest {
-        ReminderRequest(
-            id: "log.shot.\(row.plannedOn)", title: "Shot day", body: "\(doseName(row)) today.",
-            route: "meds", day: day, hour: settings.shotHour, minute: settings.shotMinute)
-    }
-
-    private static func overdue(_ row: DosePlanRow, on day: String, settings: ReminderSettings) -> ReminderRequest {
-        let when = LogTime.weekdayDate(LogTime.noon(row.plannedOn))
-        return ReminderRequest(
-            id: "log.shot.\(row.plannedOn).due.\(day)", title: "Dose overdue",
-            body: "\(doseName(row)) was planned for \(when). Log it or skip it.",
-            route: "meds", day: day, hour: settings.shotHour, minute: settings.shotMinute)
     }
 }

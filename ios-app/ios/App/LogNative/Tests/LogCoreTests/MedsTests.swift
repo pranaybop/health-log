@@ -5,13 +5,6 @@ import XCTest
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
 
-    func testPlannedShot() {
-        let p = Analytics.plannedShots(d.doses, protocols: d.protocols)
-        XCTAssertEqual(p.next, LogTime.parse("2026-11-29T16:00:00Z"))
-        XCTAssertEqual(p.withNext.count, 5)
-        XCTAssertEqual(p.withNext.last?.mg, 3)
-    }
-
     func testLevelPoints() throws {
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))
@@ -34,7 +27,7 @@ final class MedsTests: XCTestCase {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "Fixtures"))
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         json["dose_plan"] = plan.map { row -> [String: Any] in
-            ["planned_on": row.0, "dose_mg": row.1, "compound": row.2,
+            ["planned_on": row.0, "scheduled_at": row.0 + "T10:00:00-06:00", "dose_mg": row.1, "compound": row.2,
              "week": NSNull(), "units": NSNull(), "vial_draw": NSNull(), "notes": NSNull()]
         }
         return try Dashboard.decode(JSONSerialization.data(withJSONObject: json))
@@ -64,23 +57,21 @@ final class MedsTests: XCTestCase {
         }
     }
 
-    /// A plan day that has passed without a shot is due now, not drawn in the past.
-    func testMissedPlanRowIsDueNow() throws {
+    /// An unresolved past slot is never moved to the present.
+    func testMissingLogsDoNotProjectAnInjectionNow() throws {
         let now = LogTime.parse("2026-12-01T04:00:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))
-        XCTAssertEqual(lp.projected.first?.at, now)
+        XCTAssertEqual(lp.projected.first?.at, LogTime.parse("2026-12-06T16:00:00Z"))
         XCTAssertEqual(lp.projected.count, 3)
         XCTAssertEqual(lp.projected.last?.at, LogTime.parse("2026-12-13T16:00:00Z"))
     }
 
-    /// With no plan, the next shot is the usual gap after the last (7 days here), repeated, and
-    /// not on or past the planned switch.
-    func testNoPlanUsesUsualGap() throws {
+    func testNoPlanHasNoProjectedDose() throws {
         let bare = try dashboard(plan: [])
-        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let now = LogTime.noon("2026-11-24")
         let lp = try XCTUnwrap(Analytics.levelPoints(bare, now: now))
-        XCTAssertEqual(lp.projected.map(\.at), [LogTime.parse("2026-11-29T16:00:00Z")!, LogTime.parse("2026-12-06T16:00:00Z")!])
-        XCTAssertEqual(lp.projected.map(\.mg), [3, 3])
+        XCTAssertTrue(lp.projected.isEmpty)
+        XCTAssertNil(lp.next)
     }
 
     /// No planned switch must not sample out to the far future.
@@ -103,16 +94,6 @@ final class MedsTests: XCTestCase {
         XCTAssertEqual(Analytics.titrationHistory(d.doses).map(\.changed), [true, false, false, true])
     }
 
-    func testPlanSteps() {
-        let rows = Analytics.planRows(d)
-        XCTAssertEqual(rows.count, 13)
-        let steps = Analytics.planSteps(rows)
-        XCTAssertEqual(steps.map(\.from), ["2026-11-29", "2026-12-06", "2027-01-03", "2027-01-31"])
-        XCTAssertEqual(steps.map(\.to), ["2026-11-29", "2026-12-27", "2027-01-24", "2027-02-21"])
-        XCTAssertEqual(steps.map(\.weeks), [1, 4, 4, 4])
-        XCTAssertEqual(steps.map(\.doseMg), [3, 2, 3, 4])
-    }
-
     func testVialsAndSwitch() {
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let r = Analytics.vialRunway(d, now: now)
@@ -125,7 +106,7 @@ final class MedsTests: XCTestCase {
         let reta = Analytics.compoundRunway(d, "retatrutide", now: now)
         XCTAssertEqual(reta.mg, 34)
         XCTAssertNil(reta.units)
-        XCTAssertNil(reta.weeks)
+        XCTAssertEqual(reta.weeks ?? 0, 34 / 3.75, accuracy: 1e-8)
         XCTAssertEqual(Analytics.retaSwitchAt(d), Optional(LogTime.noon("2026-12-06")))
         XCTAssertNil(Analytics.firstRetaDose(d))
         var dose = d.doses[0]
