@@ -707,19 +707,31 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     });
   }
 
-  // CSV Export
-  function downloadCSV(filename, headers, rows) {
+  const exportColumns = new Map([
+    ["weights", ["measured_at", "weight_lb", "notes"]],
+    ["meals", ["eaten_at", "meal_type", "item", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "source"]],
+    ["daily_health", ["day", "steps", "distance_mi", "active_kcal", "exercise_min", "resting_hr", "hrv_ms", "vo2max", "sleep_hours", "source"]],
+    ["workouts", ["started_at", "activity", "duration_min", "distance_mi", "active_kcal", "avg_hr", "max_hr", "source"]],
+  ]);
+
+  function downloadCSV(kind, dashboard) {
+    const columns = exportColumns.get(kind);
+    if (!columns) return;
+    const rows = dashboard[kind] || [];
     const cell = (v) => {
       let value = String(v ?? "");
       if (typeof v === "string" && /^[\s]*[=+@-]/.test(value)) value = "'" + value;
       return `"${value.replace(/"/g, '""')}"`;
     };
-    const csv = [headers.map(cell).join(","), ...rows.map((r) => r.map(cell).join(","))].join("\n");
+    const csv = [
+      columns.map(cell).join(","),
+      ...rows.map((row) => columns.map((key) => cell(row[key])).join(",")),
+    ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename;
+    a.download = `health-log-${kind.replace("_", "-")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -2046,19 +2058,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     }
 
     const exp = e.target.closest("[data-export]");
-    if (exp) {
-      const kind = exp.dataset.export;
-      const d = state.dashboard;
-      if (kind === "weights") {
-        downloadCSV("health-log-weights.csv", ["measured_at", "weight_lb", "notes"], (d.weights || []).map((w) => [w.measured_at, w.weight_lb, w.notes]));
-      } else if (kind === "meals") {
-        downloadCSV("health-log-meals.csv", ["eaten_at", "meal_type", "item", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "source"], (d.meals || []).map((m) => [m.eaten_at, m.meal_type, m.item, m.quantity, m.calories, m.protein_g, m.carbs_g, m.fat_g, m.fiber_g, m.source]));
-      } else if (kind === "daily_health") {
-        downloadCSV("health-log-daily-health.csv", ["day", "steps", "distance_mi", "active_kcal", "exercise_min", "resting_hr", "hrv_ms", "vo2max", "sleep_hours", "source"], (d.daily_health || []).map((r) => [r.day, r.steps, r.distance_mi, r.active_kcal, r.exercise_min, r.resting_hr, r.hrv_ms, r.vo2max, r.sleep_hours, r.source]));
-      } else if (kind === "workouts") {
-        downloadCSV("health-log-workouts.csv", ["started_at", "activity", "duration_min", "distance_mi", "active_kcal", "avg_hr", "max_hr", "source"], (d.workouts || []).map((w) => [w.started_at, w.activity, w.duration_min, w.distance_mi, w.active_kcal, w.avg_hr, w.max_hr, w.source]));
-      }
-    }
+    if (exp) downloadCSV(exp.dataset.export, state.dashboard);
   });
 
   document.addEventListener("change", (e) => {
