@@ -88,6 +88,7 @@ struct TrOverlay: Identifiable, Hashable {
     static let all = [
         TrOverlay(id: "none", label: "Off", title: "", color: "s1", zero: false),
         TrOverlay(id: "calories", label: "Cal", title: "Calories", color: "s2", zero: true),
+        TrOverlay(id: "glp1", label: "GLP-1", title: "GLP-1 level", color: "s1", zero: true),
         TrOverlay(id: "steps", label: "Steps", title: "Steps", color: "s4", zero: true),
         TrOverlay(id: "sleep", label: "Sleep", title: "Sleep", color: "s3", zero: true),
         TrOverlay(id: "rhr", label: "RHR", title: "Resting heart rate", color: "s3", zero: false),
@@ -99,6 +100,7 @@ struct TrOverlay: Identifiable, Hashable {
     func text(_ v: Double) -> String {
         switch id {
         case "calories": return "\(TrendsCalc.num(v)) kcal"
+        case "glp1": return "\(TrendsCalc.num(v, 2)) mg GLP-1"
         case "steps": return "\(TrendsCalc.num(v)) steps"
         case "sleep": return "\(TrendsCalc.num(v, 1)) h sleep"
         case "rhr": return "\(TrendsCalc.num(v)) bpm resting"
@@ -111,6 +113,7 @@ struct TrOverlay: Identifiable, Hashable {
     func axis(_ v: Double) -> String {
         switch id {
         case "sleep": return "\(TrendsCalc.num(v))h"
+        case "glp1": return "\(TrendsCalc.num(v, 1))mg"
         case "noise": return TrendsCalc.num(v, 1)
         case "thoughts": return TrendsCalc.num(v)
         default:
@@ -155,6 +158,8 @@ struct TrFoodModel {
     /// The average logged day, last 30 days.
     var breakdown: CalorieBreakdown?
     var targetDensity: Double?
+    var bank: AdaptiveCoach.WeeklyBank?
+    var checkIn: AdaptiveCoach.WeeklyCheckIn?
 
     init(_ d: Dashboard, now: Date, targets: TrTargets) {
         trends = TrendsCalc.foodTrends(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein)
@@ -164,6 +169,8 @@ struct TrFoodModel {
         thoughts = TrendsCalc.thoughtsCard(d, now: now)
         breakdown = CalorieBreakdown.average(d, days: 30, now: now)
         targetDensity = CalorieBreakdown.targetDensity(protein: targets.protein, calories: targets.calories)
+        bank = AdaptiveCoach.weeklyBank(d, on: LogTime.today(now), calorieTarget: targets.calories, proteinFloor: targets.protein, now: now)
+        checkIn = AdaptiveCoach.weeklyCheckIn(d, currentTarget: targets.calories, now: now)
     }
 }
 
