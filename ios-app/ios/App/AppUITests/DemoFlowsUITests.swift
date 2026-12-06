@@ -60,6 +60,17 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["meds.vials.add"].waitForExistence(timeout: 8))
     }
 
+    func testMedsShortcutsOpenDetailsAndReturnToSummary() {
+        let app = launch("meds", ["-now", "2026-11-22T18:00:00-06:00"])
+        for (section, title) in [("sites", "Injection sites"), ("level", "Active level"), ("history", "History & protocols")] {
+            waitHittable(app.buttons["meds.section." + section]).tap()
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 8))
+            waitHittable(bar.buttons.firstMatch).tap()
+            XCTAssertTrue(app.staticTexts["meds.today.status"].waitForExistence(timeout: 8))
+        }
+    }
+
     func testPlanWeekExpandsToBothIndividualEntries() {
         let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
         let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch
