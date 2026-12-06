@@ -17,9 +17,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from ml.data_loader import load_from_file, load_from_postgres
 from ml.explore import top_correlations
@@ -33,7 +36,6 @@ from ml.train import (
 )
 
 SIGNAL_LABELS: dict[str, str] = {
-    "late_meeting_minutes": "Late meetings (after 5 PM)",
     "meeting_minutes": "Daily meeting load",
     "resting_hr": "Resting heart rate",
     "rhr_delta_vs_28d": "Resting HR above 28d baseline",
@@ -71,14 +73,6 @@ def _finite(val: Any) -> float | None:
 def _build_drivers(latest: pd.Series) -> list[dict[str, str]]:
     """Build up to 4 plain-English drivers explaining today's state & tomorrow's forecast."""
     drivers: list[dict[str, str]] = []
-
-    late_m = _finite(latest.get("late_meeting_minutes"))
-    if late_m and late_m > 0:
-        drivers.append({
-            "label": "Late meetings today",
-            "direction": "caution",
-            "detail": f"{int(round(late_m))} min after 5 PM — your strongest signal for lower next-day HRV.",
-        })
 
     hrv = _finite(latest.get("hrv_ms"))
     hrv_base = _finite(latest.get("hrv_28d_mean"))
@@ -181,19 +175,20 @@ def generate_prediction(raw_df: pd.DataFrame) -> dict[str, Any]:
     latest = feat_df.iloc[-1]
     latest_day = str(latest["day"].date())
 
-    # 1. Tomorrow sleep crash probability (< 5.5 h)
+    # 1. Tomorrow sleep crash probability (< 5.5 h), Platt-calibrated
     sleep_prob: float | None = None
     sleep_level: str | None = None
     sub_sleep = feat_df.dropna(subset=["target_sleep_crash_next_day"])
     sleep_feats = _usable_features(sub_sleep, SLEEP_CRASH_FEATURES)
     if len(sub_sleep) >= 40 and sleep_feats and sub_sleep["target_sleep_crash_next_day"].nunique() >= 2:
-        clf = Pipeline([
+        base_clf = Pipeline([
             ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
             ("model", HistGradientBoostingClassifier(
                 max_iter=150, max_depth=3, learning_rate=0.05,
                 min_samples_leaf=15, l2_regularization=1.0, random_state=42,
             )),
         ])
+        clf = CalibratedClassifierCV(estimator=base_clf, method="sigmoid", cv=3)
         clf.fit(sub_sleep[sleep_feats], sub_sleep["target_sleep_crash_next_day"].astype(int))
         sleep_prob = round(float(clf.predict_proba(feat_df.iloc[[-1]][sleep_feats])[0, 1]), 3)
         if sleep_prob < 0.30:
@@ -203,21 +198,20 @@ def generate_prediction(raw_df: pd.DataFrame) -> dict[str, Any]:
         else:
             sleep_level = "high"
 
-    # 2. Next-day HRV forecast
+    # 2. Next-day HRV forecast via stationarized delta vs. 28-day baseline
     pred_hrv: float | None = None
     hrv_base = _finite(latest.get("hrv_28d_mean"))
-    sub_hrv = feat_df.dropna(subset=["target_next_day_hrv"])
+    sub_hrv = feat_df.dropna(subset=["target_next_day_hrv_delta"])
     hrv_feats = _usable_features(sub_hrv, HRV_FEATURES)
-    if len(sub_hrv) >= 40 and hrv_feats:
+    if len(sub_hrv) >= 40 and hrv_feats and hrv_base is not None:
         reg = Pipeline([
             ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
-            ("model", HistGradientBoostingRegressor(
-                max_iter=150, max_depth=3, learning_rate=0.05,
-                min_samples_leaf=15, l2_regularization=1.0, random_state=42,
-            )),
+            ("scaler", StandardScaler()),
+            ("model", Ridge(alpha=10.0)),
         ])
-        reg.fit(sub_hrv[hrv_feats], sub_hrv["target_next_day_hrv"].astype(float))
-        pred_hrv = round(float(reg.predict(feat_df.iloc[[-1]][hrv_feats])[0]), 1)
+        reg.fit(sub_hrv[hrv_feats], sub_hrv["target_next_day_hrv_delta"].astype(float))
+        pred_delta = float(reg.predict(feat_df.iloc[[-1]][hrv_feats])[0])
+        pred_hrv = round(hrv_base + pred_delta, 1)
 
     # 3. 7-day weight delta forecast (when enough exact 7-day weigh-in pairs exist)
     pred_wt_delta: float | None = None

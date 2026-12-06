@@ -115,6 +115,8 @@ def build_features(raw_df: pd.DataFrame) -> pd.DataFrame:
 
     # Real FUTURE targets (strictly shifted backward so row t predicts t+1 or t+7)
     df["target_next_day_hrv"] = df["hrv_ms"].shift(-1)
+    # Stationarized HRV target: tomorrow's HRV relative to your 28-day rolling baseline
+    df["target_next_day_hrv_delta"] = df["target_next_day_hrv"] - df["hrv_28d_mean"]
     df["target_next_day_sleep"] = df["sleep_hours"].shift(-1)
     df["target_sleep_crash_next_day"] = np.where(
         df["target_next_day_sleep"].notna(),

@@ -29,7 +29,6 @@ CANDIDATE_SIGNALS = [
     "humidity_mean_pct",
     "pressure_delta_24h_hpa",
     "meeting_minutes",
-    "late_meeting_minutes",
     "est_serum_mg",
     "days_since_last_dose",
     "eating_window_hours",
