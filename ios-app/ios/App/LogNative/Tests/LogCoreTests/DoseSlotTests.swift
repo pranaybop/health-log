@@ -45,6 +45,19 @@ final class DoseSlotTests: XCTestCase {
         XCTAssertEqual(Analytics.recordedMg(d, compound: "semaglutide", since: "2026-12-13", now: LogTime.noon("2026-12-26")), 0)
     }
 
+    func testThursdayEveningSlotMatchesThroughFridayAtEight() throws {
+        var d = try dashboard()
+        let thursday = try XCTUnwrap(d.dosePlan.firstIndex { $0.plannedOn == "2026-12-17" })
+        d.dosePlan[thursday].scheduledUntil = d.dosePlan[thursday].scheduledAt
+        var log = try XCTUnwrap(d.doses.first)
+        log.takenAt = "2026-12-18T08:00:00-06:00"
+        d.doses = [log]
+        XCTAssertEqual(Set(Analytics.openPlan(d)), Set(d.dosePlan.filter { $0 != d.dosePlan[thursday] }))
+
+        d.doses[0].takenAt = "2026-12-18T08:00:01-06:00"
+        XCTAssertEqual(Set(Analytics.openPlan(d)), Set(d.dosePlan))
+    }
+
     func testLoggingFormKeepsFractionalUnitsAndUsesOnlyTheSelectedSlot() throws {
         let d = try dashboard()
         let afterStart = try XCTUnwrap(LogTime.parse("2026-12-17T21:00:00-06:00"))
