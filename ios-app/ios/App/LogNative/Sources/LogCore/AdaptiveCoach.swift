@@ -55,37 +55,42 @@ public enum AdaptiveCoach {
         let monday = LogTime.monday(dayKey)
         let totalsByDay = Dictionary(d.dailyTotals.map { ($0.date, $0) }, uniquingKeysWith: { _, b in b })
 
-        var eatenWeek = 0.0
+        var pastEaten = 0.0
+        var pastDays = 0
         var loggedDays = 0
         var proteinDaysHit = 0
-        var daysCountedForBank = 0
 
         for offset in 0..<7 {
             let k = LogTime.shift(monday, offset)
             guard k <= dayKey else { continue }
             if let row = totalsByDay[k], let kcal = row.calories, kcal > 0 {
-                eatenWeek += kcal
                 loggedDays += 1
-                daysCountedForBank += 1
                 if let pf = proteinFloor, pf > 0, (row.proteinG ?? 0) >= pf * 0.90 {
                     proteinDaysHit += 1
                 }
+                if k < dayKey {
+                    pastEaten += kcal
+                    pastDays += 1
+                }
             } else if k < dayKey {
                 // Past unlogged day: treat neutrally as target so missing logs don't fake a huge bank.
-                eatenWeek += target
-                daysCountedForBank += 1
+                pastEaten += target
+                pastDays += 1
             }
         }
 
         let todayRow = totalsByDay[dayKey]
         let todayKcal = todayRow?.calories ?? 0
         let todayProtein = todayRow?.proteinG ?? 0
+        let eatenWeek = pastEaten + todayKcal
         let dayIndex = max(0, min(6, LogTime.dayDiff(dayKey, monday))) // 0 = Mon .. 6 = Sun
+        let daysRemaining = max(1, 7 - dayIndex) // includes today (Mon=7 .. Sun=1)
         let remainingWeek = max(0, target * 7 - eatenWeek)
-        let daysLeftAfterToday = max(0, 6 - dayIndex)
-        let denomDays = todayKcal > 0 ? max(1, daysLeftAfterToday) : max(1, daysLeftAfterToday + 1)
-        let rebalanced = max(1400, ((remainingWeek / Double(denomDays)) / 10).rounded() * 10)
-        let banked = (Double(daysCountedForBank) * target) - eatenWeek
+        let remainingFromPast = max(0, target * 7 - pastEaten)
+        let rebalanced = max(1400, ((remainingFromPast / Double(daysRemaining)) / 10).rounded() * 10)
+        // Banked kcal uses completed past days only so an early breakfast never inflates the bank.
+        let banked = (Double(pastDays) * target) - pastEaten
+        let denomDays = daysRemaining
 
         // GLP-1 cycle context (Days 0..6 since last non-skipped shot)
         let shots = d.doses.filter(\.counts).sorted { ($0.takenDate ?? .distantPast) < ($1.takenDate ?? .distantPast) }
