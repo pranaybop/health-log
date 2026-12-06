@@ -1,3 +1,5 @@
+import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashboard-data.js";
+
 (() => {
   const SUPABASE_FUNCTIONS = "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1";
   const AUTH_URL = `${SUPABASE_FUNCTIONS}/log-auth`;
@@ -48,28 +50,6 @@
       : n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   };
 
-  const dayFormatters = new Map();
-  function localDayKey(date = new Date(), tz = "America/Chicago") {
-    if (!Number.isFinite(date.getTime())) return "";
-    try {
-      if (!dayFormatters.has(tz)) dayFormatters.set(tz, new Intl.DateTimeFormat("en-CA", {
-        timeZone: tz,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }));
-      return dayFormatters.get(tz).format(date);
-    } catch {
-      return date.toISOString().slice(0, 10);
-    }
-  }
-
-  function shiftDay(dayStr, deltaDays) {
-    const [y, m, d] = String(dayStr).slice(0, 10).split("-").map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-    return dt.toISOString().slice(0, 10);
-  }
-
   function formatShortDate(dayStr) {
     if (!dayStr) return "—";
     const [y, m, d] = String(dayStr).slice(0, 10).split("-").map(Number);
@@ -115,7 +95,9 @@
       if (!raw) continue;
       try {
         const parsed = JSON.parse(raw);
-        if (parsed && (parsed.mode === "account" || parsed.mode === "passcode")) return parsed;
+        if (parsed?.mode === "account" && (parsed.access_token || parsed.refresh_token)) return parsed;
+        if (parsed?.mode === "passcode" && parsed.passcode) return parsed;
+        store.removeItem(STORAGE_KEY);
       } catch {
         store.removeItem(STORAGE_KEY);
       }
@@ -129,10 +111,11 @@
     state.auth = null;
     state.dashboard = null;
     chartRegistry.clear();
+    $("section-date").textContent = "";
     closeDayDrawer();
     closePhoto();
     for (const view of document.querySelectorAll(".view")) view.replaceChildren();
-    for (const id of ["chart-tooltip", "drawer-body", "topbar-greeting", "topbar-updated"]) $(id).replaceChildren();
+    for (const id of ["chart-tooltip", "drawer-body", "topbar-updated"]) $(id).replaceChildren();
     $("chart-tooltip").classList.add("hidden");
     $("password-input").value = "";
     $("passcode-input").value = "";
@@ -146,6 +129,7 @@
     const res = await fetch(AUTH_URL, { method: "POST", headers, body: JSON.stringify(payload) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.ok === false) {
+      if (payload.action === "refresh" && [400, 401, 403].includes(res.status)) throw new Error("unauthorized");
       throw new Error(data.message || data.error || `Sign-in failed (${res.status})`);
     }
     return data;
@@ -154,19 +138,12 @@
   async function refreshAccountIfNeeded() {
     if (!state.auth || state.auth.mode !== "account") return;
     const nowSec = Math.floor(Date.now() / 1000);
-    if (state.auth.expires_at && state.auth.expires_at - nowSec > 90) return;
+    if (state.auth.access_token && state.auth.expires_at - nowSec > 90) return;
     if (!state.auth.refresh_token) return;
     const session = state.auth;
     const data = await authPost({ action: "refresh", refresh_token: session.refresh_token });
     if (session !== state.auth) throw new Error("Session changed");
-    state.auth = {
-      mode: "account",
-      access_token: data.access_token,
-      refresh_token: data.refresh_token || state.auth.refresh_token,
-      expires_at: data.expires_at,
-      email: data.user?.email || state.auth.email,
-      remember: state.auth.remember,
-    };
+    state.auth = readAccountSession(data, session.remember, session);
     saveSession(state.auth, state.auth.remember);
   }
 
@@ -275,21 +252,6 @@
     return { r: numSum / Math.sqrt(dx * dy), n };
   }
 
-  // Take a historical snapshot at the end of the selected local day, and today's at the current time.
-  function snapshotTime(day, tz) {
-    const now = Date.now();
-    const today = localDayKey(new Date(now), tz);
-    if (day === today) return now;
-    const midnight = Date.parse(shiftDay(day, 1));
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" });
-    const offsetAt = (ms) => {
-      const offset = parts.formatToParts(ms).find((p) => p.type === "timeZoneName")?.value || "";
-      const match = offset.match(/GMT([+-])(\d{2}):(\d{2})/);
-      return match ? (match[1] === "+" ? 1 : -1) * (+match[2] * 60 + +match[3]) * 60000 : 0;
-    };
-    return midnight - offsetAt(midnight - offsetAt(midnight)) - 1;
-  }
-
   function computeAdaptiveMetrics(d) {
     const g = getGoals(d);
     const todayKey = localDayKey(new Date(), g.tz);
@@ -375,7 +337,7 @@
     const doses = (d.doses || [])
       .filter((x) => isGlp1Dose(x) && !x.skipped && num(x.dose_mg) > 0 && x.taken_at)
       .map((x) => localDayKey(new Date(x.taken_at), g.tz))
-      .filter(Boolean).sort();
+      .filter(Boolean).sort().reverse();
     if (!doses.length) return [];
 
     const buckets = Array.from({ length: 7 }, (_, i) => ({
@@ -388,7 +350,7 @@
 
     const dayToBucket = (dayStr) => {
       if (dayStr < firstDay || dayStr > lastDay) return null;
-      const lastDose = doses.findLast((day) => day <= dayStr);
+      const lastDose = doses.find((day) => day <= dayStr);
       if (!lastDose) return null;
       const diff = (Date.parse(dayStr) - Date.parse(lastDose)) / 86400000;
       if (diff < 0 || diff > 14) return null;
@@ -426,7 +388,7 @@
     const offset = c * (1 - clamped);
     return `
       <svg class="ring-svg" viewBox="0 0 68 68" aria-hidden="true">
-        <circle cx="34" cy="34" r="${r}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5"/>
+        <circle cx="34" cy="34" r="${r}" fill="none" stroke="#cfdbcc" stroke-width="6.5"/>
         <circle cx="34" cy="34" r="${r}" fill="none" stroke="${color}" stroke-width="6.5"
           stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
           transform="rotate(-90 34 34)"/>
@@ -435,7 +397,7 @@
   }
 
   // Interactive SVG Charts (Line, Dual-Axis, Bar)
-  const compactCharts = window.matchMedia("(max-width: 680px)");
+  const compactCharts = window.matchMedia("(max-width: 660px)");
 
   function buildLineChart({ series, labels, height = 230, refLines = [], yUnit = "", dualAxis = false }) {
     const width = compactCharts.matches ? 350 : 680;
@@ -475,8 +437,8 @@
     for (let g = 0; g <= 4; g++) {
       const y = pad.top + (g / 4) * innerH;
       const valL = maxL - (g / 4) * (maxL - minL);
-      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)"/>`;
-      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b96ab" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
+      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#dbe1d4"/>`;
+      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#51625c" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
       if (dualAxis && rightSeries.length) {
         const valR = maxR - (g / 4) * (maxR - minR);
         gridSvg += `<text x="${width - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" fill="${rightSeries[0].color}" font-size="11" opacity="0.85">${fmt(valR, Math.abs(maxR - minR) < 10 ? 1 : 0)}${esc(rightSeries[0].unit || "")}</text>`;
@@ -487,9 +449,9 @@
     for (const r of refLines) {
       if (r.value === null || !Number.isFinite(r.value)) continue;
       const y = yAtL(r.value);
-      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "#34d399"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
+      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "#367c55"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
       if (r.label) {
-        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "#34d399"}" font-size="11">${esc(r.label)}</text>`;
+        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "#367c55"}" font-size="11">${esc(r.label)}</text>`;
       }
     }
 
@@ -519,7 +481,7 @@
         const path = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
         if (s.fill) {
           const bottom = pad.top + innerH;
-          seriesSvg += `<path d="${path} L${pts.at(-1)[0]},${bottom} L${pts[0][0]},${bottom} Z" fill="url(#${gradId})"/>`;
+          seriesSvg += `<path d="${path} L${pts[pts.length - 1][0]},${bottom} L${pts[0][0]},${bottom} Z" fill="url(#${gradId})"/>`;
         }
         seriesSvg += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
@@ -527,7 +489,7 @@
 
     const tickIdx = Array.from(new Set([0, Math.floor(labels.length / 2), labels.length - 1]));
     const xLabelsSvg = tickIdx
-      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}" fill="#8b96ab" font-size="11">${esc(formatShortDate(labels[i]))}</text>`)
+      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}" fill="#51625c" font-size="11">${esc(formatShortDate(labels[i]))}</text>`)
       .join("");
 
     chartRegistry.set(chartId, {
@@ -557,7 +519,7 @@
           ${gridSvg}
           ${refSvg}
           ${seriesSvg}
-          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" visibility="hidden"/>
+          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="#77877b" stroke-dasharray="3 3" visibility="hidden"/>
           <g class="chart-dots"></g>
           ${xLabelsSvg}
           <rect class="chart-hit" x="${pad.left}" y="${pad.top}" width="${innerW}" height="${innerH}" fill="transparent"/>
@@ -570,7 +532,7 @@
     `;
   }
 
-  function buildBarChart({ items, target = null, color = "#5299ff", overColor = "#fbbf24", height = 215, unit = "", seriesName = "Value" }) {
+  function buildBarChart({ items, target = null, color = "#316494", overColor = "#9d5c22", height = 215, unit = "", seriesName = "Value" }) {
     const width = compactCharts.matches ? 350 : 680;
     const pad = { top: 18, right: 16, bottom: 28, left: 48 };
     const innerW = width - pad.left - pad.right;
@@ -588,8 +550,8 @@
     for (let g = 0; g <= 3; g++) {
       const y = pad.top + (g / 3) * innerH;
       const val = maxVal * (1 - g / 3);
-      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)"/>`;
-      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b96ab" font-size="11">${fmt(val)}</text>`;
+      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#dbe1d4"/>`;
+      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#51625c" font-size="11">${fmt(val)}</text>`;
     }
 
     const barsSvg = items
@@ -606,14 +568,14 @@
     if (target) {
       const y = yAt(target);
       refSvg = `
-        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#34d399" stroke-width="1.3" stroke-dasharray="5 5"/>
-        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="#34d399" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
+        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#367c55" stroke-width="1.3" stroke-dasharray="5 5"/>
+        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="#367c55" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
       `;
     }
 
     const tickIdx = Array.from(new Set([0, Math.floor(items.length / 2), items.length - 1]));
     const xLabels = tickIdx
-      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === items.length - 1 ? "end" : "middle"}" fill="#8b96ab" font-size="11">${esc(formatShortDate(items[i].label))}</text>`)
+      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === items.length - 1 ? "end" : "middle"}" fill="#51625c" font-size="11">${esc(formatShortDate(items[i].label))}</text>`)
       .join("");
 
     const chartId = `chart-${++chartSeq}`;
@@ -634,7 +596,7 @@
           ${gridSvg}
           ${barsSvg}
           ${refSvg}
-          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" visibility="hidden"/>
+          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="#77877b" stroke-dasharray="3 3" visibility="hidden"/>
           <g class="chart-dots"></g>
           ${xLabels}
           <rect class="chart-hit" x="${pad.left}" y="${pad.top}" width="${innerW}" height="${innerH}" fill="transparent"/>
@@ -685,7 +647,7 @@
             const v = s.values[idx];
             if (v !== null && Number.isFinite(v)) {
               const y = s.yFn(v);
-              dotsHtml += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${s.color}" stroke="#05070b" stroke-width="2"/>`;
+              dotsHtml += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${s.color}" stroke="#fffdf6" stroke-width="2"/>`;
             }
             return `
               <div class="tt-row">
@@ -874,19 +836,19 @@
 
   // Deep Dive Metric Series Builder
   const COMPARE_METRICS = {
-    weight: { label: "Weight (lb)", unit: " lb", color: "#5299ff" },
-    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "#38bdf8" },
-    glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "#a78bfa" },
-    calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "#fbbf24" },
-    protein: { label: "Daily Protein (g)", unit: " g", color: "#34d399" },
-    sleep: { label: "Sleep Duration (h)", unit: " h", color: "#c084fc" },
-    hrv: { label: "HRV (ms)", unit: " ms", color: "#34d399" },
-    rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "#fb7185" },
-    steps: { label: "Steps", unit: "", color: "#38bdf8" },
-    active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "#fb923c" },
-    whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "#67e8f9" },
-    whoop_stress: { label: "WHOOP stress", unit: "", color: "#f472b6" },
-    food_noise: { label: "Food Noise (1–5)", unit: "", color: "#f472b6" },
+    weight: { label: "Weight (lb)", unit: " lb", color: "#316494" },
+    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "#137563" },
+    glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "#78598f" },
+    calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "#9d5c22" },
+    protein: { label: "Daily Protein (g)", unit: " g", color: "#367c55" },
+    sleep: { label: "Sleep Duration (h)", unit: " h", color: "#925285" },
+    hrv: { label: "HRV (ms)", unit: " ms", color: "#367c55" },
+    rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "#ae4c52" },
+    steps: { label: "Steps", unit: "", color: "#137563" },
+    active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "#b95431" },
+    whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "#217384" },
+    whoop_stress: { label: "WHOOP stress", unit: "", color: "#ad5278" },
+    food_noise: { label: "Food Noise (1–5)", unit: "", color: "#ad5278" },
   };
 
   function buildDailySeriesMap(d, daysCount) {
@@ -979,7 +941,7 @@
       <div class="stack">
         <div class="hero-rings">
           <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "#fbbf24" : "#5299ff")}
+            ${buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "#9d5c22" : "#316494")}
             <div>
               <div class="ring-label">Calories</div>
               <div class="ring-val">${fmt(todayCal)}</div>
@@ -988,7 +950,7 @@
           </div>
 
           <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "#34d399")}
+            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "#367c55")}
             <div>
               <div class="ring-label">Protein Floor</div>
               <div class="ring-val">${fmt(todayPro)}g</div>
@@ -997,7 +959,7 @@
           </div>
 
           <div class="ring-card" role="button" tabindex="0" data-jump-view="health">
-            ${buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "#a78bfa")}
+            ${buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "#78598f")}
             <div>
               <div class="ring-label">Sleep &amp; HRV</div>
               <div class="ring-val">${fmt(latestSleep?.sleep_hours, 1)}h</div>
@@ -1010,8 +972,41 @@
             <div>
               <div class="ring-label">Active GLP-1</div>
               <div class="ring-val">${fmt(estMg, 2)} mg</div>
-              <div class="ring-sub">${nextPlan ? `Next ${formatShortDate(nextPlan.planned_on)}` : "Active curve"}</div>
+              <div class="ring-sub">${nextPlan ? `Next ${formatShortDate(nextPlan.planned_on)}` : "Estimated from doses"}</div>
             </div>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Weight trend</h2>
+              <span class="pill blue">60 days · ${recentWeights.length} weigh-ins</span>
+            </div>
+            ${buildLineChart({
+              labels: wLabels,
+              series: [
+                { name: "Scale", values: wVals, color: "#316494", type: "dots", unit: " lb" },
+                { name: "Smoothed EMA", values: wEma, color: "#137563", fill: true, unit: " lb" },
+              ],
+              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#367c55" }],
+              yUnit: " lb",
+            })}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Calorie history</h2>
+              <span class="pill green">Last 14 logged days</span>
+            </div>
+            ${buildBarChart({
+              items: recentFood.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
+              target: g.calories,
+              color: "#316494",
+              overColor: "#9d5c22",
+              unit: " kcal",
+              seriesName: "Calories",
+            })}
           </div>
         </div>
 
@@ -1095,38 +1090,7 @@
           </div>
         ` : ""}
 
-        <div class="grid grid-2">
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Weight Trend (Last 60 Days)</h2>
-              <span class="pill blue">${recentWeights.length} weigh-ins</span>
-            </div>
-            ${buildLineChart({
-              labels: wLabels,
-              series: [
-                { name: "Scale", values: wVals, color: "#5299ff", type: "dots", unit: " lb" },
-                { name: "Smoothed EMA", values: wEma, color: "#38bdf8", fill: true, unit: " lb" },
-              ],
-              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#34d399" }],
-              yUnit: " lb",
-            })}
-          </div>
 
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Calories (Last 14 Logged Days)</h2>
-              <span class="pill green">Target ${fmt(g.calories)} kcal</span>
-            </div>
-            ${buildBarChart({
-              items: recentFood.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
-              target: g.calories,
-              color: "#5299ff",
-              overColor: "#fbbf24",
-              unit: " kcal",
-              seriesName: "Calories",
-            })}
-          </div>
-        </div>
       </div>
     `;
   }
@@ -1149,7 +1113,7 @@
       ? (corr.n < 4 ? "At least four paired days are needed to calculate a correlation." : "One metric stayed constant across the paired days.")
       : "Pearson correlation measures how two values move together on the same day. Positive values mean they tend to rise together. Negative values mean they tend to move in opposite directions.";
     const adaptive = computeAdaptiveMetrics(d);
-    const cycleStats = computeDoseCycleStats(d, labels[0], labels.at(-1));
+    const cycleStats = computeDoseCycleStats(d, labels[0], labels[labels.length - 1]);
     const maxCycleCal = Math.max(...cycleStats.map((c) => c.avgCal || 0), g.calories, 1);
 
     const presets = [
@@ -1173,14 +1137,20 @@
 
           <div class="preset-row" data-result="presets">
             ${presets.map(([a, b, title]) => `<button type="button" class="btn sm ${state.compareA === a && state.compareB === b ? "primary" : "ghost"}" data-preset-a="${a}" data-preset-b="${b}">${esc(title)}</button>`).join("")}
+            <label class="mobile-preset">Quick comparison
+              <select id="compare-preset" class="control-select">
+                <option value="">Custom pair</option>
+                ${presets.map(([a,b,title]) => `<option value="${a}/${b}" ${a === state.compareA && b === state.compareB ? "selected" : ""}>${esc(title)}</option>`).join("")}
+              </select>
+            </label>
           </div>
 
           <div class="controls-row" style="margin-bottom:14px">
-            <select aria-label="Left metric" id="compare-a" class="control-select" style="width:auto;min-width:190px">
-              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareA === k ? "selected" : ""} ${state.compareB === k ? "disabled" : ""}>Left: ${esc(m.label)}</option>`).join("")}
+            <select aria-label="Left metric" id="compare-a" class="control-select">
+              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareA === k ? "selected" : ""} ${state.compareB === k ? "disabled" : ""}>${esc(m.label)}</option>`).join("")}
             </select>
-            <select aria-label="Right metric" id="compare-b" class="control-select" style="width:auto;min-width:190px">
-              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareB === k ? "selected" : ""} ${state.compareA === k ? "disabled" : ""}>Right: ${esc(m.label)}</option>`).join("")}
+            <select aria-label="Right metric" id="compare-b" class="control-select">
+              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareB === k ? "selected" : ""} ${state.compareA === k ? "disabled" : ""}>${esc(m.label)}</option>`).join("")}
             </select>
             <div class="seg-group">
               ${[30, 90, 180, 365].map((days) => `<button type="button" class="seg-btn ${state.compareRange === days ? "active" : ""}" data-compare-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
@@ -1195,7 +1165,7 @@
             yUnit: metaA.unit,
             series: [
               { name: metaA.label, values: valsA, color: metaA.color, unit: metaA.unit, fill: true, axis: "left" },
-              { name: metaB.label, values: valsB, color: metaB.color === metaA.color ? "#fbbf24" : metaB.color, unit: metaB.unit, axis: "right" },
+              { name: metaB.label, values: valsB, color: metaB.color === metaA.color ? "#9d5c22" : metaB.color, unit: metaB.unit, axis: "right" },
             ],
           })}
           <p class="chart-note">${esc(interpretation)}</p>
@@ -1317,10 +1287,10 @@
             labels,
             height: 260,
             series: [
-              { name: "Weigh-ins", values: vals, color: "#5299ff", type: "dots", unit: " lb" },
-              { name: "Smoothed EMA", values: ema, color: "#38bdf8", fill: true, unit: " lb" },
+              { name: "Weigh-ins", values: vals, color: "#316494", type: "dots", unit: " lb" },
+              { name: "Smoothed EMA", values: ema, color: "#137563", fill: true, unit: " lb" },
             ],
-            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#34d399" }],
+            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#367c55" }],
             yUnit: " lb",
           })}
         </div>
@@ -1330,7 +1300,7 @@
             <div class="card-header"><h2 class="card-title">Body Fat %</h2><span class="pill">${bfRows.length} pts</span></div>
             ${buildLineChart({
               labels: bfRows.map((r) => localDayKey(new Date(r.measured_at), g.tz)),
-              series: [{ name: "Body Fat %", values: bfRows.map((r) => num(r.value)), color: "#fbbf24", fill: true, unit: "%" }],
+              series: [{ name: "Body Fat %", values: bfRows.map((r) => num(r.value)), color: "#9d5c22", fill: true, unit: "%" }],
               yUnit: "%",
             })}
           </div>
@@ -1338,7 +1308,7 @@
             <div class="card-header"><h2 class="card-title">Lean Mass (lb)</h2><span class="pill">${lmRows.length} pts</span></div>
             ${buildLineChart({
               labels: lmRows.map((r) => localDayKey(new Date(r.measured_at), g.tz)),
-              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "#34d399", fill: true, unit: " lb" }],
+              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "#367c55", fill: true, unit: " lb" }],
               yUnit: " lb",
             })}
           </div>
@@ -1440,8 +1410,8 @@
             ${buildBarChart({
               items: filteredTotals.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
               target: g.calories,
-              color: "#5299ff",
-              overColor: "#fbbf24",
+              color: "#316494",
+              overColor: "#9d5c22",
               unit: " kcal",
               seriesName: "Calories",
             })}
@@ -1455,8 +1425,8 @@
             ${buildBarChart({
               items: filteredTotals.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.protein_g) ?? 0 })),
               target: g.protein,
-              color: "#34d399",
-              overColor: "#34d399",
+              color: "#367c55",
+              overColor: "#367c55",
               unit: " g",
               seriesName: "Protein",
             })}
@@ -1543,13 +1513,13 @@
       <div class="stack">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Modeled Active GLP-1 Curve (28d History + 7d Projection)</h2>
-            <span class="pill cyan">Now: ${fmt(estimateGlp1Mg(d.doses, d.protocol), 2)} mg</span>
+            <h2 class="card-title">Estimated active GLP-1</h2>
+            <span class="pill cyan">28 days + 7-day projection · Now: ${fmt(estimateGlp1Mg(d.doses, d.protocol), 2)} mg</span>
           </div>
           ${buildLineChart({
             labels: curveLabels,
             height: 240,
-            series: [{ name: "Estimated active mg", values: curveVals, color: "#38bdf8", fill: true, unit: " mg" }],
+            series: [{ name: "Estimated active mg", values: curveVals, color: "#137563", fill: true, unit: " mg" }],
             yUnit: " mg",
           })}
         </div>
@@ -1678,7 +1648,7 @@
       <div class="stack">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">WHOOP &amp; Expanded Biometrics</h2>
+            <h2 class="card-title">Latest biometrics</h2>
             <div class="seg-group">
               ${[14, 30, 90, 365].map((days) => `<button type="button" class="seg-btn ${state.healthRange === days ? "active" : ""}" data-health-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
             </div>
@@ -1705,8 +1675,8 @@
               dualAxis: true,
               yUnit: " ms",
               series: [
-                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "#34d399", fill: true, unit: " ms", axis: "left" },
-                { name: "Resting HR (bpm)", values: rows.map((r) => num(r.resting_hr)), color: "#fb7185", unit: " bpm", axis: "right" },
+                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "#367c55", fill: true, unit: " ms", axis: "left" },
+                { name: "Resting HR (bpm)", values: rows.map((r) => num(r.resting_hr)), color: "#ae4c52", unit: " bpm", axis: "right" },
               ],
             })}
           </div>
@@ -1719,8 +1689,8 @@
             ${buildBarChart({
               items: rows.filter((r) => num(r.sleep_hours) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.sleep_hours) })),
               target: 7.5,
-              color: "#a78bfa",
-              overColor: "#34d399",
+              color: "#78598f",
+              overColor: "#367c55",
               unit: " h",
               seriesName: "Sleep",
             })}
@@ -1732,8 +1702,8 @@
           ${buildBarChart({
             items: rows.filter((r) => num(r.steps) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.steps) })),
             target: 8000,
-            color: "#38bdf8",
-            overColor: "#34d399",
+            color: "#137563",
+            overColor: "#367c55",
             unit: " steps",
             seriesName: "Steps",
           })}
@@ -1773,6 +1743,13 @@
     `;
   }
 
+  const views = { overview: renderOverview, weight: renderWeight, nutrition: renderNutrition,
+    health: renderHealth, glp1: renderGlp1, deepdive: renderDeepDive };
+  function routeFromHash() {
+    const key = location.hash.slice(1).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(views, key) ? key : "overview";
+  }
+
   function renderAll() {
     const d = state.dashboard;
     if (!d) return;
@@ -1780,17 +1757,11 @@
     chartSeq = 0;
 
     const g = getGoals(d);
-    $("topbar-greeting").textContent = "Health Log";
     $("topbar-updated").textContent = d.as_of ? `Updated ${formatDateTime(d.as_of, g.tz)}` : "";
 
-    renderOverview(d);
-    renderDeepDive(d);
-    renderWeight(d);
-    renderNutrition(d);
-    renderGlp1(d);
-    renderHealth(d);
+    $("section-date").textContent = formatFullDate(localDayKey(new Date(), g.tz));
+    for (const view of document.querySelectorAll(".view")) view.replaceChildren();
     showView(state.activeView);
-    attachChartInteractions();
   }
 
   function rerenderSection(fn) {
@@ -1813,7 +1784,9 @@
   }
 
   function showView(name) {
+    if (!Object.prototype.hasOwnProperty.call(views, name)) return;
     state.activeView = name;
+    document.querySelector(".section-heading").dataset.section = name;
     document.querySelectorAll(".nav-tab").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === name);
       if (btn.dataset.view === name) {
@@ -1824,6 +1797,15 @@
     document.querySelectorAll(".view").forEach((sec) => {
       sec.classList.toggle("hidden", sec.id !== `view-${name}`);
     });
+    const target = $("view-" + name);
+    if (!state.dashboard || target.firstElementChild) return;
+    try {
+      views[name](state.dashboard);
+      attachChartInteractions();
+    } catch (error) {
+      console.error("Dashboard section failed", name, error.name);
+      target.innerHTML = '<div class="card load-error" role="alert">This section couldn’t load. <button type="button" class="btn" data-retry-view>Try again</button></div>';
+    }
   }
 
   function showBanner(msg) {
@@ -1844,11 +1826,17 @@
     $("auth-screen").classList.add("hidden");
     $("app-shell").classList.remove("hidden");
     $("refresh-btn").disabled = true;
+    if (!state.dashboard) {
+      showView(routeFromHash());
+      $("topbar-updated").textContent = "Loading records…";
+      $("inspect-today-btn").disabled = true;
+    }
     showBanner("");
     try {
       const data = await fetchDashboard();
       if (generation !== loadGeneration) return;
       state.dashboard = data;
+      $("inspect-today-btn").disabled = false;
       renderAll();
       if (state.drawerDay) renderDayDrawer(state.drawerDay);
     } catch (err) {
@@ -1859,7 +1847,8 @@
         $("auth-screen").classList.remove("hidden");
         showAuthError("Session expired or credentials rejected. Please sign in again.");
       } else {
-        showBanner(err.message || "Could not load dashboard.");
+        $("topbar-updated").textContent = "Refresh failed";
+        showBanner("Couldn’t load your records. Use Refresh to try again.");
       }
     } finally {
       if (generation === loadGeneration) $("refresh-btn").disabled = false;
@@ -1891,14 +1880,7 @@
       const password = $("password-input").value;
       const remember = $("remember-account").checked;
       const data = await authPost({ action: "signin", email, password });
-      state.auth = {
-        mode: "account",
-        access_token: data.access_token,
-        refresh_token: data.refresh_token,
-        expires_at: data.expires_at,
-        email: data.user?.email || email,
-        remember,
-      };
+      state.auth = readAccountSession(data, remember, { email });
       saveSession(state.auth, remember);
       await loadAndShowApp();
     } catch (err) {
@@ -1924,9 +1906,26 @@
     }
   });
 
+  document.querySelector(".skip-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    $("dashboard-main").focus();
+  });
+
   $("nav-tabs").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-view]");
-    if (btn) showView(btn.dataset.view);
+    if (btn && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      navigateTo(btn.dataset.view);
+    }
+  });
+
+  function navigateTo(name) {
+    if (location.hash !== "#" + name) location.hash = name;
+    showView(name);
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", () => {
+    if (!$("app-shell").classList.contains("hidden")) showView(routeFromHash());
   });
 
   $("inspect-today-btn").addEventListener("click", () => {
@@ -1982,9 +1981,14 @@
   document.addEventListener("click", (e) => {
     if (!state.dashboard) return;
 
+    if (e.target.closest("[data-retry-view]")) {
+      $("view-" + state.activeView).replaceChildren();
+      showView(state.activeView);
+      return;
+    }
     const jump = e.target.closest("[data-jump-view]");
     if (jump) {
-      showView(jump.dataset.jumpView);
+      navigateTo(jump.dataset.jumpView);
       return;
     }
 
@@ -2064,6 +2068,11 @@
       state.mealSearch = "";
       $("meal-search").value = "";
       updateResults(renderNutrition, "nutrition");
+    } else if (e.target.id === "compare-preset") {
+      if (e.target.value) {
+        [state.compareA, state.compareB] = e.target.value.split("/");
+        rerenderSection(renderDeepDive);
+      } else $("compare-a").focus();
     } else if (e.target.id === "compare-a" || e.target.id === "compare-b") {
       state.compareA = $("compare-a").value;
       state.compareB = $("compare-b").value;
@@ -2090,7 +2099,8 @@
     }
   });
 
-  compactCharts.addEventListener("change", renderAll);
+  if (compactCharts.addEventListener) compactCharts.addEventListener("change", renderAll);
+  else compactCharts.addListener(renderAll);
 
   // Boot
   const existing = loadSession();
