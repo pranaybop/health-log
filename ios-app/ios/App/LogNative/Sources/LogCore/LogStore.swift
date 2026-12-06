@@ -304,8 +304,15 @@ public final class LogStore {
     public func write(_ action: String, _ payload: [String: Any]) async throws -> [String: Any] {
         if isDemo { return ["ok": true, "demo": true] }
         guard let code = await credential() else { lock(); throw LogError.unauthorized }
+        var submission = payload
+        if action == "dose_log" {
+            submission["request_id"] = UUID().uuidString
+            if submission["taken_at"] == nil {
+                submission["taken_at"] = ISO8601DateFormatter().string(from: Date())
+            }
+        }
         do {
-            let result = try await LogAPI.write(action, payload: payload, credential: code)
+            let result = try await LogAPI.write(action, payload: submission, credential: code)
             Task { await self.refresh() }
             return result
         } catch LogError.unauthorized {
@@ -314,11 +321,10 @@ public final class LogStore {
         } catch LogError.network(let msg) {
             // No connection: keep simple logs on the phone and send them when it's back.
             guard Self.queueable.contains(action) else { throw LogError.network(msg) }
-            var p = payload
+            var p = submission
             let nowISO = ISO8601DateFormatter().string(from: Date())
             if action == "food_thought", p["at"] == nil { p["at"] = nowISO }
             if action == "weigh_in", p["measured_at"] == nil { p["measured_at"] = nowISO }
-            if action == "dose_log", p["taken_at"] == nil { p["taken_at"] = nowISO }
             // ok/queued means the form saved it. A full queue did not, so this has to fail.
             guard enqueue(action, p) else { throw LogError.network(msg) }
             return ["ok": true, "queued": true]
@@ -370,23 +376,35 @@ public final class LogStore {
     /// Send what's waiting. Stops on network, auth, or transient 5xx/429 failures so nothing is lost;
     /// drops an item only when the log permanently rejects it (4xx validation error).
     private func flushQueue(_ cred: LogCredential) async {
-        var list = readQueue()
-        pendingCount = list.count
-        guard !list.isEmpty else { return }
-        while let first = list.first {
-            guard let action = first["action"] as? String, let payload = first["payload"] as? [String: Any] else {
-                list.removeFirst(); continue
+        let initialCount = readQueue().count
+        pendingCount = initialCount
+        for _ in 0..<initialCount {
+            var list = readQueue()
+            guard let first = list.first else { return }
+            guard let action = first["action"] as? String, var payload = first["payload"] as? [String: Any] else {
+                list.removeFirst()
+                writeQueue(list)
+                continue
+            }
+            if action == "dose_log", payload["request_id"] == nil {
+                // Give previously queued doses a stable key before their first replay on this build.
+                payload["request_id"] = UUID().uuidString
+                list[0]["payload"] = payload
+                writeQueue(list)
             }
             do {
                 _ = try await LogAPI.write(action, payload: payload, credential: cred)
-                list.removeFirst()
             } catch LogError.network, LogError.unauthorized, LogError.transientServer {
-                break
+                return
             } catch {
-                list.removeFirst()
+                // A permanent validation error drops this item and continues with the others.
             }
+            // A save can append another dose while the request is in flight.
+            var current = readQueue()
+            guard let head = current.first, NSDictionary(dictionary: head).isEqual(to: list[0]) else { return }
+            current.removeFirst()
+            writeQueue(current)
         }
-        writeQueue(list)
     }
 
     // MARK: Cache (the last payload, so the app opens with data)
