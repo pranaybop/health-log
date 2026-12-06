@@ -150,9 +150,9 @@ export async function attachProgressPhotos(admin: Admin, payload: unknown, user:
       console.error("progress_photo_urls", signed.error?.message);
       continue;
     }
-    signed.data.forEach((row, index) => {
-      if (row.signedUrl) urls.set(chunk[index], row.signedUrl);
-    });
+    for (const { path, signedUrl } of signed.data) {
+      if (path && signedUrl) urls.set(path, signedUrl);
+    }
   }
   body.progress_photos = photos.map((p) => {
     const path = typeof p.storage_path === "string" ? p.storage_path : "";
