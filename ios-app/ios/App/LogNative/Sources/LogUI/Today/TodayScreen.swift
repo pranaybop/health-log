@@ -151,13 +151,7 @@ public struct TodayScreen: View {
                 m: m,
                 readiness: readiness,
                 onTapCalories: { scrollTo("food") },
-                onTapReadiness: {
-                    if readiness != nil {
-                        TrendsRouter.open("body", card: "readiness")
-                    } else {
-                        scrollTo("readiness")
-                    }
-                },
+                onTapReadiness: { TrendsRouter.open("body", card: "readiness") },
                 onTapSleep: { scrollTo("sleep") },
                 onTapDrug: { TodayTabs.select(1) }
             )
