@@ -328,6 +328,42 @@ public struct ProgressPhoto: Codable, Hashable, Sendable, Identifiable {
     public var stableID: String { id ?? "\(day ?? "")|\(takenAt ?? "")|\(weightLb ?? 0)" }
 }
 
+public struct MLDriver: Codable, Hashable, Sendable, Identifiable {
+    public var label: String
+    public var direction: String?
+    public var detail: String
+    public var id: String { "\(label)|\(detail)" }
+}
+
+public struct MLPattern: Codable, Hashable, Sendable, Identifiable {
+    public var signal: String
+    public var target: String
+    public var summary: String
+    @Flex public var r: Double?
+    @Flex public var pValue: Double?
+    public var n: Int?
+    public var id: String { "\(signal)|\(target)" }
+}
+
+public struct MLPrediction: Codable, Hashable, Sendable {
+    public var day: String
+    @Flex public var sleepCrashProb: Double?
+    public var sleepCrashLevel: String?
+    @Flex public var predictedHrvMs: Double?
+    @Flex public var hrvBaseline28d: Double?
+    @Flex public var predictedWeightDelta7d: Double?
+    public var drivers: [MLDriver]?
+    public var patterns: [MLPattern]?
+    public var generatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case day, sleepCrashProb, sleepCrashLevel, predictedHrvMs
+        case hrvBaseline28d = "hrvBaseline28D"
+        case predictedWeightDelta7d = "predictedWeightDelta7D"
+        case drivers, patterns, generatedAt
+    }
+}
+
 public struct Dashboard: Codable, Sendable {
     public var asOf: String?
     public var meals: [Meal]
@@ -356,12 +392,13 @@ public struct Dashboard: Codable, Sendable {
     /// levels, site rotation and the weekly plan never count a daily peptide as a GLP-1 shot.
     public var peptideDoses: [Dose]
     public var account: Account?
+    public var mlPrediction: MLPrediction?
 
     enum CodingKeys: String, CodingKey {
         case asOf, meals, weights, doses, dailyTotals, weeklySummary, dailyHealth, healthMetrics, workouts
         case workoutCount, healthSpan, checkins, sideEffects, foodThoughts
         case protocols = "protocol"
-        case dosePlan, vials, measurements, profile, goals, progressPhotos, regimens, peptideDoses, account
+        case dosePlan, vials, measurements, profile, goals, progressPhotos, regimens, peptideDoses, account, mlPrediction
     }
 
     public init(from decoder: Decoder) throws {
@@ -393,6 +430,7 @@ public struct Dashboard: Codable, Sendable {
         progressPhotos = list(.progressPhotos)
         regimens = list(.regimens)
         account = try? c.decodeIfPresent(Account.self, forKey: .account)
+        mlPrediction = try? c.decodeIfPresent(MLPrediction.self, forKey: .mlPrediction)
     }
 
     public var asOfDate: Date? { LogTime.parse(asOf) }

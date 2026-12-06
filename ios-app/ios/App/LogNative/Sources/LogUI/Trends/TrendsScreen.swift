@@ -89,6 +89,9 @@ public struct TrendsScreen: View {
         case "more":
             TrMoreSectionView(m: cache.get("more", stamp: stamp) { TrMoreModel(d, now: now) }, dashboard: d, targets: targets)
         default:
+            if let pred = d.mlPrediction {
+                TrForecastCard(prediction: pred)
+            }
             TrSummarySectionView(m: cache.get("summary", stamp: stamp) {
                 TrSummaryModel(tiles: TrendsCalc.summary(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein),
                                weight: TrWeightModel(d, now: now))
