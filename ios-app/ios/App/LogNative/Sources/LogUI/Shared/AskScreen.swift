@@ -70,13 +70,25 @@ struct AskSectionView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Self.suggestions, id: \.self) { q in
                         Button { ask(q) } label: {
-                            Text(q)
-                                .font(.subheadline)
-                                .foregroundStyle(LogColor.ink)
-                                .multilineTextAlignment(.leading)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            HStack(spacing: 10) {
+                                Text(q)
+                                    .font(.subheadline)
+                                    .foregroundStyle(LogColor.ink)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(LogColor.ink2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(LogColor.cardBorder.opacity(0.5), lineWidth: 0.75)
+                            )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy || blocker != nil)
@@ -99,6 +111,10 @@ struct AskSectionView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(LogColor.cardBorder.opacity(0.55), lineWidth: 0.75)
+                    )
                     .focused($inputFocused)
                     .submitLabel(.send)
                     .onSubmit { ask(draft) }

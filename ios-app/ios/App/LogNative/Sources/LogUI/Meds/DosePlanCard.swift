@@ -12,7 +12,7 @@ struct MLDosePlanCard: View {
 
     static func doseText(_ r: DosePlanRow) -> String {
         let units = r.units.map { " (\(Fmt.num($0, 0)) units)" } ?? ""
-        return "\(MLFmt.cap(r.compound)) \(Fmt.num(r.doseMg, 1)) mg\(units)"
+        return "\(MLFmt.compound(r.compound)) \(Fmt.num(r.doseMg, 1)) mg\(units)"
     }
 
     private var now: Date { TodayDebug.now ?? Date() }

@@ -94,6 +94,38 @@ extension EnvironmentValues {
     }
 }
 
+/// Lightweight keyboard "Done" bar via safeAreaInset (avoids ToolbarItemGroup(placement: .keyboard)
+/// layout deadlocks inside UITabBarController tabs on iOS 26).
+struct MLKeyboardDoneOverlay: ViewModifier {
+    @State private var keyboardVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if keyboardVisible {
+                    HStack {
+                        Spacer()
+                        Button("Done") { MLKeyboard.dismiss() }
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(LogColor.link)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.bar)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(LogColor.hairline).frame(height: 0.5)
+                    }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                if !keyboardVisible { keyboardVisible = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if keyboardVisible { keyboardVisible = false }
+            }
+    }
+}
+
 struct MLField<Content: View>: View {
     let label: String
     let content: Content
@@ -117,6 +149,10 @@ struct MLInputStyle: ViewModifier {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.5), lineWidth: 0.75)
+            )
     }
 }
 
@@ -151,6 +187,28 @@ struct MLInput: View {
 struct MLOption: Hashable {
     let value: String
     let label: String
+}
+
+/// Segmented for a few compounds; a menu once the list gets long.
+struct MLCompoundPicker: View {
+    let options: [MLOption]
+    @Binding var selection: String
+
+    var body: some View {
+        if options.count <= 3 {
+            Picker("Compound", selection: $selection) {
+                ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
+            }
+            .pickerStyle(.segmented)
+        } else {
+            Picker("Compound", selection: $selection) {
+                ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
+            }
+            .pickerStyle(.menu)
+            .tint(LogColor.link)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 }
 
 struct MLChips: View {
@@ -222,6 +280,11 @@ struct MLScale: View {
                             .foregroundStyle(on ? Color.white : LogColor.ink)
                             .frame(maxWidth: .infinity, minHeight: 36)
                             .background(on ? LogColor.accent : LogColor.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(on ? Color.clear : LogColor.cardBorder.opacity(0.45), lineWidth: 0.75)
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(n) out of 10")
@@ -258,6 +321,7 @@ struct MLSaveButton: View {
             .padding(.vertical, 4)
         }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
         .tint(LogColor.accent)
         .disabled(busy)
         .modifier(MLIdentifier(id: identifier))
@@ -279,16 +343,22 @@ struct MLMessageView: View {
     let message: MLMessage?
     var body: some View {
         if let m = message {
-            Text(m.text)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(m.ok ? LogColor.goodInk : LogColor.critInk)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(m.ok ? LogColor.goodSoft : LogColor.critSoft, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("form.message")
-                .transition(.opacity)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: m.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text(m.text)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(m.ok ? LogColor.goodInk : LogColor.critInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(m.ok ? LogColor.goodSoft : LogColor.critSoft, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("form.message")
+            .transition(.opacity)
         }
     }
 }
@@ -296,22 +366,33 @@ struct MLMessageView: View {
 struct MLFold<Content: View>: View {
     let title: String
     let hint: String?
+    let icon: String?
     @Binding var open: Bool
-    let content: Content
+    let content: () -> Content
 
-    init(_ title: String, hint: String?, open: Binding<Bool>, @ViewBuilder content: () -> Content) {
+    init(_ title: String, hint: String?, icon: String? = nil, open: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.hint = hint
+        self.icon = icon
         self._open = open
-        self.content = content()
+        self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Button {
+                UISelectionFeedbackGenerator().selectionChanged()
                 withAnimation(.snappy(duration: 0.25)) { open.toggle() }
             } label: {
                 HStack(alignment: .center, spacing: 12) {
+                    if let icon {
+                        Image(systemName: icon)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(open ? Color.white : LogColor.link)
+                            .frame(width: 34, height: 34)
+                            .background(open ? LogColor.accent : LogColor.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 18, weight: .semibold, design: .rounded)).foregroundStyle(LogColor.ink)
                         if let hint { Text(hint).font(.footnote).foregroundStyle(LogColor.ink2).multilineTextAlignment(.leading) }
@@ -328,12 +409,16 @@ struct MLFold<Content: View>: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                content
+                content()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(LogMetric.cardPad)
         .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+        )
     }
 }
 
