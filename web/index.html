@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Log — Personal Health Dashboard</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-row">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <div>
+          <h1>Health Log</h1>
+          <p class="muted">Private personal health dashboard</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-mode="account" role="tab" aria-selected="true">Email &amp; Password</button>
+        <button type="button" class="auth-tab" data-auth-mode="passcode" role="tab" aria-selected="false">Passcode</button>
+      </div>
+
+      <form id="account-form" class="auth-form">
+        <label>
+          <span>Email</span>
+          <input id="email-input" type="email" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="password-input" type="password" autocomplete="current-password" placeholder="••••••••" required>
+        </label>
+        <label class="checkbox-row">
+          <input id="remember-account" type="checkbox">
+          <span>Keep me signed in on this browser</span>
+        </label>
+        <button type="submit" class="btn primary full" id="account-submit">Sign in</button>
+      </form>
+
+      <form id="passcode-form" class="auth-form hidden">
+        <label>
+          <span>Owner passcode</span>
+          <input id="passcode-input" type="password" autocomplete="current-password" placeholder="Enter app passcode" required>
+        </label>
+        <label class="checkbox-row">
+          <input id="remember-passcode" type="checkbox">
+          <span>Remember passcode in this browser</span>
+        </label>
+        <button type="submit" class="btn primary full" id="passcode-submit">Unlock dashboard</button>
+      </form>
+
+      <p id="auth-error" class="error-text hidden" role="alert"></p>
+      <p class="auth-footnote">Authenticates directly against your Supabase Edge Functions. No keys or health records are embedded in this page.</p>
+    </div>
+  </div>
+
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <div>
+          <div class="topbar-title" id="topbar-greeting">Health Log</div>
+          <div class="topbar-sub" id="topbar-updated">Loading…</div>
+        </div>
+      </div>
+      <nav class="nav-tabs" id="nav-tabs" aria-label="Dashboard sections">
+        <button type="button" class="nav-tab active" data-view="overview">Overview</button>
+        <button type="button" class="nav-tab" data-view="weight">Weight &amp; Body</button>
+        <button type="button" class="nav-tab" data-view="nutrition">Nutrition</button>
+        <button type="button" class="nav-tab" data-view="glp1">GLP-1 &amp; Check-ins</button>
+        <button type="button" class="nav-tab" data-view="health">Health &amp; WHOOP</button>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn ghost" id="refresh-btn" title="Refresh data">Refresh</button>
+        <button type="button" class="btn ghost" id="signout-btn">Sign out</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <div id="status-banner" class="banner hidden"></div>
+
+      <section id="view-overview" class="view"></section>
+      <section id="view-weight" class="view hidden"></section>
+      <section id="view-nutrition" class="view hidden"></section>
+      <section id="view-glp1" class="view hidden"></section>
+      <section id="view-health" class="view hidden"></section>
+    </main>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
