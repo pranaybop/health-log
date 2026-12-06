@@ -62,8 +62,16 @@ final class MedsTests: XCTestCase {
         let now = LogTime.parse("2026-12-01T04:00:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))
         XCTAssertEqual(lp.projected.first?.at, LogTime.parse("2026-12-06T16:00:00Z"))
-        XCTAssertEqual(lp.projected.count, 3)
+        XCTAssertEqual(lp.projected.count, 2)
         XCTAssertEqual(lp.projected.last?.at, LogTime.parse("2026-12-13T16:00:00Z"))
+    }
+
+    func testDateOnlyEntryStaysVisibleWithoutAReminder() throws {
+        let now = LogTime.noon("2026-12-07")
+        let next = try XCTUnwrap(Analytics.nextPlanned(d, compound: "retatrutide", now: now))
+        XCTAssertEqual(next.when, "Thu, Dec 10")
+        let requests = ReminderPlanner.requests(d, settings: ReminderSettings(shot: true), now: now)
+        XCTAssertFalse(requests.contains { $0.day == next.plannedOn })
     }
 
     func testNoPlanHasNoProjectedDose() throws {

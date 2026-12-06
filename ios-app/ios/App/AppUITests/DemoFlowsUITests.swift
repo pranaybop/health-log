@@ -53,7 +53,7 @@ final class DemoFlowsUITests: XCTestCase {
         reveal(week, in: app).tap()
         let amount = app.staticTexts["Retatrutide 1.75 mg (17.5 units)"].firstMatch
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Thu, Dec 10 · 7:00")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Thu, Dec 10"].firstMatch.exists)
     }
 
     func testLogFormUsesMatchingSlotForSelectedCompound() {
