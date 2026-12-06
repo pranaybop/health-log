@@ -86,14 +86,15 @@ final class LogHealthTests: XCTestCase {
     func testNoDailyTotalsInBackfill() {
         let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: false)
         XCTAssertTrue(batch.days.isEmpty)
-        XCTAssertEqual(batch.metrics.count, 28)
+        XCTAssertEqual(batch.metrics.count, 30)
     }
 
     func testMetrics() {
         let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
         let expected: [String: (Double, String)] = [
             "\(b)|sleep_deep_min": (180, "min"), "\(b)|sleep_rem_min": (30, "min"), "\(b)|sleep_core_min": (260, "min"),
-            "\(b)|sleep_awake_min": (60, "min"), "\(b)|sleep_in_bed_h": (8.75, "h"),
+            "\(b)|sleep_awake_min": (60, "min"), "\(b)|sleep_bedtime_hour": (22.67, "h"), "\(b)|sleep_wake_hour": (7, "h"),
+            "\(b)|sleep_in_bed_h": (8.75, "h"),
             "\(a)|heart_rate_avg": (72.4, "bpm"), "\(a)|heart_rate_min": (48, "bpm"), "\(a)|heart_rate_max": (152, "bpm"),
             "\(a)|basal_kcal": (1920, "kcal"), "\(a)|total_kcal": (2732, "kcal"), "\(a)|flights": (8, "count"),
             "\(b)|cycling_mi": (3.11, "mi"), "\(a)|water_oz": (51, "fl oz"), "\(b)|dietary_kcal": (1851, "kcal"), "\(a)|dietary_kcal": (0, "kcal"),
@@ -112,6 +113,32 @@ final class LogHealthTests: XCTestCase {
         }
         XCTAssertEqual(batch.metrics.first?.metric, "sleep_deep_min")
         XCTAssertEqual(batch.metrics.last?.metric, "height_in")
+    }
+
+    func testExpandedHealthKitMetrics() {
+        var w = HealthWindowSamples()
+        w.caffeine = [a: HealthDayStat(sum: 215.4)]
+        w.sodium = [a: HealthDayStat(sum: 2340.6)]
+        w.sugar = [a: HealthDayStat(sum: 34.25)]
+        w.alcohol = [a: HealthDayStat(sum: 1.5)]
+        w.daylight = [a: HealthDayStat(sum: 42.6)]
+        w.hrRecovery = [a: HealthDayStat(average: 31.4)]
+        w.walkingHr = [a: HealthDayStat(average: 98.5)]
+        w.runningSpeed = [a: HealthDayStat(average: 2.68224)] // 6.00 mph
+        w.runningPower = [a: HealthDayStat(average: 284.7)]
+        w.runningStride = [a: HealthDayStat(average: 1.046)]
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: false)
+        let byKey = Dictionary(uniqueKeysWithValues: batch.metrics.map { ("\($0.day)|\($0.metric)", ($0.value, $0.unit)) })
+        XCTAssertEqual(byKey["\(a)|dietary_caffeine_mg"]?.0, 215)
+        XCTAssertEqual(byKey["\(a)|dietary_sodium_mg"]?.0, 2341)
+        XCTAssertEqual(byKey["\(a)|dietary_sugar_g"]?.0, 34.3)
+        XCTAssertEqual(byKey["\(a)|alcohol_drinks"]?.0, 1.5)
+        XCTAssertEqual(byKey["\(a)|daylight_min"]?.0, 43)
+        XCTAssertEqual(byKey["\(a)|hr_recovery_1min_bpm"]?.0, 31)
+        XCTAssertEqual(byKey["\(a)|walking_hr_avg"]?.0, 99)
+        XCTAssertEqual(byKey["\(a)|running_speed_mph"]?.0, 6)
+        XCTAssertEqual(byKey["\(a)|running_power_w"]?.0, 285)
+        XCTAssertEqual(byKey["\(a)|running_stride_m"]?.0, 1.05)
     }
 
     func testWeighInsAndBody() {
@@ -174,7 +201,11 @@ final class LogHealthTests: XCTestCase {
         }()
         let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true)
         XCTAssertEqual(batch.days.map(\.sleepHours), [8, 4])
-        XCTAssertTrue(batch.metrics.isEmpty) // no stages recorded, no in-bed
+        // No stages or in-bed recorded; only bedtime/wake hours are emitted.
+        XCTAssertEqual(
+            batch.metrics.map { "\($0.day)|\($0.metric)=\($0.value)" },
+            ["\(a)|sleep_bedtime_hour=22.0", "\(a)|sleep_wake_hour=6.0", "\(b)|sleep_bedtime_hour=1.0", "\(b)|sleep_wake_hour=5.0"]
+        )
     }
 
     // MARK: Rounding and helpers

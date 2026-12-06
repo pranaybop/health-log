@@ -6,6 +6,7 @@ public enum HealthAggregate {
     public static let workoutLimit = 1000
     public static let kgToLb = 2.2046226218
     public static let mToMi = 1 / 1609.344
+    public static let mpsToMph = 2.2369362921
     public static let lToFlOz = 33.814
 
     public static func jsRound(_ v: Double) -> Double {
@@ -115,6 +116,15 @@ public enum HealthAggregate {
         var rem = 0.0
         var core = 0.0
         var awake = 0.0
+        var mainAsleepMin = 0.0
+        var bedtimeMs: Double?
+        var wakeMs: Double?
+    }
+
+    static func localHour(_ msVal: Double) -> Double {
+        let d = Date(timeIntervalSince1970: msVal / 1000)
+        let c = LogTime.calendar.dateComponents([.hour, .minute], from: d)
+        return r2(Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60.0)
     }
 
     private struct Session {
@@ -163,6 +173,7 @@ public enum HealthAggregate {
                 }
                 var n = nights[key]?[src] ?? Night()
                 if nights[key]?[src] == nil { nightSources[key]?.append(src) }
+                var sesAsleep: [(Double, Double)] = []
                 for g in ses.segs {
                     let min = (g.b - g.a) / 60000
                     if g.state == "inBed" {
@@ -171,10 +182,19 @@ public enum HealthAggregate {
                         n.awake += min
                     } else {
                         n.asleep.append((g.a, g.b))
+                        sesAsleep.append((g.a, g.b))
                         if g.state == "deep" { n.deep += min }
                         else if g.state == "rem" { n.rem += min }
                         else if g.state == "light" { n.core += min }
                     }
+                }
+                let sesMin = unionMinutes(sesAsleep)
+                if sesMin > n.mainAsleepMin,
+                   let firstStart = sesAsleep.map(\.0).min(),
+                   let lastEnd = sesAsleep.map(\.1).max() {
+                    n.mainAsleepMin = sesMin
+                    n.bedtimeMs = firstStart
+                    n.wakeMs = lastEnd
                 }
                 nights[key]?[src] = n
             }
@@ -201,6 +221,8 @@ public enum HealthAggregate {
                     metrics.put(key, "sleep_core_min", jsRound(best.core), "min")
                     metrics.put(key, "sleep_awake_min", jsRound(best.awake), "min")
                 }
+                if let bed = best.bedtimeMs { metrics.put(key, "sleep_bedtime_hour", localHour(bed), "h") }
+                if let wake = best.wakeMs { metrics.put(key, "sleep_wake_hour", localHour(wake), "h") }
             }
             if inBedMin > 0 && inBedMin <= 24 * 60 { metrics.put(key, "sleep_in_bed_h", r2(inBedMin / 60), "h") }
         }
@@ -296,6 +318,16 @@ public enum HealthAggregate {
         }
         for (k, v) in sourceMax(w.mindful, from, to) where v > 0 { metrics.put(k, "mindful_min", jsRound(v), "min") }
         for (k, v) in dailyMean(w.mood, from, to) { metrics.put(k, "state_of_mind", r2(v), "valence") }
+        for (k, v) in sortedDays(w.caffeine) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_caffeine_mg", jsRound(s), "mg") } }
+        for (k, v) in sortedDays(w.sodium) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_sodium_mg", jsRound(s), "mg") } }
+        for (k, v) in sortedDays(w.sugar) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_sugar_g", r1(s), "g") } }
+        for (k, v) in sortedDays(w.alcohol) { if let s = v.sum, s > 0 { metrics.put(k, "alcohol_drinks", r1(s), "count") } }
+        for (k, v) in sortedDays(w.daylight) { if let s = v.sum, s > 0 { metrics.put(k, "daylight_min", jsRound(s), "min") } }
+        for (k, v) in sortedDays(w.hrRecovery) { if let a = v.average, a > 0 { metrics.put(k, "hr_recovery_1min_bpm", jsRound(a), "bpm") } }
+        for (k, v) in sortedDays(w.walkingHr) { if let a = v.average, a > 0 { metrics.put(k, "walking_hr_avg", jsRound(a), "bpm") } }
+        for (k, v) in sortedDays(w.runningSpeed) { if let a = v.average, a > 0 { metrics.put(k, "running_speed_mph", r2(a * mpsToMph), "mph") } }
+        for (k, v) in sortedDays(w.runningPower) { if let a = v.average, a > 0 { metrics.put(k, "running_power_w", jsRound(a), "W") } }
+        for (k, v) in sortedDays(w.runningStride) { if let a = v.average, a > 0 { metrics.put(k, "running_stride_m", r2(a), "m") } }
         for (k, items) in byDay(w.height, from, to) {
             guard let cm = items.last?.value, cm.isFinite, cm > 0 else { continue }
             metrics.put(k, "height_in", r1(cm / 2.54), "in")
