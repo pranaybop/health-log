@@ -155,21 +155,23 @@ struct TodayHabitsCard: View {
     let m: TodayModel
 
     var body: some View {
-        let h = GoalCoach.habits(m.d, now: m.now)
-        LogCard("This week") {
-            HStack(alignment: .top, spacing: 10) {
-                StatTile(label: "Strength", value: "\(h.strength) of \(GoalCoach.Habits.strengthGoal)", detail: "sessions",
-                         detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
-                StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
-                         detail: h.waterOz == nil ? "not synced" : "from Health")
-                StatTile(label: "Fiber today", value: h.fiberG.map { "\(Fmt.num($0, 0)) g" } ?? "—",
-                         detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
-                         detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
+        if LogPreferences.shared.showTodayHabits {
+            let h = GoalCoach.habits(m.d, now: m.now)
+            LogCard("This week") {
+                HStack(alignment: .top, spacing: 10) {
+                    StatTile(label: "Strength", value: "\(h.strength) of \(GoalCoach.Habits.strengthGoal)", detail: "sessions",
+                             detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
+                    StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
+                             detail: h.waterOz == nil ? "not synced" : "from Health")
+                    StatTile(label: "Fiber today", value: h.fiberG.map { "\(Fmt.num($0, 0)) g" } ?? "—",
+                             detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
+                             detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("This week's habits")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("This week's habits")
     }
 }
 

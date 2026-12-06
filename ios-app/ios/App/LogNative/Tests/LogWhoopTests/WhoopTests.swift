@@ -84,6 +84,8 @@ final class WhoopTests: XCTestCase {
             summary.record(WhoopReading(timestamp: now, receivedAt: now, heartRate: hr, rrMilliseconds: rr, flag: 2))
         }
         summary.recordBattery(84, at: now)
+        summary.recordPackBattery(92, at: now)
+        summary.recordCharging(true, at: now)
         summary.recordMotionG(0.42, at: now)
 
         XCTAssertEqual(summary.latestHeartRate, 71)
@@ -91,6 +93,8 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(summary.maxHeartRate, 75)
         XCTAssertEqual(summary.avgHeartRate ?? 0, 72.5, accuracy: 0.01)
         XCTAssertEqual(summary.batteryPercent, 84)
+        XCTAssertEqual(summary.packBatteryPercent, 92)
+        XCTAssertTrue(summary.isCharging)
         XCTAssertEqual(summary.hrvRmssdMs ?? 0, 20.0, accuracy: 0.01)
         XCTAssertEqual(summary.hrvSdnnMs ?? 0, 10.0, accuracy: 0.01)
 
@@ -103,6 +107,7 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(byMetric["whoop_hrv_rmssd_ms"], 20.0)
         XCTAssertEqual(byMetric["whoop_hrv_sdnn_ms"], 10.0)
         XCTAssertEqual(byMetric["whoop_battery_pct"], 84)
+        XCTAssertEqual(byMetric["whoop_pack_battery_pct"], 92)
         XCTAssertEqual(byMetric["whoop_motion_g"], 0.4)
 
         // Every metric name must satisfy log.health_metrics CHECK (metric ~ '^[a-z0-9_]{2,40}$').
@@ -203,5 +208,52 @@ final class WhoopTests: XCTestCase {
         let recovery = try XCTUnwrap(WhoopAnalytics.doseRecovery(dashboard: dashboard))
         XCTAssertGreaterThan(recovery.rhrDelta ?? 0, 4.0)
         XCTAssertLessThan(recovery.hrvDelta ?? 0, -8.0)
+    }
+
+    func testSensorPriorityCombineModes() {
+        let blended = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .autoBlend)
+        XCTAssertEqual(blended?.value, 60)
+        XCTAssertEqual(blended?.source, "Blended")
+
+        let whoopFirst = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .whoopFirst)
+        XCTAssertEqual(whoopFirst?.value, 70)
+        XCTAssertEqual(whoopFirst?.source, "WHOOP")
+
+        let watchFirst = LogPreferences.combine(watch: 50, whoop: 70, blend: true, priority: .watchFirst)
+        XCTAssertEqual(watchFirst?.value, 50)
+        XCTAssertEqual(watchFirst?.source, "Watch")
+
+        let fallback = LogPreferences.combine(watch: nil, whoop: 70, blend: true, priority: .watchFirst)
+        XCTAssertEqual(fallback?.value, 70)
+        XCTAssertEqual(fallback?.source, "WHOOP")
+    }
+
+    func testSleepCalcScoreDebtAndMetabolicCue() throws {
+        let payload: [String: Any] = [
+            "daily_health": [
+                ["day": "2026-12-01", "sleep_hours": 7.5],
+                ["day": "2026-12-02", "sleep_hours": 6.5],
+                ["day": "2026-12-03", "sleep_hours": 5.5],
+            ],
+            "health_metrics": [
+                "whoop_sleep_hours": [["2026-12-04", 5.4]],
+                "sleep_in_bed_h": [["2026-12-04", 6.0]],
+                "sleep_core_min": [["2026-12-04", 180.0]],
+                "sleep_deep_min": [["2026-12-04", 72.0]],
+                "sleep_rem_min": [["2026-12-04", 72.0]],
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let dashboard = try Dashboard.decode(data)
+        let now = LogTime.noon("2026-12-04")
+        let report = SleepCalc.report(dashboard, now: now)
+
+        XCTAssertEqual(report.hours ?? 0, 5.4, accuracy: 0.01)
+        XCTAssertEqual(report.efficiencyPct ?? 0, 90.0, accuracy: 0.5)
+        XCTAssertEqual(report.restorativePct ?? 0, 44.4, accuracy: 0.5)
+        XCTAssertGreaterThan(report.debt7dHours, 4.0)
+        XCTAssertTrue(report.metabolicIsWarning)
+        XCTAssertNotNil(report.score)
+        XCTAssertEqual(report.last7Nights.count, 7)
     }
 }

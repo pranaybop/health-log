@@ -22,8 +22,14 @@ public struct TrendsScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Trends") {
-                TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
-                    .id("trends-top")
+                Group {
+                    if LogPreferences.shared.focusedTrends {
+                        TrFocusedSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                    } else {
+                        TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                    }
+                }
+                .id("trends-top")
                 if let d = store.dashboard {
                     section(d)
                 } else {
