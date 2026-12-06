@@ -433,6 +433,15 @@ public struct Dashboard: Codable, Sendable {
         mlPrediction = try? c.decodeIfPresent(MLPrediction.self, forKey: .mlPrediction)
     }
 
+    public var hasTrendRecords: Bool {
+        !weights.isEmpty || !meals.isEmpty || !dailyTotals.isEmpty || !weeklySummary.isEmpty ||
+        !dailyHealth.isEmpty || healthMetrics.values.contains { !$0.isEmpty } ||
+        !workouts.isEmpty || (workoutCount ?? 0) > 0 || !measurements.isEmpty ||
+        !checkins.isEmpty || !doses.isEmpty || !peptideDoses.isEmpty || !progressPhotos.isEmpty ||
+        !sideEffects.isEmpty || !foodThoughts.isEmpty || !dosePlan.isEmpty || !regimens.isEmpty ||
+        !vials.isEmpty || !protocols.isEmpty || mlPrediction != nil
+    }
+
     public var asOfDate: Date? { LogTime.parse(asOf) }
 
     /// Decode the payload as the Edge Function sends it.
