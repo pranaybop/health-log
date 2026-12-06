@@ -4,6 +4,7 @@ import LogActivity
 import LogCore
 import LogHealth
 import LogUI
+import LogWhoop
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -15,10 +16,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             UserDefaults.standard.removeObject(forKey: ReminderSettings.storageKey)
             UserDefaults.standard.removeObject(forKey: "log.photoPrompt.seen")
             HealthSyncStatus.resetSaved()
+            WhoopClient.resetSaved()
         }
         #endif
-        // Apple Health catch-up in the background (BGAppRefreshTask). Has to be registered before launch ends.
+        // Apple Health & WHOOP catch-up in the background (BGAppRefreshTask). Has to be registered before launch ends.
         NativeHealthSync.registerBackgroundTasks()
+        WhoopClient.registerBackgroundTasks()
         ReminderScheduler.shared.install()
         // Old builds downloaded on-device models (gigabytes); remove them, off the main thread.
         DispatchQueue.global(qos: .utility).async { StorageCleanup.run() }

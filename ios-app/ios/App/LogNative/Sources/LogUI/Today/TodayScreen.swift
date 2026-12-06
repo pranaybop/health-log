@@ -100,6 +100,9 @@ public struct TodayScreen: View {
             if m.isToday {
                 TodayHabitsCard(m: m).id("habits")
             }
+            if m.isToday, TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key) {
+                TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
+            }
             if m.isToday, let office = store.office {
                 TodayOfficeCard(report: office, now: m.now).id("office")
             }

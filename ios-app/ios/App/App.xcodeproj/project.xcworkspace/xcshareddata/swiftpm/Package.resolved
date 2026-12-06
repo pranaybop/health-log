@@ -1,0 +1,23 @@
+{
+  "originHash" : "221d5dfc50b4b57f45c84f7872c2a8f2d9cc82ee315b2fcd3d7cee36b6d2fc01",
+  "pins" : [
+    {
+      "identity" : "whoop-ble-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Asherlc/whoop-ble-swift.git",
+      "state" : {
+        "revision" : "21f13caf5021445a535c746693d61901c98f518b",
+        "version" : "0.1.44"
+      }
+    },
+    {
+      "identity" : "whoop5-protocol",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Rudra5417/whoop5-protocol.git",
+      "state" : {
+        "revision" : "769b8c3707e426c55516cd90a790bf0bb6dffb95"
+      }
+    }
+  ],
+  "version" : 3
+}

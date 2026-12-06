@@ -1,6 +1,7 @@
 import SwiftUI
 import LogCore
 import LogHealth
+import LogWhoop
 
 public struct LogScreen: View {
     @Environment(LogStore.self) private var store
@@ -57,6 +58,11 @@ public struct LogScreen: View {
                     HealthSyncPanel()
                 }
                 .id("health")
+                LogCard("WHOOP 5.0") {
+                    Caption("Connects over Bluetooth for live heart rate, HRV (RMSSD), and daily sync.")
+                    WhoopSyncPanel()
+                }
+                .id("whoop")
                 Text(MLAppVersion.text)
                     .font(.footnote)
                     .foregroundStyle(LogColor.ink2)
