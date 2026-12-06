@@ -61,7 +61,14 @@ public enum Analytics {
         for dose in d.doses + d.peptideDoses where dose.counts || dose.skipped == true {
             let compound = compoundKey(dose.compound)
             guard !compound.isEmpty, let candidates = byCompound[compound], let at = dose.takenDate else { continue }
-            if let slot = matchingSlot(in: candidates, at: at) { closed.insert(slot) }
+            if let slot = matchingSlot(in: candidates, at: at) {
+                closed.insert(slot)
+            } else {
+                // A same-day log can be early or late. Only infer a slot when it is unambiguous.
+                let day = LogTime.dayKey(at)
+                let sameDay = candidates.filter { $0.plannedOn == day }
+                if sameDay.count == 1, let only = sameDay.first { closed.insert(only) }
+            }
         }
         return rows.filter { !closed.contains($0) }
     }

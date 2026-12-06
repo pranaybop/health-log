@@ -47,6 +47,19 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(message.label, "Skipped the planned dose.")
     }
 
+    func testRecordingTodaysDoseAdvancesSiteAndKeepsTheTabCompact() {
+        let app = launch("meds", ["-now", "2026-11-29T08:00:00-06:00"])
+        XCTAssertFalse(app.buttons["meds.vials.add"].exists)
+        XCTAssertTrue(app.buttons["meds.chooseSite"].label.contains("Right love handle"))
+        waitHittable(app.buttons["Record as taken"]).tap()
+        XCTAssertTrue(app.staticTexts["meds.today.status"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["meds.today.status"].label, "Taken today")
+        XCTAssertFalse(app.buttons["Record as taken"].exists)
+        XCTAssertEqual(app.staticTexts["meds.nextSite"].label, "Next site · Lower right belly")
+        waitHittable(app.buttons["meds.section.vials"]).tap()
+        XCTAssertTrue(app.buttons["meds.vials.add"].waitForExistence(timeout: 8))
+    }
+
     func testPlanWeekExpandsToBothIndividualEntries() {
         let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
         let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch
@@ -188,6 +201,7 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testAddTenSealedVialsAndAnInUseVialFromMeds() {
         let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meds.section.vials"]).tap()
         let add = app.buttons["meds.vials.add"]
         for _ in 0..<10 where !(add.exists && add.isHittable) { app.swipeUp() }
         waitHittable(add).tap()
@@ -217,6 +231,7 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testDeleteSingleAndMultipleVialsFromMeds() {
         let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meds.section.vials"]).tap()
         // Open the active vial and confirm the delete action is available with confirmation.
         let active = app.buttons["meds.vial.v1"]
         for _ in 0..<10 where !(active.exists && active.isHittable) { app.swipeUp() }

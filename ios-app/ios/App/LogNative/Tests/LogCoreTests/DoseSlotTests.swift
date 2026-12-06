@@ -69,6 +69,30 @@ final class DoseSlotTests: XCTestCase {
         XCTAssertNil(Analytics.loggingSlot(d, compound: "semaglutide", at: LogTime.noon("2026-12-14")))
     }
 
+    func testTodayIncludesLateLogAndSkipsAdvanceNeitherSiteNorAnotherCompound() throws {
+        let json = """
+        {"dose_plan":[{"planned_on":"2026-12-14","compound":"semaglutide","dose_mg":1,
+           "scheduled_at":"2026-12-14T07:00:00-06:00"}],
+         "protocol":[{"compound":"semaglutide","status":"active","next_site":"Love L"}],
+         "doses":[
+           {"compound":"semaglutide","dose_mg":1,"taken_at":"2026-12-15T05:30:00Z","notes":"site Abd LR; legacy"},
+           {"compound":"tesamorelin","dose_mg":1,"taken_at":"2026-12-14T18:00:00-06:00","site":"Abd LL"},
+           {"compound":"semaglutide","skipped":true,"taken_at":"2026-12-15T05:45:00Z","site":"Love R"}]}
+        """
+        var d = try Dashboard.decode(Data(json.utf8))
+        let now = try XCTUnwrap(LogTime.parse("2026-12-15T05:55:00Z"))
+        XCTAssertEqual(Analytics.dosesToday(d, now: now).map { $0.skipped == true }, [true, false, false])
+        XCTAssertEqual(Analytics.nextSite(d, compound: "semaglutide"), "Abd LL")
+        XCTAssertEqual(Analytics.nextSite(d, compound: "tesamorelin"), "Abd UL")
+        d.doses.removeAll { $0.skipped == true }
+        XCTAssertTrue(Analytics.openPlan(d).isEmpty)
+        XCTAssertTrue(Analytics.dosesToday(d, now: now.addingTimeInterval(600)).isEmpty)
+        d.doses = []
+        XCTAssertEqual(Analytics.nextSite(d, compound: "semaglutide"), "Love L")
+        d.protocols = []
+        XCTAssertEqual(Analytics.nextSite(d, compound: "semaglutide"), Sites.all.first)
+    }
+
     func testWeeklyRateUsesBothSlotsAndChangesWithWeek() throws {
         let d = try dashboard()
         let weeks = Analytics.planWeeks(d.dosePlan.filter { $0.compound == "semaglutide" })

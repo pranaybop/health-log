@@ -1,90 +1,98 @@
 import SwiftUI
 import LogCore
 
-/// The top of Meds: the next planned GLP-1 dose on a dark card, what to draw and where, and
-/// (when it's due today or overdue) one tap to log it with the plan's numbers.
 struct MLNextDoseHero: View {
     @Environment(LogStore.self) private var store
     let data: Dashboard
     @State private var busy = false
     @State private var message: MLMessage?
-
-    static func shows(_ d: Dashboard) -> Bool { Analytics.nextPlanned(d, now: TodayDebug.now ?? Date()) != nil }
+    @State private var selectedSite: String?
 
     var body: some View {
-        if let row = Analytics.nextPlanned(data, now: TodayDebug.now ?? Date()) {
-            let now = TodayDebug.now ?? Date()
-            let days = LogTime.dayDiff(row.plannedOn, LogTime.today(now))
-            let due = days == 0 && row.compound.map { Analytics.loggingSlot(data, compound: $0, at: now) == row } == true
-            let site = Analytics.siteRotation(data).next
-            VStack(alignment: .leading, spacing: 6) {
-                Text(whenLine(days)).font(.footnote.weight(.semibold))
-                    .foregroundStyle(LogColor.heroInk2)
-                    .accessibilityIdentifier("dose.when")
-                Text("\(MLFmt.compound(row.compound)) \(DosePlanRow.amount(row.doseMg)) mg")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(detail(row, site: site))
-                    .font(.subheadline).foregroundStyle(LogColor.heroInk2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if due {
-                    Button { log(row, site: site) } label: {
-                        Text(busy ? "Saving…" : "Record as taken")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(LogColor.accent, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy)
-                    .opacity(busy ? 0.7 : 1)
-                    .padding(.top, 10)
-                    .accessibilityHint("Saves the planned dose at the current time")
-                }
-                if let message {
-                    Text(message.text).font(.subheadline.weight(.medium))
-                        .foregroundStyle(message.ok ? Color(red: 0.55, green: 0.9, blue: 0.7) : Color(red: 1, green: 0.6, blue: 0.55))
+        let now = TodayDebug.now ?? Date()
+        let today = Analytics.dosesToday(data, now: now)
+        let next = Analytics.nextPlanned(data, now: now)
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(today, id: \.self) { dose in
+                let skipped = dose.skipped == true
+                Label(skipped ? "Skipped today" : "Taken today",
+                      systemImage: skipped ? "minus.circle" : "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("meds.today.status")
+                Text(amount(dose.compound, mg: dose.doseMg)).font(.title3.bold())
+                if let time = dose.takenDate {
+                    let site = Analytics.siteLabel(dose)
+                    Text(skipped || site == "—" ? LogTime.time(time) : "\(LogTime.time(time)) · \(site)")
+                        .font(.subheadline).foregroundStyle(LogColor.heroInk2)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(LogMetric.cardPad + 2)
-            .background(LogColor.hero, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
-                    .strokeBorder(LogColor.cardBorder.opacity(0.75), lineWidth: 0.75)
-            )
-            .accessibilityElement(children: .contain)
+            if let next, let compound = next.compound {
+                if !today.isEmpty { Divider().overlay(LogColor.heroInk2.opacity(0.4)) }
+                let days = LogTime.dayDiff(next.plannedOn, LogTime.today(now))
+                let due = days == 0 && Analytics.loggingSlot(data, compound: compound, at: now) == next
+                let suggested = Analytics.nextSite(data, compound: compound)
+                let site = due ? (selectedSite ?? suggested) : suggested
+                Text(days == 0 ? "Next dose · today" : "Next dose · \(next.when)")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.heroInk2)
+                    .accessibilityIdentifier("dose.when")
+                Text(amount(compound, mg: next.doseMg))
+                    .font(today.isEmpty ? .title2.bold() : .headline)
+                if let units = next.units {
+                    Text("\(DosePlanRow.amount(units)) units").font(.subheadline)
+                }
+                if due, let site {
+                    Menu {
+                        ForEach(Dose.isGLP1(compound) ? Sites.all : MLDoseForm.belly, id: \.self) { option in
+                            Button(MLFmt.site(option)) { selectedSite = option }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Site · \(MLFmt.site(site))")
+                            Image(systemName: "chevron.up.chevron.down").font(.caption)
+                        }
+                    }
+                    .accessibilityIdentifier("meds.chooseSite")
+                    Button(busy ? "Saving…" : "Record as taken") { log(next, site: site) }
+                        .buttonStyle(.borderedProminent).tint(LogColor.accent)
+                        .disabled(busy)
+                } else if let site {
+                    Text("Next site · \(MLFmt.site(site))").font(.subheadline)
+                        .accessibilityIdentifier("meds.nextSite")
+                }
+            } else if let last = today.first(where: { $0.skipped != true }),
+                      let compound = last.compound, let site = Analytics.nextSite(data, compound: compound) {
+                Text("Next site · \(MLFmt.site(site))").font(.subheadline)
+                    .accessibilityIdentifier("meds.nextSite")
+            } else if today.isEmpty {
+                Text("No upcoming dose in your plan").font(.headline)
+            }
+            if let message {
+                Text(message.text).font(.footnote).accessibilityIdentifier("meds.saveResult")
+            }
         }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(LogMetric.cardPad)
+        .background(LogColor.hero, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius))
+        .onChange(of: next) { _, _ in selectedSite = nil }
     }
 
-    private func whenLine(_ days: Int) -> String {
-        if days == 0 { return "Next dose · today" }
-        return "Next dose · \(TodayText.daysWord(days))"
+    private func amount(_ compound: String?, mg: Double?) -> String {
+        guard let mg else { return MLFmt.compound(compound) }
+        return "\(MLFmt.compound(compound)) \(DosePlanRow.amount(mg)) mg"
     }
 
-    /// "Sun, Nov 29 · 25 units · Right love handle · Crush 2.5 mg (25 u)"
-    private func detail(_ row: DosePlanRow, site: String?) -> String {
-        var parts = [row.when]
-        if let u = row.units { parts.append("\(DosePlanRow.amount(u)) units") }
-        if let site { parts.append(MLFmt.site(site)) }
-        if let v = row.vialDraw, !v.isEmpty, !v.lowercased().hasPrefix("none") { parts.append(v) }
-        return parts.joined(separator: " · ")
-    }
-
-    private func log(_ row: DosePlanRow, site: String?) {
-        guard !busy, let compound = row.compound else { return }
-        var payload: [String: Any] = ["compound": compound, "skipped": false]
+    private func log(_ row: DosePlanRow, site: String) {
+        guard !busy, let compound = row.compound, let current = store.medicationDashboard,
+              Analytics.loggingSlot(current, compound: compound, at: TodayDebug.now ?? Date()) == row else { return }
+        var payload: [String: Any] = ["compound": compound, "skipped": false, "site": site]
         if let mg = row.doseMg { payload["dose_mg"] = MLNum.plain(mg) }
         if let u = row.units { payload["units"] = MLNum.plain(u) }
-        if let site { payload["site"] = site }
         busy = true
         message = nil
         Task {
-            let m = await MLWrite.send(store, "dose_log", payload, success: "Logged \(compound) \(DosePlanRow.amount(row.doseMg)) mg.")
+            message = await MLWrite.send(store, "dose_log", payload, success: "Saved with \(MLFmt.site(site)).")
             busy = false
-            withAnimation { message = m }
         }
     }
 }
