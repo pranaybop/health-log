@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
+from ml.data_loader import load_from_postgres
 from ml.features import build_features
 from ml.train import run_training
 
@@ -43,6 +45,15 @@ def _synthetic_days(n: int = 240) -> pd.DataFrame:
 
 
 class MLPipelineTests(unittest.TestCase):
+    def test_postgres_visit_flags(self) -> None:
+        csv = "day,office_day,gym_day\n2026-01-01,t,f\n2026-01-02,,t\n"
+        with patch("ml.data_loader.subprocess.run") as run:
+            run.return_value.stdout = csv
+            days = load_from_postgres("test_database")
+
+        self.assertEqual(days["office_day"].tolist(), [1, 0])
+        self.assertEqual(days["gym_day"].tolist(), [0, 1])
+
     def test_no_future_leakage_in_features(self) -> None:
         """Mutating the last 30 days MUST NOT change any feature value on earlier days."""
         df_a = _synthetic_days(180)

@@ -108,7 +108,8 @@ def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame:
 
     for bcol in ("office_day", "gym_day"):
         if bcol in df.columns:
-            df[bcol] = df[bcol].fillna(False).astype(int)
+            flags = df[bcol].replace({"t": "1", "f": "0"})
+            df[bcol] = pd.to_numeric(flags).fillna(0).astype(int)
         else:
             df[bcol] = 0
 
