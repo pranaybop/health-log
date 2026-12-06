@@ -97,6 +97,10 @@ public struct TodayScreen: View {
             }
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
+            let t = TrendsCalc.targets(m.d)
+            if let bank = AdaptiveCoach.weeklyBank(m.d, on: m.key, calorieTarget: t.calories, proteinFloor: t.protein, now: m.now) {
+                TodayWeeklyBankCard(bank: bank).id("weekly-bank")
+            }
             if m.isToday {
                 TodayHabitsCard(m: m).id("habits")
             }

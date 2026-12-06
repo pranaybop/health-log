@@ -230,6 +230,14 @@ extension Analytics.Trends {
     public static func overlayDaily(_ d: Dashboard, _ id: String, now: Date) -> [String: Double] {
         if id == "thoughts" { return thoughtsByDay(d, now: now) }
         if id == "noise" { return noiseByDay(d) }
+        if id == "glp1" {
+            guard let pts = Analytics.levelPoints(d, stepHours: 24, now: now) else { return [:] }
+            var out: [String: Double] = [:]
+            for s in pts.logged where s.t <= now && s.v > 0 {
+                out[LogTime.dayKey(s.t)] = (s.v * 100).rounded() / 100
+            }
+            return out
+        }
         var out: [String: Double] = [:]
         if id == "calories" {
             for r in d.dailyTotals { if let v = r.calories, v > 0 { out[r.date] = v } }

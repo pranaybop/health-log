@@ -15,6 +15,9 @@ struct TrFoodSectionView: View {
                 }
                 .id("breakdown")
             }
+            if let c = m.checkIn {
+                TrAdaptiveCheckInCard(c: c).id("adaptive-checkin")
+            }
             if !m.maintenance.burn.isEmpty || !m.maintenance.logged.isEmpty {
                 TrMaintenanceCard(m: m.maintenance, target: m.calorieTarget).id("maintenance")
             }
@@ -60,6 +63,83 @@ struct TrFoodTrendsCard: View {
                           height: 140, main: "\(TrendsCalc.num(s.average)) \(unit) average", sub: s.readoutSub,
                           scrub: { c in (c.value.map { "\(TrendsCalc.num($0)) \(unit)" } ?? "Not logged", TrendsCalc.short(c.key)) },
                           aria: "\(s.title), last 30 days")
+        }
+    }
+}
+
+struct TrAdaptiveCheckInCard: View {
+    var c: AdaptiveCoach.WeeklyCheckIn
+
+    private var badgeColors: (fg: Color, bg: Color) {
+        switch c.confidence {
+        case .locked: return (LogColor.goodInk, LogColor.goodSoft)
+        case .estimated: return (LogColor.accent, LogColor.accentSoft)
+        case .learning: return (LogColor.warnInk, LogColor.warnSoft)
+        }
+    }
+
+    var body: some View {
+        LogCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("ADAPTIVE CHECK-IN")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(LogColor.ink2)
+                        .tracking(0.6)
+                    Spacer()
+                    Text(c.confidence.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(badgeColors.fg)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(badgeColors.bg, in: Capsule())
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Estimated TDEE")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(LogColor.ink2)
+                        Text("\(TrendsCalc.num(c.estimatedTDEE)) kcal")
+                            .font(.title3.weight(.bold).monospacedDigit())
+                            .foregroundStyle(LogColor.ink)
+                        Text(c.sourceLabel)
+                            .font(.caption2)
+                            .foregroundStyle(LogColor.ink2)
+                            .lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Next-week target")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(LogColor.ink2)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("\(TrendsCalc.num(c.recommendedTarget)) kcal")
+                                .font(.title3.weight(.bold).monospacedDigit())
+                                .foregroundStyle(LogColor.ink)
+                            if let d = c.deltaFromCurrent, abs(d) >= 25 {
+                                Text(d > 0 ? "+\(Int(d))" : "\(Int(d))")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(LogColor.accent)
+                            }
+                        }
+                        Text("~\(String(format: "%.1f", abs(c.expectedWeeklyLb))) lb/wk pace")
+                            .font(.caption2)
+                            .foregroundStyle(LogColor.ink2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius))
+                }
+
+                Text(c.explanation)
+                    .font(.caption)
+                    .foregroundStyle(LogColor.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
