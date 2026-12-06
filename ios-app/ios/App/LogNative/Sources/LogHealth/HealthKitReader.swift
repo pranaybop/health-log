@@ -24,7 +24,10 @@ final class HealthKitReader: @unchecked Sendable {
         static let minute = HKUnit.minute()
         static let liter = HKUnit.liter()
         static let gram = HKUnit.gram()
+        static let milligram = HKUnit.gramUnit(with: .milli)
         static let mmHg = HKUnit.millimeterOfMercury()
+        static let metersPerSecond = HKUnit.meter().unitDivided(by: HKUnit.second())
+        static let watt = HKUnit.watt()
     }
 
     // MARK: Authorization
@@ -43,8 +46,15 @@ final class HealthKitReader: @unchecked Sendable {
             .flightsClimbed, .distanceCycling, .basalEnergyBurned, .dietaryWater, .dietaryEnergyConsumed,
             // Food from MyFitnessPal and other apps that write nutrition to Health.
             .dietaryProtein, .dietaryCarbohydrates, .dietaryFatTotal, .dietaryFiber,
+            // Intake, cardio recovery, and running mechanics for deeper correlation & ML.
+            .dietaryCaffeine, .dietarySodium, .dietarySugar, .numberOfAlcoholicBeverages,
+            .walkingHeartRateAverage, .heartRateRecoveryOneMinute,
+            .runningSpeed, .runningPower, .runningStrideLength,
         ]
         for id in moreIds { types.insert(HKQuantityType(id)) }
+        if #available(iOS 17.0, *) {
+            types.insert(HKQuantityType(.timeInDaylight))
+        }
         types.insert(HKCategoryType(.mindfulSession))
         if #available(iOS 18.0, *) {
             types.insert(HKObjectType.stateOfMindType())
@@ -298,6 +308,16 @@ final class HealthKitReader: @unchecked Sendable {
         async let carbs = self.stats(.dietaryCarbohydrates, Units.gram, [.cumulativeSum], start, end, a, b)
         async let fat = self.stats(.dietaryFatTotal, Units.gram, [.cumulativeSum], start, end, a, b)
         async let fiber = self.stats(.dietaryFiber, Units.gram, [.cumulativeSum], start, end, a, b)
+        async let caffeine = self.stats(.dietaryCaffeine, Units.milligram, [.cumulativeSum], start, end, a, b)
+        async let sodium = self.stats(.dietarySodium, Units.milligram, [.cumulativeSum], start, end, a, b)
+        async let sugar = self.stats(.dietarySugar, Units.gram, [.cumulativeSum], start, end, a, b)
+        async let alcohol = self.stats(.numberOfAlcoholicBeverages, Units.count, [.cumulativeSum], start, end, a, b)
+        async let daylight = self.daylightStats(start, end, a, b)
+        async let hrRecovery = self.stats(.heartRateRecoveryOneMinute, Units.perMinute, [.discreteAverage], start, end, a, b)
+        async let walkingHr = self.stats(.walkingHeartRateAverage, Units.perMinute, [.discreteAverage], start, end, a, b)
+        async let runningSpeed = self.stats(.runningSpeed, Units.metersPerSecond, [.discreteAverage], start, end, a, b)
+        async let runningPower = self.stats(.runningPower, Units.watt, [.discreteAverage], start, end, a, b)
+        async let runningStride = self.stats(.runningStrideLength, Units.meter, [.discreteAverage], start, end, a, b)
         async let exercise = self.quantity(.appleExerciseTime, Units.minute, "minute", start, end, on: d)
         async let stand = self.standHours(start, end, on: d)
         async let vo2 = self.quantity(.vo2Max, Units.vo2, "mL/min/kg", start, end, on: d)
@@ -332,6 +352,16 @@ final class HealthKitReader: @unchecked Sendable {
         s.carbs = await carbs
         s.fat = await fat
         s.fiber = await fiber
+        s.caffeine = await caffeine
+        s.sodium = await sodium
+        s.sugar = await sugar
+        s.alcohol = await alcohol
+        s.daylight = await daylight
+        s.hrRecovery = await hrRecovery
+        s.walkingHr = await walkingHr
+        s.runningSpeed = await runningSpeed
+        s.runningPower = await runningPower
+        s.runningStride = await runningStride
         let reads: [Read] = [
             await exercise, await stand, await vo2, await hrv, await sleepRead, await basal, await flights, await cycling,
             await glucose, await bodyTemp, await basalTemp, await wristTemp, await resp, await spo2, await bpRead,
@@ -364,6 +394,13 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     // MARK: Workout names
+
+    private func daylightStats(_ start: Date, _ end: Date, _ startKey: String, _ endKey: String) async -> [String: HealthDayStat] {
+        if #available(iOS 17.0, *) {
+            return await self.stats(.timeInDaylight, Units.minute, [.cumulativeSum], start, end, startKey, endKey)
+        }
+        return [:]
+    }
 
     static func workoutName(_ t: HKWorkoutActivityType) -> String {
         switch t {
