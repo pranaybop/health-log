@@ -11,10 +11,10 @@
   <div id="auth-screen" class="auth-screen">
     <div class="auth-card">
       <div class="brand-row">
-        <div class="brand-dot" aria-hidden="true"></div>
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
         <div>
           <h1>Health Log</h1>
-          <p class="muted">Private personal health dashboard</p>
+          <p class="muted">Sign in to view your health dashboard.</p>
         </div>
       </div>
 
@@ -52,14 +52,14 @@
       </form>
 
       <p id="auth-error" class="error-text hidden" role="alert"></p>
-      <p class="auth-footnote">Authenticates directly against your Supabase Edge Functions. No keys or health records are embedded in this page.</p>
+
     </div>
   </div>
 
   <div id="app-shell" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand-dot" aria-hidden="true"></div>
+        <div class="brand-mark small" aria-hidden="true"><span></span></div>
         <div>
           <div class="topbar-title" id="topbar-greeting">Health Log</div>
           <div class="topbar-sub" id="topbar-updated">Loading…</div>
@@ -67,27 +67,61 @@
       </div>
       <nav class="nav-tabs" id="nav-tabs" aria-label="Dashboard sections">
         <button type="button" class="nav-tab active" data-view="overview">Overview</button>
+        <button type="button" class="nav-tab" data-view="deepdive">Deep Dive</button>
         <button type="button" class="nav-tab" data-view="weight">Weight &amp; Body</button>
         <button type="button" class="nav-tab" data-view="nutrition">Nutrition</button>
         <button type="button" class="nav-tab" data-view="glp1">GLP-1 &amp; Check-ins</button>
         <button type="button" class="nav-tab" data-view="health">Health &amp; WHOOP</button>
       </nav>
       <div class="topbar-actions">
+
         <button type="button" class="btn ghost" id="refresh-btn" title="Refresh data">Refresh</button>
         <button type="button" class="btn ghost" id="signout-btn">Sign out</button>
       </div>
     </header>
 
     <main class="main">
-      <div id="status-banner" class="banner hidden"></div>
+      <div class="section-heading">
+        <h1 id="section-title">Health overview</h1>
+        <button type="button" class="btn inspect-btn" id="inspect-today-btn">Inspect a day <span aria-hidden="true">↗</span></button>
+      </div>
+      <div id="status-banner" role="status" class="banner hidden"></div>
 
       <section id="view-overview" class="view"></section>
+      <section id="view-deepdive" class="view hidden"></section>
       <section id="view-weight" class="view hidden"></section>
       <section id="view-nutrition" class="view hidden"></section>
       <section id="view-glp1" class="view hidden"></section>
       <section id="view-health" class="view hidden"></section>
     </main>
   </div>
+
+  <!-- Day Inspector Slide-Over Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="day-drawer" class="day-drawer hidden" role="dialog" aria-modal="true" aria-label="Day Inspector">
+    <div class="drawer-header">
+      <div>
+        <div class="card-title">Day Inspector</div>
+        <div class="drawer-date-row">
+          <button type="button" class="icon-btn" id="drawer-prev" title="Previous day">‹</button>
+          <input type="date" id="drawer-date-input" aria-label="Inspection date" class="date-input">
+          <button type="button" class="icon-btn" id="drawer-next" title="Next day">›</button>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="drawer-close" aria-label="Close">✕</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Photo Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Progress photo">
+    <button type="button" class="icon-btn lightbox-close" id="lightbox-close" aria-label="Close">✕</button>
+    <img id="lightbox-img" alt="Progress photo">
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <!-- Floating Chart Tooltip -->
+  <div id="chart-tooltip" class="chart-tooltip hidden" aria-hidden="true"></div>
 
   <script src="./app.js" defer></script>
 </body>
