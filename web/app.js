@@ -449,9 +449,9 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     for (const r of refLines) {
       if (r.value === null || !Number.isFinite(r.value)) continue;
       const y = yAtL(r.value);
-      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "var(--chart-green)"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
+      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "var(--chart-periwinkle)"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
       if (r.label) {
-        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "var(--chart-green)"}" font-size="11">${esc(r.label)}</text>`;
+        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "var(--chart-periwinkle)"}" font-size="11">${esc(r.label)}</text>`;
       }
     }
 
@@ -568,8 +568,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     if (target) {
       const y = yAt(target);
       refSvg = `
-        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-green)" stroke-width="1.3" stroke-dasharray="5 5"/>
-        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="var(--chart-green)" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
+        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-periwinkle)" stroke-width="1.3" stroke-dasharray="5 5"/>
+        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="var(--chart-periwinkle)" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
       `;
     }
 
@@ -837,14 +837,14 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   // Deep Dive Metric Series Builder
   const COMPARE_METRICS = {
     weight: { label: "Weight (lb)", unit: " lb", color: "var(--chart-blue)" },
-    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "var(--chart-teal)" },
+    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "var(--chart-sand)" },
     glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "var(--chart-violet)" },
     calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "var(--chart-amber)" },
-    protein: { label: "Daily Protein (g)", unit: " g", color: "var(--chart-green)" },
+    protein: { label: "Daily Protein (g)", unit: " g", color: "var(--chart-periwinkle)" },
     sleep: { label: "Sleep Duration (h)", unit: " h", color: "var(--chart-plum)" },
-    hrv: { label: "HRV (ms)", unit: " ms", color: "var(--chart-green)" },
+    hrv: { label: "HRV (ms)", unit: " ms", color: "var(--chart-periwinkle)" },
     rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "var(--chart-rose)" },
-    steps: { label: "Steps", unit: "", color: "var(--chart-teal)" },
+    steps: { label: "Steps", unit: "", color: "var(--chart-sand)" },
     active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "var(--chart-coral)" },
     whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "var(--chart-cyan)" },
     whoop_stress: { label: "WHOOP stress", unit: "", color: "var(--chart-pink)" },
@@ -927,7 +927,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const ml = d.ml_prediction;
     const riskProb = num(ml?.sleep_crash_prob);
     const riskLevel = String(ml?.sleep_crash_level || "").toLowerCase();
-    const riskPillClass = riskLevel === "high" ? "rose" : riskLevel === "moderate" ? "amber" : "green";
+    const riskPillClass = riskLevel === "high" ? "rose" : riskLevel === "moderate" ? "amber" : "";
 
     const recentWeights = filterByDays(weights, (w) => w.measured_at, 60);
     const wVals = recentWeights.map((w) => num(w.weight_lb));
@@ -950,7 +950,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           </div>
 
           <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-green)")}
+            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-periwinkle)")}
             <div>
               <div class="ring-label">Protein Floor</div>
               <div class="ring-val">${fmt(todayPro)}g</div>
@@ -987,9 +987,9 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
               labels: wLabels,
               series: [
                 { name: "Scale", values: wVals, color: "var(--chart-blue)", type: "dots", unit: " lb" },
-                { name: "Smoothed EMA", values: wEma, color: "var(--chart-teal)", fill: true, unit: " lb" },
+                { name: "Smoothed EMA", values: wEma, color: "var(--chart-sand)", fill: true, unit: " lb" },
               ],
-              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-green)" }],
+              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-periwinkle)" }],
               yUnit: " lb",
             })}
           </div>
@@ -997,7 +997,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Calorie history</h2>
-              <span class="pill green">Last 14 logged days</span>
+              <span class="pill">Last 14 logged days</span>
             </div>
             ${buildBarChart({
               items: recentFood.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
@@ -1025,7 +1025,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card card-interactive" role="button" tabindex="0" data-jump-view="deepdive">
             <div class="card-header">
               <div class="card-title">Weekly Calorie Bank</div>
-              <span class="pill ${adaptive.bankedKcal >= 0 ? "green" : "amber"}">${Number.isFinite(adaptive.bankedKcal) && adaptive.bankedKcal >= 0 ? "+" : ""}${fmt(adaptive.bankedKcal)} kcal</span>
+              <span class="pill ${adaptive.bankedKcal >= 0 ? "" : "amber"}">${Number.isFinite(adaptive.bankedKcal) && adaptive.bankedKcal >= 0 ? "+" : ""}${fmt(adaptive.bankedKcal)} kcal</span>
             </div>
             <div class="kpi-value">${fmt(adaptive.rebalancedDaily)}<span class="kpi-unit">kcal/day</span></div>
             <div class="kpi-sub">Rebalanced target for ${adaptive.remainingDays} remaining day${adaptive.remainingDays === 1 ? "" : "s"}</div>
@@ -1107,7 +1107,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       .filter(({ a, b }) => Number.isFinite(a) && Number.isFinite(b)).reverse();
     const corrBadge = corr.r === null
       ? `<span class="pill">n = ${corr.n} overlapping days</span>`
-      : `<span class="pill ${Math.abs(corr.r) >= 0.3 ? "green" : "blue"}">r = ${corr.r >= 0 ? "+" : ""}${fmt(corr.r, 2)} (n = ${corr.n})</span>`;
+      : `<span class="pill ${Math.abs(corr.r) >= 0.3 ? "violet" : "blue"}">r = ${corr.r >= 0 ? "+" : ""}${fmt(corr.r, 2)} (n = ${corr.n})</span>`;
 
     const interpretation = corr.r === null
       ? (corr.n < 4 ? "At least four paired days are needed to calculate a correlation." : "One metric stayed constant across the paired days.")
@@ -1187,7 +1187,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Days since a GLP-1 dose</h2>
-              <span class="pill cyan">Selected range</span>
+              <span class="pill">Selected range</span>
             </div>
             <p class="kpi-sub">Day 0 is the local date of a dose. Food averages include days with at least 400 logged kcal.</p>
             ${cycleStats.some((c) => c.n || c.checkins) ? `
@@ -1288,9 +1288,9 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             height: 260,
             series: [
               { name: "Weigh-ins", values: vals, color: "var(--chart-blue)", type: "dots", unit: " lb" },
-              { name: "Smoothed EMA", values: ema, color: "var(--chart-teal)", fill: true, unit: " lb" },
+              { name: "Smoothed EMA", values: ema, color: "var(--chart-sand)", fill: true, unit: " lb" },
             ],
-            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-green)" }],
+            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-periwinkle)" }],
             yUnit: " lb",
           })}
         </div>
@@ -1308,7 +1308,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <div class="card-header"><h2 class="card-title">Lean Mass (lb)</h2><span class="pill">${lmRows.length} pts</span></div>
             ${buildLineChart({
               labels: lmRows.map((r) => localDayKey(new Date(r.measured_at), g.tz)),
-              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "var(--chart-green)", fill: true, unit: " lb" }],
+              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "var(--chart-periwinkle)", fill: true, unit: " lb" }],
               yUnit: " lb",
             })}
           </div>
@@ -1420,13 +1420,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Daily Protein vs. Floor</h2>
-              <span class="pill green">${fmt(g.protein)} g floor</span>
+              <span class="pill">${fmt(g.protein)} g floor</span>
             </div>
             ${buildBarChart({
               items: filteredTotals.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.protein_g) ?? 0 })),
               target: g.protein,
-              color: "var(--chart-green)",
-              overColor: "var(--chart-green)",
+              color: "var(--chart-periwinkle)",
+              overColor: "var(--chart-periwinkle)",
               unit: " g",
               seriesName: "Protein",
             })}
@@ -1514,12 +1514,12 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">Estimated active GLP-1</h2>
-            <span class="pill cyan">28 days + 7-day projection · Now: ${fmt(estimateGlp1Mg(d.doses, d.protocol), 2)} mg</span>
+            <span class="pill">28 days + 7-day projection · Now: ${fmt(estimateGlp1Mg(d.doses, d.protocol), 2)} mg</span>
           </div>
           ${buildLineChart({
             labels: curveLabels,
             height: 240,
-            series: [{ name: "Estimated active mg", values: curveVals, color: "var(--chart-teal)", fill: true, unit: " mg" }],
+            series: [{ name: "Estimated active mg", values: curveVals, color: "var(--chart-sand)", fill: true, unit: " mg" }],
             yUnit: " mg",
           })}
         </div>
@@ -1675,7 +1675,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
               dualAxis: true,
               yUnit: " ms",
               series: [
-                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "var(--chart-green)", fill: true, unit: " ms", axis: "left" },
+                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "var(--chart-periwinkle)", fill: true, unit: " ms", axis: "left" },
                 { name: "Resting HR (bpm)", values: rows.map((r) => num(r.resting_hr)), color: "var(--chart-rose)", unit: " bpm", axis: "right" },
               ],
             })}
@@ -1690,7 +1690,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
               items: rows.filter((r) => num(r.sleep_hours) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.sleep_hours) })),
               target: 7.5,
               color: "var(--chart-violet)",
-              overColor: "var(--chart-green)",
+              overColor: "var(--chart-periwinkle)",
               unit: " h",
               seriesName: "Sleep",
             })}
@@ -1702,8 +1702,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${buildBarChart({
             items: rows.filter((r) => num(r.steps) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.steps) })),
             target: 8000,
-            color: "var(--chart-teal)",
-            overColor: "var(--chart-green)",
+            color: "var(--chart-sand)",
+            overColor: "var(--chart-periwinkle)",
             unit: " steps",
             seriesName: "Steps",
           })}
