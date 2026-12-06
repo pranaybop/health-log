@@ -10,6 +10,14 @@ final class TrendsTests: XCTestCase {
     let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
     var d: Dashboard { Self.dashboard }
 
+    func testSummaryDistinguishesEmptySeriesFromRecordedData() throws {
+        let empty = try Dashboard.decode(Data(#"{"health_metrics":{"steps":[]},"goals":[]}"#.utf8))
+        XCTAssertFalse(empty.hasTrendRecords)
+        let historical = try Dashboard.decode(Data(#"{"workout_count":1}"#.utf8))
+        XCTAssertTrue(historical.hasTrendRecords)
+        XCTAssertTrue(d.hasTrendRecords)
+    }
+
     func testMaintenance() {
         let m = T.maintenance(d, now: now)
         XCTAssertEqual(m.burn.count, 27)
