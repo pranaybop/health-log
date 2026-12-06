@@ -388,7 +388,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const offset = c * (1 - clamped);
     return `
       <svg class="ring-svg" viewBox="0 0 68 68" aria-hidden="true">
-        <circle cx="34" cy="34" r="${r}" fill="none" stroke="#cfdbcc" stroke-width="6.5"/>
+        <circle cx="34" cy="34" r="${r}" fill="none" stroke="var(--line)" stroke-width="6.5"/>
         <circle cx="34" cy="34" r="${r}" fill="none" stroke="${color}" stroke-width="6.5"
           stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
           transform="rotate(-90 34 34)"/>
@@ -437,8 +437,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     for (let g = 0; g <= 4; g++) {
       const y = pad.top + (g / 4) * innerH;
       const valL = maxL - (g / 4) * (maxL - minL);
-      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#dbe1d4"/>`;
-      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#51625c" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
+      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-grid)"/>`;
+      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
       if (dualAxis && rightSeries.length) {
         const valR = maxR - (g / 4) * (maxR - minR);
         gridSvg += `<text x="${width - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" fill="${rightSeries[0].color}" font-size="11" opacity="0.85">${fmt(valR, Math.abs(maxR - minR) < 10 ? 1 : 0)}${esc(rightSeries[0].unit || "")}</text>`;
@@ -449,9 +449,9 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     for (const r of refLines) {
       if (r.value === null || !Number.isFinite(r.value)) continue;
       const y = yAtL(r.value);
-      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "#367c55"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
+      refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "var(--chart-green)"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
       if (r.label) {
-        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "#367c55"}" font-size="11">${esc(r.label)}</text>`;
+        refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "var(--chart-green)"}" font-size="11">${esc(r.label)}</text>`;
       }
     }
 
@@ -489,7 +489,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
     const tickIdx = Array.from(new Set([0, Math.floor(labels.length / 2), labels.length - 1]));
     const xLabelsSvg = tickIdx
-      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}" fill="#51625c" font-size="11">${esc(formatShortDate(labels[i]))}</text>`)
+      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}" fill="var(--muted)" font-size="11">${esc(formatShortDate(labels[i]))}</text>`)
       .join("");
 
     chartRegistry.set(chartId, {
@@ -519,7 +519,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${gridSvg}
           ${refSvg}
           ${seriesSvg}
-          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="#77877b" stroke-dasharray="3 3" visibility="hidden"/>
+          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="var(--control-border)" stroke-dasharray="3 3" visibility="hidden"/>
           <g class="chart-dots"></g>
           ${xLabelsSvg}
           <rect class="chart-hit" x="${pad.left}" y="${pad.top}" width="${innerW}" height="${innerH}" fill="transparent"/>
@@ -532,7 +532,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     `;
   }
 
-  function buildBarChart({ items, target = null, color = "#316494", overColor = "#9d5c22", height = 215, unit = "", seriesName = "Value" }) {
+  function buildBarChart({ items, target = null, color = "var(--chart-blue)", overColor = "var(--chart-amber)", height = 215, unit = "", seriesName = "Value" }) {
     const width = compactCharts.matches ? 350 : 680;
     const pad = { top: 18, right: 16, bottom: 28, left: 48 };
     const innerW = width - pad.left - pad.right;
@@ -550,8 +550,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     for (let g = 0; g <= 3; g++) {
       const y = pad.top + (g / 3) * innerH;
       const val = maxVal * (1 - g / 3);
-      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#dbe1d4"/>`;
-      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#51625c" font-size="11">${fmt(val)}</text>`;
+      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-grid)"/>`;
+      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="11">${fmt(val)}</text>`;
     }
 
     const barsSvg = items
@@ -568,14 +568,14 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     if (target) {
       const y = yAt(target);
       refSvg = `
-        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#367c55" stroke-width="1.3" stroke-dasharray="5 5"/>
-        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="#367c55" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
+        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-green)" stroke-width="1.3" stroke-dasharray="5 5"/>
+        <text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="var(--chart-green)" font-size="11">Target ${fmt(target)}${esc(unit)}</text>
       `;
     }
 
     const tickIdx = Array.from(new Set([0, Math.floor(items.length / 2), items.length - 1]));
     const xLabels = tickIdx
-      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === items.length - 1 ? "end" : "middle"}" fill="#51625c" font-size="11">${esc(formatShortDate(items[i].label))}</text>`)
+      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === items.length - 1 ? "end" : "middle"}" fill="var(--muted)" font-size="11">${esc(formatShortDate(items[i].label))}</text>`)
       .join("");
 
     const chartId = `chart-${++chartSeq}`;
@@ -596,7 +596,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${gridSvg}
           ${barsSvg}
           ${refSvg}
-          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="#77877b" stroke-dasharray="3 3" visibility="hidden"/>
+          <line class="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + innerH}" stroke="var(--control-border)" stroke-dasharray="3 3" visibility="hidden"/>
           <g class="chart-dots"></g>
           ${xLabels}
           <rect class="chart-hit" x="${pad.left}" y="${pad.top}" width="${innerW}" height="${innerH}" fill="transparent"/>
@@ -647,7 +647,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             const v = s.values[idx];
             if (v !== null && Number.isFinite(v)) {
               const y = s.yFn(v);
-              dotsHtml += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${s.color}" stroke="#fffdf6" stroke-width="2"/>`;
+              dotsHtml += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`;
             }
             return `
               <div class="tt-row">
@@ -836,19 +836,19 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
   // Deep Dive Metric Series Builder
   const COMPARE_METRICS = {
-    weight: { label: "Weight (lb)", unit: " lb", color: "#316494" },
-    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "#137563" },
-    glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "#78598f" },
-    calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "#9d5c22" },
-    protein: { label: "Daily Protein (g)", unit: " g", color: "#367c55" },
-    sleep: { label: "Sleep Duration (h)", unit: " h", color: "#925285" },
-    hrv: { label: "HRV (ms)", unit: " ms", color: "#367c55" },
-    rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "#ae4c52" },
-    steps: { label: "Steps", unit: "", color: "#137563" },
-    active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "#b95431" },
-    whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "#217384" },
-    whoop_stress: { label: "WHOOP stress", unit: "", color: "#ad5278" },
-    food_noise: { label: "Food Noise (1–5)", unit: "", color: "#ad5278" },
+    weight: { label: "Weight (lb)", unit: " lb", color: "var(--chart-blue)" },
+    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "var(--chart-teal)" },
+    glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "var(--chart-violet)" },
+    calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "var(--chart-amber)" },
+    protein: { label: "Daily Protein (g)", unit: " g", color: "var(--chart-green)" },
+    sleep: { label: "Sleep Duration (h)", unit: " h", color: "var(--chart-plum)" },
+    hrv: { label: "HRV (ms)", unit: " ms", color: "var(--chart-green)" },
+    rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "var(--chart-rose)" },
+    steps: { label: "Steps", unit: "", color: "var(--chart-teal)" },
+    active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "var(--chart-coral)" },
+    whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "var(--chart-cyan)" },
+    whoop_stress: { label: "WHOOP stress", unit: "", color: "var(--chart-pink)" },
+    food_noise: { label: "Food Noise (1–5)", unit: "", color: "var(--chart-pink)" },
   };
 
   function buildDailySeriesMap(d, daysCount) {
@@ -941,7 +941,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       <div class="stack">
         <div class="hero-rings">
           <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "#9d5c22" : "#316494")}
+            ${buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "var(--chart-amber)" : "var(--chart-blue)")}
             <div>
               <div class="ring-label">Calories</div>
               <div class="ring-val">${fmt(todayCal)}</div>
@@ -950,7 +950,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           </div>
 
           <div class="ring-card" role="button" tabindex="0" data-jump-view="nutrition">
-            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "#367c55")}
+            ${buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-green)")}
             <div>
               <div class="ring-label">Protein Floor</div>
               <div class="ring-val">${fmt(todayPro)}g</div>
@@ -959,7 +959,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           </div>
 
           <div class="ring-card" role="button" tabindex="0" data-jump-view="health">
-            ${buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "#78598f")}
+            ${buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "var(--chart-violet)")}
             <div>
               <div class="ring-label">Sleep &amp; HRV</div>
               <div class="ring-val">${fmt(latestSleep?.sleep_hours, 1)}h</div>
@@ -986,10 +986,10 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             ${buildLineChart({
               labels: wLabels,
               series: [
-                { name: "Scale", values: wVals, color: "#316494", type: "dots", unit: " lb" },
-                { name: "Smoothed EMA", values: wEma, color: "#137563", fill: true, unit: " lb" },
+                { name: "Scale", values: wVals, color: "var(--chart-blue)", type: "dots", unit: " lb" },
+                { name: "Smoothed EMA", values: wEma, color: "var(--chart-teal)", fill: true, unit: " lb" },
               ],
-              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#367c55" }],
+              refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-green)" }],
               yUnit: " lb",
             })}
           </div>
@@ -1002,8 +1002,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             ${buildBarChart({
               items: recentFood.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
               target: g.calories,
-              color: "#316494",
-              overColor: "#9d5c22",
+              color: "var(--chart-blue)",
+              overColor: "var(--chart-amber)",
               unit: " kcal",
               seriesName: "Calories",
             })}
@@ -1165,7 +1165,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             yUnit: metaA.unit,
             series: [
               { name: metaA.label, values: valsA, color: metaA.color, unit: metaA.unit, fill: true, axis: "left" },
-              { name: metaB.label, values: valsB, color: metaB.color === metaA.color ? "#9d5c22" : metaB.color, unit: metaB.unit, axis: "right" },
+              { name: metaB.label, values: valsB, color: metaB.color === metaA.color ? "var(--chart-amber)" : metaB.color, unit: metaB.unit, axis: "right" },
             ],
           })}
           <p class="chart-note">${esc(interpretation)}</p>
@@ -1287,10 +1287,10 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             labels,
             height: 260,
             series: [
-              { name: "Weigh-ins", values: vals, color: "#316494", type: "dots", unit: " lb" },
-              { name: "Smoothed EMA", values: ema, color: "#137563", fill: true, unit: " lb" },
+              { name: "Weigh-ins", values: vals, color: "var(--chart-blue)", type: "dots", unit: " lb" },
+              { name: "Smoothed EMA", values: ema, color: "var(--chart-teal)", fill: true, unit: " lb" },
             ],
-            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "#367c55" }],
+            refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-green)" }],
             yUnit: " lb",
           })}
         </div>
@@ -1300,7 +1300,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <div class="card-header"><h2 class="card-title">Body Fat %</h2><span class="pill">${bfRows.length} pts</span></div>
             ${buildLineChart({
               labels: bfRows.map((r) => localDayKey(new Date(r.measured_at), g.tz)),
-              series: [{ name: "Body Fat %", values: bfRows.map((r) => num(r.value)), color: "#9d5c22", fill: true, unit: "%" }],
+              series: [{ name: "Body Fat %", values: bfRows.map((r) => num(r.value)), color: "var(--chart-amber)", fill: true, unit: "%" }],
               yUnit: "%",
             })}
           </div>
@@ -1308,7 +1308,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <div class="card-header"><h2 class="card-title">Lean Mass (lb)</h2><span class="pill">${lmRows.length} pts</span></div>
             ${buildLineChart({
               labels: lmRows.map((r) => localDayKey(new Date(r.measured_at), g.tz)),
-              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "#367c55", fill: true, unit: " lb" }],
+              series: [{ name: "Lean Mass", values: lmRows.map((r) => num(r.value)), color: "var(--chart-green)", fill: true, unit: " lb" }],
               yUnit: " lb",
             })}
           </div>
@@ -1410,8 +1410,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             ${buildBarChart({
               items: filteredTotals.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.calories) ?? 0 })),
               target: g.calories,
-              color: "#316494",
-              overColor: "#9d5c22",
+              color: "var(--chart-blue)",
+              overColor: "var(--chart-amber)",
               unit: " kcal",
               seriesName: "Calories",
             })}
@@ -1425,8 +1425,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             ${buildBarChart({
               items: filteredTotals.map((r) => ({ label: String(r.date).slice(0, 10), value: num(r.protein_g) ?? 0 })),
               target: g.protein,
-              color: "#367c55",
-              overColor: "#367c55",
+              color: "var(--chart-green)",
+              overColor: "var(--chart-green)",
               unit: " g",
               seriesName: "Protein",
             })}
@@ -1519,7 +1519,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${buildLineChart({
             labels: curveLabels,
             height: 240,
-            series: [{ name: "Estimated active mg", values: curveVals, color: "#137563", fill: true, unit: " mg" }],
+            series: [{ name: "Estimated active mg", values: curveVals, color: "var(--chart-teal)", fill: true, unit: " mg" }],
             yUnit: " mg",
           })}
         </div>
@@ -1675,8 +1675,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
               dualAxis: true,
               yUnit: " ms",
               series: [
-                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "#367c55", fill: true, unit: " ms", axis: "left" },
-                { name: "Resting HR (bpm)", values: rows.map((r) => num(r.resting_hr)), color: "#ae4c52", unit: " bpm", axis: "right" },
+                { name: "HRV (ms)", values: rows.map((r) => num(r.hrv_ms)), color: "var(--chart-green)", fill: true, unit: " ms", axis: "left" },
+                { name: "Resting HR (bpm)", values: rows.map((r) => num(r.resting_hr)), color: "var(--chart-rose)", unit: " bpm", axis: "right" },
               ],
             })}
           </div>
@@ -1689,8 +1689,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             ${buildBarChart({
               items: rows.filter((r) => num(r.sleep_hours) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.sleep_hours) })),
               target: 7.5,
-              color: "#78598f",
-              overColor: "#367c55",
+              color: "var(--chart-violet)",
+              overColor: "var(--chart-green)",
               unit: " h",
               seriesName: "Sleep",
             })}
@@ -1702,8 +1702,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${buildBarChart({
             items: rows.filter((r) => num(r.steps) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.steps) })),
             target: 8000,
-            color: "#137563",
-            overColor: "#367c55",
+            color: "var(--chart-teal)",
+            overColor: "var(--chart-green)",
             unit: " steps",
             seriesName: "Steps",
           })}
