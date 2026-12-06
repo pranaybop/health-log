@@ -9,6 +9,8 @@ enum MLFmt {
         guard let s, let first = s.first else { return "" }
         return first.uppercased() + String(s.dropFirst())
     }
+    /// Compound display name: "BPC-157", "NAD+", "Tirzepatide".
+    static func compound(_ s: String?) -> String { Compounds.label(s) }
     static func day(_ d: Date) -> String { LogTime.weekdayDate(d) }
     static func short(_ d: Date) -> String { LogTime.shortDate(d) }
     static func shortKey(_ key: String?) -> String {

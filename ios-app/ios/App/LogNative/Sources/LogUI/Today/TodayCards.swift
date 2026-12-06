@@ -432,13 +432,13 @@ struct TodayMedSummary: View {
 
     private func lastText(_ dose: Dose?) -> String {
         guard let dose, let at = dose.takenDate else { return "—" }
-        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.cap(dose.compound ?? "")), \(LogTime.weekdayDate(at))"
+        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.compound(dose.compound ?? "")), \(LogTime.weekdayDate(at))"
     }
 
     private var nextText: String {
         if let plan = Analytics.nextPlanned(m.d) {
             let day = LogTime.noon(plan.plannedOn)
-            let text = "\(MLFmt.cap(plan.compound ?? "")) \(Fmt.num(plan.doseMg, 1)) mg\(plan.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "")"
+            let text = "\(MLFmt.compound(plan.compound ?? "")) \(Fmt.num(plan.doseMg, 1)) mg\(plan.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "")"
             let when = "\(text), \(LogTime.weekdayDate(day)) (\(TodayText.daysWord(LogTime.daysUntil(day, now: m.now))))"
             return Analytics.planIsOverdue(plan, now: m.now) ? "Overdue: \(when)" : when
         }
@@ -470,7 +470,7 @@ struct TodayDayMeds: View {
     private static func doseText(_ dose: Dose) -> String {
         if dose.skipped == true { return "Skipped" }
         let site = dose.site.map { ", \(Sites.label($0))" } ?? ""
-        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.cap(dose.compound ?? ""))\(site)"
+        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.compound(dose.compound ?? ""))\(site)"
     }
 }
 
