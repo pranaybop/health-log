@@ -1,7 +1,6 @@
 import SwiftUI
 import LogCore
 
-/// Greeting + 4-ring hero row at the top of each day canvas: Calories, Readiness, Sleep, and Drug level.
 struct TodayHeroRings: View {
     let m: TodayModel
     let readiness: Readiness.Day?
@@ -10,21 +9,22 @@ struct TodayHeroRings: View {
     let onTapSleep: () -> Void
     let onTapDrug: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         let metrics = TodayHeroMetrics.make(m, readiness: readiness)
         VStack(alignment: .leading, spacing: 14) {
             Text(metrics.greeting)
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.title.bold())
                 .foregroundStyle(LogColor.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 2)
+                .accessibilityAddTraits(.isHeader)
 
-            HStack(spacing: 8) {
-                HeroRingButton(item: metrics.calories, color: LogColor.ringCalories, action: onTapCalories)
-                HeroRingButton(item: metrics.readiness, color: LogColor.ringReadiness, action: onTapReadiness)
-                HeroRingButton(item: metrics.sleep, color: LogColor.ringSleep, action: onTapSleep)
-                HeroRingButton(item: metrics.drug, color: LogColor.ringDrug, action: onTapDrug)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                     count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                HeroRingButton(item: metrics.calories, icon: "fork.knife", color: LogColor.ringCalories, action: onTapCalories)
+                HeroRingButton(item: metrics.readiness, icon: "heart.fill", color: LogColor.ringReadiness, action: onTapReadiness)
+                HeroRingButton(item: metrics.sleep, icon: "moon.fill", color: LogColor.ringSleep, action: onTapSleep)
+                HeroRingButton(item: metrics.drug, icon: "pills.fill", color: LogColor.ringDrug, action: onTapDrug)
             }
         }
         .padding(.top, 2)
@@ -54,24 +54,23 @@ struct TodayHeroMetrics {
         let calTarget = m.targets.calories ?? m.caloriePlan?.suggested
         let calItem: RingItem
         if let calValue, let calTarget, calTarget > 0 {
-            let pct = Int((calValue / calTarget * 100).rounded())
             calItem = RingItem(
                 label: "Calories",
-                primary: "\(pct)",
-                unit: "%",
+                primary: Fmt.num(calValue, 0),
+                unit: "kcal",
                 fill: max(0, min(1, calValue / calTarget)),
-                accessibilityValue: "\(pct) percent, \(Fmt.num(calValue, 0)) of \(Fmt.num(calTarget, 0)) calories"
+                accessibilityValue: "\(Fmt.num(calValue, 0)) of \(Fmt.num(calTarget, 0)) calories"
             )
         } else if let calValue {
             calItem = RingItem(
                 label: "Calories",
                 primary: Fmt.num(calValue, 0),
-                unit: nil,
-                fill: max(0, min(1, calValue / 2000)),
+                unit: "kcal",
+                fill: 0,
                 accessibilityValue: "\(Fmt.num(calValue, 0)) calories"
             )
         } else {
-            calItem = RingItem(label: "Calories", primary: "0", unit: "%", fill: 0, accessibilityValue: "0 calories logged")
+            calItem = RingItem(label: "Calories", primary: "—", unit: nil, fill: 0, accessibilityValue: "No calories logged")
         }
 
         // 2. Readiness ring (0-100% from Readiness.Day score out of 10)
@@ -114,14 +113,14 @@ struct TodayHeroMetrics {
         if level > 0.04 {
             let fill = peak > 0 ? max(0.05, min(1, level / peak)) : 0
             drugItem = RingItem(
-                label: "Drug",
+                label: "Est. medication",
                 primary: Fmt.num(level, 1),
                 unit: "mg",
                 fill: fill,
                 accessibilityValue: "\(Fmt.num(level, 1)) milligrams estimated in system"
             )
         } else {
-            drugItem = RingItem(label: "Drug", primary: "—", unit: nil, fill: 0, accessibilityValue: "No active medication level")
+            drugItem = RingItem(label: "Est. medication", primary: "—", unit: nil, fill: 0, accessibilityValue: "No active medication level")
         }
 
         return TodayHeroMetrics(
@@ -177,49 +176,33 @@ struct TodayHeroMetrics {
 
 private struct HeroRingButton: View {
     let item: TodayHeroMetrics.RingItem
+    let icon: String
     let color: Color
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(LogColor.surface)
-                        .overlay(Circle().strokeBorder(LogColor.cardBorder.opacity(0.6), lineWidth: 0.75))
-                    Circle()
-                        .stroke(LogColor.surface2, lineWidth: 6.5)
-                        .padding(7)
-                    if item.fill > 0 {
-                        Circle()
-                            .trim(from: 0, to: max(0.02, min(1, item.fill)))
-                            .stroke(color, style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    ZStack {
+                        Circle().stroke(LogColor.surface2, lineWidth: 3)
+                        Circle().trim(from: 0, to: item.fill)
+                            .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                            .padding(7)
-                            .animation(.snappy(duration: 0.35), value: item.fill)
+                        Image(systemName: icon).font(.caption.weight(.semibold))
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text(item.primary)
-                            .font(.logNumber(18, weight: .bold))
-                            .foregroundStyle(LogColor.ink)
-                        if let unit = item.unit {
-                            Text(unit)
-                                .font(.logNumber(11, weight: .semibold))
-                                .foregroundStyle(LogColor.ink2)
-                        }
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .padding(.horizontal, 14)
+                    .frame(width: 32, height: 32)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(LogColor.ink2)
                 }
-                .aspectRatio(1, contentMode: .fit)
-
-                Text(item.label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(LogColor.ink2)
-                    .lineLimit(1)
+                Text(item.label).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.ink2)
+                (Text(item.primary).font(.title2.bold().monospacedDigit())
+                    + Text(item.unit.map { " " + $0 } ?? "").font(.subheadline))
             }
-            .frame(maxWidth: .infinity)
+            .foregroundStyle(LogColor.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

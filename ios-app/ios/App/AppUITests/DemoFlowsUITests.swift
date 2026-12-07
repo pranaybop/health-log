@@ -10,6 +10,13 @@ final class DemoFlowsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testTodayWeightDetailsExpand() {
+        let app = launch("today", ["-now", "2026-11-24T23:20:00-06:00", "-scrollTo", "progress"])
+        let details = app.buttons["today.weight.details"].firstMatch
+        waitHittable(details).tap()
+        XCTAssertTrue(app.staticTexts["To goal"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log")
         let status = app.staticTexts["health.status"]
