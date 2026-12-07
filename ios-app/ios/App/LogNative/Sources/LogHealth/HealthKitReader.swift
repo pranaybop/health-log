@@ -64,10 +64,22 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// True when iOS would still show the permission sheet (never asked, or a type is new).
-    func needsAuthorization() async -> Bool {
+    func needsAuthorization() async throws -> Bool {
         do {
-            let status = try await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes(core: false))
-            return status == .shouldRequest
+            return try await awaitHealthResponse { reply in
+                store.getRequestStatusForAuthorization(toShare: [], read: Self.readTypes(core: false)) { status, error in
+                    if let error {
+                        reply.finish(throwing: error)
+                    } else {
+                        reply.yield(status == .shouldRequest)
+                        reply.finish()
+                    }
+                }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch HealthSyncError.timedOut {
+            throw HealthSyncError.timedOut
         } catch {
             return true
         }
@@ -76,30 +88,58 @@ final class HealthKitReader: @unchecked Sendable {
     /// One permission sheet for every type; if this iOS doesn't take the full set, the core set.
     /// Foreground only: the caller makes sure the app is active.
     func authorizeIfNeeded() async throws {
-        guard await needsAuthorization() else { return }
+        guard try await needsAuthorization() else { return }
         do {
-            try await store.requestAuthorization(toShare: [], read: Self.readTypes(core: false))
+            try await requestAuthorization(core: false)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch HealthSyncError.timedOut {
+            throw HealthSyncError.timedOut
         } catch {
-            try await store.requestAuthorization(toShare: [], read: Self.readTypes(core: true))
+            try await requestAuthorization(core: true)
+        }
+    }
+
+    private func requestAuthorization(core: Bool) async throws {
+        let _: Void = try await awaitHealthResponse(timeout: .seconds(120)) { reply in
+            store.requestAuthorization(toShare: [], read: Self.readTypes(core: core)) { success, error in
+                if success {
+                    reply.yield(())
+                    reply.finish()
+                } else {
+                    reply.finish(throwing: error ?? HealthSyncError.notAllowedYet)
+                }
+            }
         }
     }
 
     // MARK: Reads
 
-    struct Read {
+    struct Read: Sendable {
         var samples: [HealthSample] = []
         var raw = 0
     }
 
+    private func execute<Value: Sendable>(
+        _: Value.Type,
+        _ query: (AsyncThrowingStream<Value, Error>.Continuation) -> HKQuery
+    ) async throws -> Value {
+        let store = self.store
+        return try await awaitHealthResponse { reply in
+            let query = query(reply)
+            reply.onTermination = { _ in store.stop(query) }
+            store.execute(query)
+        }
+    }
+
     func stats(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, _ options: HKStatisticsOptions,
-               _ start: Date, _ end: Date, _ startKey: String, _ endKey: String, on: Bool = true) async -> [String: HealthDayStat] {
+               _ start: Date, _ end: Date, _ startKey: String, _ endKey: String, on: Bool = true) async throws -> [String: HealthDayStat] {
         guard on, end > start else { return [:] }
         let type = HKQuantityType(id)
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
-        let store = self.store
         var interval = DateComponents(day: 1)
         interval.calendar = LogTime.calendar
-        return await withCheckedContinuation { (cont: CheckedContinuation<[String: HealthDayStat], Never>) in
+        return try await execute([String: HealthDayStat].self) { reply in
             let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate, options: options,
                                                     anchorDate: start, intervalComponents: interval)
             query.initialResultsHandler = { _, collection, error in
@@ -116,9 +156,10 @@ final class HealthKitReader: @unchecked Sendable {
                         if key >= startKey && key <= endKey { out[key] = stat }
                     }
                 }
-                cont.resume(returning: out)
+                reply.yield(out)
+                reply.finish()
             }
-            store.execute(query)
+            return query
         }
     }
 
@@ -160,33 +201,24 @@ final class HealthKitReader: @unchecked Sendable {
 
     /// Samples overlapping [start, end], oldest first, at most `limit`. Throws on a HealthKit error.
     func checkedSamples(_ type: HKSampleType, _ start: Date, _ end: Date, limit: Int) async throws -> [HKSample] {
-        guard end > start else { return [] }
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
-        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
-        let store = self.store
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[HKSample], Error>) in
-            let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: [sort]) { _, results, error in
-                if let error, (error as? HKError)?.code != .errorNoData {
-                    cont.resume(throwing: HealthSyncError.readFailed)
-                } else {
-                    cont.resume(returning: results ?? [])
-                }
-            }
-            store.execute(query)
-        }
+        try await samples(type, start, end, limit: limit, requireComplete: true)
     }
 
     /// Samples overlapping [start, end], oldest first, at most `limit`.
-    func samples(_ type: HKSampleType, _ start: Date, _ end: Date, limit: Int = HealthAggregate.sampleLimit) async -> [HKSample] {
+    func samples(_ type: HKSampleType, _ start: Date, _ end: Date,
+                 limit: Int = HealthAggregate.sampleLimit, requireComplete: Bool = false) async throws -> [HKSample] {
         guard end > start else { return [] }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
-        let store = self.store
-        return await withCheckedContinuation { (cont: CheckedContinuation<[HKSample], Never>) in
-            let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: [sort]) { _, results, _ in
-                cont.resume(returning: results ?? [])
+        return try await execute([HKSample].self) { reply in
+            HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: [sort]) { _, results, error in
+                if requireComplete, let error, (error as? HKError)?.code != .errorNoData {
+                    reply.finish(throwing: HealthSyncError.readFailed)
+                } else {
+                    reply.yield(results ?? [])
+                    reply.finish()
+                }
             }
-            store.execute(query)
         }
     }
 
@@ -197,9 +229,9 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     func quantity(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, _ unitName: String,
-                  _ start: Date, _ end: Date, on: Bool = true) async -> Read {
+                  _ start: Date, _ end: Date, on: Bool = true) async throws -> Read {
         guard on else { return Read() }
-        let raw = await samples(HKQuantityType(id), start, end)
+        let raw = try await samples(HKQuantityType(id), start, end)
         var out = Read(raw: raw.count)
         for case let q as HKQuantitySample in raw where q.quantity.is(compatibleWith: unit) {
             let v = q.quantity.doubleValue(for: unit)
@@ -222,8 +254,8 @@ final class HealthKitReader: @unchecked Sendable {
         }
     }
 
-    func sleep(_ start: Date, _ end: Date) async -> Read {
-        let raw = await samples(HKCategoryType(.sleepAnalysis), start, end)
+    func sleep(_ start: Date, _ end: Date) async throws -> Read {
+        let raw = try await samples(HKCategoryType(.sleepAnalysis), start, end)
         var out = Read(raw: raw.count)
         for case let c as HKCategorySample in raw {
             let minutes = c.endDate.timeIntervalSince(c.startDate) / 60
@@ -235,9 +267,9 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// Stand hours: 1 for an hour you stood, 0 otherwise (summed per day per source).
-    func standHours(_ start: Date, _ end: Date, on: Bool) async -> Read {
+    func standHours(_ start: Date, _ end: Date, on: Bool) async throws -> Read {
         guard on else { return Read() }
-        let raw = await samples(HKCategoryType(.appleStandHour), start, end)
+        let raw = try await samples(HKCategoryType(.appleStandHour), start, end)
         var out = Read(raw: raw.count)
         for case let c as HKCategorySample in raw {
             let stood = c.value == HKCategoryValueAppleStandHour.stood.rawValue
@@ -247,8 +279,8 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// Mindful sessions as minutes.
-    func mindful(_ start: Date, _ end: Date) async -> Read {
-        let raw = await samples(HKCategoryType(.mindfulSession), start, end)
+    func mindful(_ start: Date, _ end: Date) async throws -> Read {
+        let raw = try await samples(HKCategoryType(.mindfulSession), start, end)
         var out = Read(raw: raw.count)
         for case let c as HKCategorySample in raw {
             let minutes = c.endDate.timeIntervalSince(c.startDate) / 60
@@ -259,8 +291,8 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// Blood pressure correlations that have both parts.
-    func bloodPressure(_ start: Date, _ end: Date) async -> Read {
-        let raw = await samples(HKCorrelationType(.bloodPressure), start, end)
+    func bloodPressure(_ start: Date, _ end: Date) async throws -> Read {
+        let raw = try await samples(HKCorrelationType(.bloodPressure), start, end)
         var out = Read(raw: raw.count)
         let sysType = HKQuantityType(.bloodPressureSystolic)
         let diaType = HKQuantityType(.bloodPressureDiastolic)
@@ -277,9 +309,9 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// State of Mind valences (-1 to 1), iOS 18 and later.
-    func stateOfMind(_ start: Date, _ end: Date) async -> Read {
+    func stateOfMind(_ start: Date, _ end: Date) async throws -> Read {
         if #available(iOS 18.0, *) {
-            let raw = await samples(HKObjectType.stateOfMindType(), start, end)
+            let raw = try await samples(HKObjectType.stateOfMindType(), start, end)
             var out = Read(raw: raw.count)
             for case let m as HKStateOfMind in raw where m.valence.isFinite {
                 out.samples.append(HealthSample(start: m.startDate, end: m.endDate, value: m.valence, unit: "valence", source: Self.source(m)))
@@ -289,8 +321,8 @@ final class HealthKitReader: @unchecked Sendable {
         return Read()
     }
 
-    func workouts(_ start: Date, _ end: Date) async -> [HealthWorkoutSample] {
-        let raw = await samples(HKObjectType.workoutType(), start, end, limit: HealthAggregate.workoutLimit)
+    func workouts(_ start: Date, _ end: Date) async throws -> [HealthWorkoutSample] {
+        let raw = try await samples(HKObjectType.workoutType(), start, end, limit: HealthAggregate.workoutLimit)
         let walk = HKQuantityType(.distanceWalkingRunning)
         let cycle = HKQuantityType(.distanceCycling)
         let energy = HKQuantityType(.activeEnergyBurned)
@@ -322,7 +354,7 @@ final class HealthKitReader: @unchecked Sendable {
     ///   weightStart  read weigh-ins and body fat from this time (a scale may only sync weekly)
     ///   skipWeights  leave weigh-ins and body fat out
     func collect(startKey: String, endKey: String, includeDays: Bool, weightStart: Date?, skipWeights: Bool,
-                 now: Date = Date()) async -> HealthBatch {
+                 now: Date = Date()) async throws -> HealthBatch {
         let start = LogTime.startOfDay(startKey)
         let end = min(now, LogTime.startOfDay(LogTime.shift(endKey, 1)))
         // Sleep is read a little past both edges so a night is never cut in half.
@@ -334,107 +366,87 @@ final class HealthKitReader: @unchecked Sendable {
         let a = startKey
         let b = endKey
 
-        async let steps = self.stats(.stepCount, Units.count, [.cumulativeSum], start, end, a, b, on: d)
-        async let distance = self.stats(.distanceWalkingRunning, Units.meter, [.cumulativeSum], start, end, a, b, on: d)
-        async let active = self.stats(.activeEnergyBurned, Units.kcal, [.cumulativeSum], start, end, a, b)
-        async let restingHr = self.stats(.restingHeartRate, Units.perMinute, [.discreteAverage], start, end, a, b, on: d)
-        async let heartRate = self.stats(.heartRate, Units.perMinute, [.discreteAverage, .discreteMin, .discreteMax], start, end, a, b)
-        async let water = self.stats(.dietaryWater, Units.liter, [.cumulativeSum], start, end, a, b)
-        async let dietary = self.stats(.dietaryEnergyConsumed, Units.kcal, [.cumulativeSum], start, end, a, b)
-        async let protein = self.stats(.dietaryProtein, Units.gram, [.cumulativeSum], start, end, a, b)
-        async let carbs = self.stats(.dietaryCarbohydrates, Units.gram, [.cumulativeSum], start, end, a, b)
-        async let fat = self.stats(.dietaryFatTotal, Units.gram, [.cumulativeSum], start, end, a, b)
-        async let fiber = self.stats(.dietaryFiber, Units.gram, [.cumulativeSum], start, end, a, b)
-        async let caffeine = self.stats(.dietaryCaffeine, Units.milligram, [.cumulativeSum], start, end, a, b)
-        async let sodium = self.stats(.dietarySodium, Units.milligram, [.cumulativeSum], start, end, a, b)
-        async let sugar = self.stats(.dietarySugar, Units.gram, [.cumulativeSum], start, end, a, b)
-        async let alcohol = self.stats(.numberOfAlcoholicBeverages, Units.count, [.cumulativeSum], start, end, a, b)
-        async let daylight = self.daylightStats(start, end, a, b)
-        async let hrRecovery = self.stats(.heartRateRecoveryOneMinute, Units.perMinute, [.discreteAverage], start, end, a, b)
-        async let walkingHr = self.stats(.walkingHeartRateAverage, Units.perMinute, [.discreteAverage], start, end, a, b)
-        async let runningSpeed = self.stats(.runningSpeed, Units.metersPerSecond, [.discreteAverage], start, end, a, b)
-        async let runningPower = self.stats(.runningPower, Units.watt, [.discreteAverage], start, end, a, b)
-        async let runningStride = self.stats(.runningStrideLength, Units.meter, [.discreteAverage], start, end, a, b)
-        async let exercise = self.quantity(.appleExerciseTime, Units.minute, "minute", start, end, on: d)
-        async let stand = self.standHours(start, end, on: d)
-        async let vo2 = self.quantity(.vo2Max, Units.vo2, "mL/min/kg", start, end, on: d)
-        async let hrv = self.quantity(.heartRateVariabilitySDNN, Units.ms, "millisecond", start, end, on: d)
-        async let sleepRead = self.sleep(sleepFrom, sleepTo)
-        async let basal = self.quantity(.basalEnergyBurned, Units.kcal, "kilocalorie", start, end)
-        async let flights = self.quantity(.flightsClimbed, Units.count, "count", start, end)
-        async let cycling = self.quantity(.distanceCycling, Units.meter, "meter", start, end)
-        async let glucose = self.quantity(.bloodGlucose, Units.mgdl, "mg/dL", start, end)
-        async let bodyTemp = self.quantity(.bodyTemperature, Units.celsius, "celsius", start, end)
-        async let basalTemp = self.quantity(.basalBodyTemperature, Units.celsius, "celsius", start, end)
-        async let wristTemp = self.quantity(.appleSleepingWristTemperature, Units.celsius, "celsius", start, end)
-        async let resp = self.quantity(.respiratoryRate, Units.perMinute, "bpm", start, end)
-        async let spo2 = self.quantity(.oxygenSaturation, Units.percent, "percent", start, end)
-        async let bpRead = self.bloodPressure(start, end)
-        async let mindfulRead = self.mindful(start, end)
-        async let mood = self.stateOfMind(start, end)
-        async let height = self.quantity(.height, Units.cm, "centimeter", start, end)
-        async let weights = self.quantity(.bodyMass, Units.kg, "kilogram", weightFrom, end, on: w)
-        async let bodyFat = self.quantity(.bodyFatPercentage, Units.percent, "percent", weightFrom, end, on: w)
-        async let workoutList = self.workouts(start, end)
+        // One group keeps all reads concurrent and cancels the rest when any read times out.
+        typealias Update = @Sendable (inout HealthWindowSamples) -> Void
+        let s = try await withThrowingTaskGroup(of: Update.self) { group in
+            func read<Value: Sendable>(
+                _ field: WritableKeyPath<HealthWindowSamples, Value> & Sendable,
+                _ load: @escaping @Sendable () async throws -> Value
+            ) {
+                group.addTask {
+                    let value = try await load()
+                    return { $0[keyPath: field] = value }
+                }
+            }
+            func readSamples(
+                _ field: WritableKeyPath<HealthWindowSamples, [HealthSample]> & Sendable,
+                _ load: @escaping @Sendable () async throws -> Read
+            ) {
+                group.addTask {
+                    let result = try await load()
+                    return {
+                        $0[keyPath: field] = result.samples
+                        $0.maxCount = max($0.maxCount, result.raw)
+                    }
+                }
+            }
 
-        var s = HealthWindowSamples()
-        s.steps = await steps
-        s.distance = await distance
-        s.active = await active
-        s.restingHr = await restingHr
-        s.heartRate = await heartRate
-        s.water = await water
-        s.dietary = await dietary
-        s.protein = await protein
-        s.carbs = await carbs
-        s.fat = await fat
-        s.fiber = await fiber
-        s.caffeine = await caffeine
-        s.sodium = await sodium
-        s.sugar = await sugar
-        s.alcohol = await alcohol
-        s.daylight = await daylight
-        s.hrRecovery = await hrRecovery
-        s.walkingHr = await walkingHr
-        s.runningSpeed = await runningSpeed
-        s.runningPower = await runningPower
-        s.runningStride = await runningStride
-        let reads: [Read] = [
-            await exercise, await stand, await vo2, await hrv, await sleepRead, await basal, await flights, await cycling,
-            await glucose, await bodyTemp, await basalTemp, await wristTemp, await resp, await spo2, await bpRead,
-            await mindfulRead, await mood, await height, await weights, await bodyFat,
-        ]
-        s.exercise = reads[0].samples
-        s.stand = reads[1].samples
-        s.vo2 = reads[2].samples
-        s.hrv = reads[3].samples
-        s.sleep = reads[4].samples
-        s.basal = reads[5].samples
-        s.flights = reads[6].samples
-        s.cycling = reads[7].samples
-        s.glucose = reads[8].samples
-        s.bodyTemp = reads[9].samples
-        s.basalTemp = reads[10].samples
-        s.wristTemp = reads[11].samples
-        s.resp = reads[12].samples
-        s.spo2 = reads[13].samples
-        s.bloodPressure = reads[14].samples
-        s.mindful = reads[15].samples
-        s.mood = reads[16].samples
-        s.height = reads[17].samples
-        s.weights = reads[18].samples
-        s.bodyFat = reads[19].samples
-        s.workouts = await workoutList
-        s.maxCount = reads.map(\.raw).max() ?? 0
-        s.truncated = reads.contains { $0.raw >= HealthAggregate.sampleLimit }
+            read(\.steps) { try await self.stats(.stepCount, Units.count, [.cumulativeSum], start, end, a, b, on: d) }
+            read(\.distance) { try await self.stats(.distanceWalkingRunning, Units.meter, [.cumulativeSum], start, end, a, b, on: d) }
+            read(\.active) { try await self.stats(.activeEnergyBurned, Units.kcal, [.cumulativeSum], start, end, a, b) }
+            read(\.restingHr) { try await self.stats(.restingHeartRate, Units.perMinute, [.discreteAverage], start, end, a, b, on: d) }
+            read(\.heartRate) { try await self.stats(.heartRate, Units.perMinute, [.discreteAverage, .discreteMin, .discreteMax], start, end, a, b) }
+            read(\.water) { try await self.stats(.dietaryWater, Units.liter, [.cumulativeSum], start, end, a, b) }
+            read(\.dietary) { try await self.stats(.dietaryEnergyConsumed, Units.kcal, [.cumulativeSum], start, end, a, b) }
+            read(\.protein) { try await self.stats(.dietaryProtein, Units.gram, [.cumulativeSum], start, end, a, b) }
+            read(\.carbs) { try await self.stats(.dietaryCarbohydrates, Units.gram, [.cumulativeSum], start, end, a, b) }
+            read(\.fat) { try await self.stats(.dietaryFatTotal, Units.gram, [.cumulativeSum], start, end, a, b) }
+            read(\.fiber) { try await self.stats(.dietaryFiber, Units.gram, [.cumulativeSum], start, end, a, b) }
+            read(\.caffeine) { try await self.stats(.dietaryCaffeine, Units.milligram, [.cumulativeSum], start, end, a, b) }
+            read(\.sodium) { try await self.stats(.dietarySodium, Units.milligram, [.cumulativeSum], start, end, a, b) }
+            read(\.sugar) { try await self.stats(.dietarySugar, Units.gram, [.cumulativeSum], start, end, a, b) }
+            read(\.alcohol) { try await self.stats(.numberOfAlcoholicBeverages, Units.count, [.cumulativeSum], start, end, a, b) }
+            read(\.daylight) { try await self.daylightStats(start, end, a, b) }
+            read(\.hrRecovery) { try await self.stats(.heartRateRecoveryOneMinute, Units.perMinute, [.discreteAverage], start, end, a, b) }
+            read(\.walkingHr) { try await self.stats(.walkingHeartRateAverage, Units.perMinute, [.discreteAverage], start, end, a, b) }
+            read(\.runningSpeed) { try await self.stats(.runningSpeed, Units.metersPerSecond, [.discreteAverage], start, end, a, b) }
+            read(\.runningPower) { try await self.stats(.runningPower, Units.watt, [.discreteAverage], start, end, a, b) }
+            read(\.runningStride) { try await self.stats(.runningStrideLength, Units.meter, [.discreteAverage], start, end, a, b) }
+            readSamples(\.exercise) { try await self.quantity(.appleExerciseTime, Units.minute, "minute", start, end, on: d) }
+            readSamples(\.stand) { try await self.standHours(start, end, on: d) }
+            readSamples(\.vo2) { try await self.quantity(.vo2Max, Units.vo2, "mL/min/kg", start, end, on: d) }
+            readSamples(\.hrv) { try await self.quantity(.heartRateVariabilitySDNN, Units.ms, "millisecond", start, end, on: d) }
+            readSamples(\.sleep) { try await self.sleep(sleepFrom, sleepTo) }
+            readSamples(\.basal) { try await self.quantity(.basalEnergyBurned, Units.kcal, "kilocalorie", start, end) }
+            readSamples(\.flights) { try await self.quantity(.flightsClimbed, Units.count, "count", start, end) }
+            readSamples(\.cycling) { try await self.quantity(.distanceCycling, Units.meter, "meter", start, end) }
+            readSamples(\.glucose) { try await self.quantity(.bloodGlucose, Units.mgdl, "mg/dL", start, end) }
+            readSamples(\.bodyTemp) { try await self.quantity(.bodyTemperature, Units.celsius, "celsius", start, end) }
+            readSamples(\.basalTemp) { try await self.quantity(.basalBodyTemperature, Units.celsius, "celsius", start, end) }
+            readSamples(\.wristTemp) { try await self.quantity(.appleSleepingWristTemperature, Units.celsius, "celsius", start, end) }
+            readSamples(\.resp) { try await self.quantity(.respiratoryRate, Units.perMinute, "bpm", start, end) }
+            readSamples(\.spo2) { try await self.quantity(.oxygenSaturation, Units.percent, "percent", start, end) }
+            readSamples(\.bloodPressure) { try await self.bloodPressure(start, end) }
+            readSamples(\.mindful) { try await self.mindful(start, end) }
+            readSamples(\.mood) { try await self.stateOfMind(start, end) }
+            readSamples(\.height) { try await self.quantity(.height, Units.cm, "centimeter", start, end) }
+            readSamples(\.weights) { try await self.quantity(.bodyMass, Units.kg, "kilogram", weightFrom, end, on: w) }
+            readSamples(\.bodyFat) { try await self.quantity(.bodyFatPercentage, Units.percent, "percent", weightFrom, end, on: w) }
+            read(\.workouts) { try await self.workouts(start, end) }
+
+            var samples = HealthWindowSamples()
+            for try await update in group { update(&samples) }
+            samples.truncated = samples.maxCount >= HealthAggregate.sampleLimit
+            return samples
+        }
         return HealthAggregate.collect(s, startKey: startKey, endKey: endKey, includeDays: includeDays)
     }
 
     // MARK: Workout names
 
-    private func daylightStats(_ start: Date, _ end: Date, _ startKey: String, _ endKey: String) async -> [String: HealthDayStat] {
+    private func daylightStats(_ start: Date, _ end: Date, _ startKey: String, _ endKey: String) async throws -> [String: HealthDayStat] {
         if #available(iOS 17.0, *) {
-            return await self.stats(.timeInDaylight, Units.minute, [.cumulativeSum], start, end, startKey, endKey)
+            return try await self.stats(.timeInDaylight, Units.minute, [.cumulativeSum], start, end, startKey, endKey)
         }
         return [:]
     }
