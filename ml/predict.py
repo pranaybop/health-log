@@ -26,8 +26,6 @@ from ml.features import build_features, slice_recent_days
 from ml.train import run_training
 
 SIGNAL_LABELS: dict[str, str] = {
-    "late_meeting_minutes": "Late meetings (after 5 PM)",
-    "meeting_minutes": "Daily meeting load",
     "resting_hr": "Resting heart rate",
     "rhr_7d_mean": "7-day resting HR",
     "rhr_delta_vs_28d": "Resting HR vs. 28d baseline",
@@ -77,8 +75,6 @@ SIGNAL_UNITS: dict[str, tuple[str, int]] = {
     "steps_7d_mean": ("steps", 0),
     "active_kcal": ("kcal", 0),
     "active_kcal_7d_mean": ("kcal", 0),
-    "meeting_minutes": ("min", 0),
-    "late_meeting_minutes": ("min", 0),
     "temp_mean_f": ("°F", 0),
     "pressure_delta_24h_hpa": ("hPa", 1),
     "est_serum_mg": ("mg", 2),
@@ -112,8 +108,6 @@ HIGHER_IS_CAUTION: set[str] = {
     "rhr_7d_mean",
     "rhr_delta_vs_28d",
     "sleep_debt_7d",
-    "late_meeting_minutes",
-    "meeting_minutes",
     "training_load_ratio",
     "late_calories",
 }
@@ -262,8 +256,6 @@ def _build_drivers(
             "resting_hr",
             "active_kcal",
             "steps",
-            "late_meeting_minutes",
-            "meeting_minutes",
             "training_load_ratio",
             "temp_mean_f",
             "pressure_delta_24h_hpa",

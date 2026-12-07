@@ -51,8 +51,6 @@ def _synthetic_days(n: int = 240) -> pd.DataFrame:
         "weight_lb": weight,
         "temp_mean_f": 70 + 15 * np.sin(np.arange(n) / 30.0),
         "pressure_delta_24h_hpa": rng.normal(0, 3.5, size=n),
-        "meeting_minutes": rng.choice([0, 30, 60, 120], size=n),
-        "late_meeting_minutes": rng.choice([0, 0, 0, 60], size=n),
         "est_serum_mg": np.nan,
         "meal_calories": np.nan,
         "meal_protein_g": np.nan,
@@ -213,7 +211,7 @@ class MLPipelineTests(unittest.TestCase):
 
         # Small/sparse frame (< 40 rows, mostly NaNs) must not crash
         tiny = _synthetic_days(12)
-        for col in ("hrv_ms", "weight_lb", "temp_mean_f", "meeting_minutes"):
+        for col in ("hrv_ms", "weight_lb", "temp_mean_f"):
             tiny[col] = np.nan
         pred_tiny = generate_prediction(tiny)
         self.assertIsNone(pred_tiny["sleep_crash_prob"])
@@ -238,8 +236,6 @@ class MLPipelineTests(unittest.TestCase):
             "weight_lb": 200.0 + rng.normal(0, 1.0, size=n),
             "temp_mean_f": rng.normal(70, 5, size=n),
             "pressure_delta_24h_hpa": rng.normal(0, 2, size=n),
-            "meeting_minutes": rng.choice([0, 30, 60], size=n),
-            "late_meeting_minutes": rng.choice([0, 0, 30], size=n),
             "est_serum_mg": np.nan,
             "meal_calories": np.nan,
             "meal_protein_g": np.nan,

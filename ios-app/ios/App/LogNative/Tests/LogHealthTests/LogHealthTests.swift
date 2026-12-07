@@ -151,6 +151,22 @@ final class LogHealthTests: XCTestCase {
         XCTAssertEqual(batch.body.map(\.value), [25, 36.8, 162.6])
     }
 
+    func testRepeatedWeighInsCollapseToOnePerDay() {
+        // A scale app re-writes the same weigh-in to Health on every sync, stamped at the sync time.
+        var w = HealthWindowSamples()
+        w.weights = [
+            s(b, 20.5, 20.5, 116.665, "mirror", unit: "kilogram"),
+            s(b, 8, 8, 116.665, "scale", unit: "kilogram"),
+            s(b, 21.2, 21.2, 116.665, "mirror", unit: "kilogram"),
+            s(b, 19, 19, 117.5, "scale", unit: "kilogram"), // a real second weigh-in, different weight
+            s(a, 21.2, 21.2, 116.665, "mirror", unit: "kilogram"), // same weight, another day
+        ]
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: false)
+        XCTAssertEqual(batch.weights.map(\.weightLb), [257.2, 257.2, 259.0])
+        XCTAssertEqual(batch.weights.map(\.measuredAt),
+                       [HealthAggregate.iso(at(a, 21.2)), "2026-11-24T14:00:00.000Z", HealthAggregate.iso(at(b, 19))])
+    }
+
     func testWorkouts() {
         let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         XCTAssertEqual(batch.workouts.count, 2)

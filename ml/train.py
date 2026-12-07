@@ -62,7 +62,6 @@ HRV_FEATURES = [
     "is_weekend",
     "temp_mean_f",
     "pressure_delta_24h_hpa",
-    "meeting_minutes",
     "est_serum_mg",
 ]
 
@@ -84,8 +83,6 @@ SLEEP_CRASH_FEATURES = [
     "is_thu_fri",
     "temp_mean_f",
     "pressure_delta_24h_hpa",
-    "meeting_minutes",
-    "late_meeting_minutes",
     "est_serum_mg",
 ]
 

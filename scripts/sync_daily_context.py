@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync daily external context (weather + Apple Calendar meeting load) into log.daily_context.
+"""Sync daily external context (weather and barometric pressure) into log.daily_context.
 
 Configure coordinates via --lat/--lon or HEALTH_LOG_LAT / HEALTH_LOG_LON env vars,
 and timezone via --tz or HEALTH_LOG_TZ (default: America/Chicago).
@@ -15,7 +15,6 @@ import argparse
 import json
 import math
 import os
-import subprocess
 import sys
 import time
 import urllib.error
@@ -204,145 +203,6 @@ def fetch_open_meteo_weather(
     return _compute_pressure_deltas(rows, start_day, end_day)
 
 
-def fetch_apple_calendar_load(
-    start_day: date,
-    end_day: date,
-    tz: str = DEFAULT_TZ,
-) -> dict[str, dict[str, Any]]:
-    """Read daily meeting counts & durations from macOS EventKit via Swift (optional)."""
-    if sys.platform != "darwin":
-        return {}
-
-    swift_code = r"""
-import EventKit
-import Foundation
-
-let args = CommandLine.arguments
-guard args.count >= 4, let tz = TimeZone(identifier: args[3]) else {
-    fputs("Usage: swift - <start_yyyy-MM-dd> <end_yyyy-MM-dd> <iana_tz>\n", stderr)
-    exit(1)
-}
-var cal = Calendar(identifier: .gregorian)
-cal.timeZone = tz
-
-let df = DateFormatter()
-df.calendar = cal
-df.dateFormat = "yyyy-MM-dd"
-df.timeZone = tz
-
-guard let start = df.date(from: args[1]),
-      let endBase = df.date(from: args[2]),
-      let end = cal.date(byAdding: .day, value: 1, to: endBase) else {
-    fputs("Failed to parse start/end date arguments\n", stderr)
-    exit(1)
-}
-
-let store = EKEventStore()
-let sem = DispatchSemaphore(value: 0)
-var granted = false
-if #available(macOS 14.0, *) {
-    store.requestFullAccessToEvents { ok, _ in granted = ok; sem.signal() }
-} else {
-    store.requestAccess(to: .event) { ok, _ in granted = ok; sem.signal() }
-}
-sem.wait()
-guard granted else {
-    fputs("Calendar access not granted\n", stderr)
-    print("{}")
-    exit(0)
-}
-
-var byDay: [String: (count: Int, mins: Int, lateMins: Int, firstHr: Double, lastHr: Double)] = [:]
-
-let pred = store.predicateForEvents(withStart: start, end: end, calendars: nil)
-for ev in store.events(matching: pred) {
-    if ev.isAllDay { continue }
-    let durMin = Int(round(ev.endDate.timeIntervalSince(ev.startDate) / 60.0))
-    if durMin <= 0 || durMin > 480 { continue }
-    let dayKey = df.string(from: ev.startDate)
-    let compsStart = cal.dateComponents([.year, .month, .day, .hour, .minute], from: ev.startDate)
-    guard let dayStart = cal.date(from: DateComponents(
-        timeZone: tz,
-        year: compsStart.year,
-        month: compsStart.month,
-        day: compsStart.day
-    )),
-          let lateWindowStart = cal.date(bySettingHour: 17, minute: 0, second: 0, of: dayStart),
-          let lateWindowEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { continue }
-
-    // Exact TimeInterval overlap with [17:00, 24:00) handles midnight-crossing meetings accurately
-    let overlapStart = max(ev.startDate, lateWindowStart)
-    let overlapEnd = min(ev.endDate, lateWindowEnd)
-    let late = overlapEnd > overlapStart
-        ? Int(round(overlapEnd.timeIntervalSince(overlapStart) / 60.0))
-        : 0
-
-    let startHr = Double(compsStart.hour ?? 0) + Double(compsStart.minute ?? 0) / 60.0
-    let endHr: Double
-    if ev.endDate >= lateWindowEnd {
-        endHr = 24.0
-    } else {
-        let compsEnd = cal.dateComponents([.hour, .minute], from: ev.endDate)
-        endHr = Double(compsEnd.hour ?? 0) + Double(compsEnd.minute ?? 0) / 60.0
-    }
-
-    if var cur = byDay[dayKey] {
-        cur.count += 1
-        cur.mins += durMin
-        cur.lateMins += late
-        cur.firstHr = min(cur.firstHr, startHr)
-        cur.lastHr = max(cur.lastHr, endHr)
-        byDay[dayKey] = cur
-    } else {
-        byDay[dayKey] = (1, durMin, late, startHr, endHr)
-    }
-}
-
-var out: [String: [String: Any]] = [:]
-for (k, v) in byDay {
-    out[k] = [
-        "meeting_count": v.count,
-        "meeting_minutes": v.mins,
-        "late_meeting_minutes": v.lateMins,
-        "first_meeting_hour": (v.firstHr * 100).rounded() / 100,
-        "last_meeting_hour": (v.lastHr * 100).rounded() / 100
-    ]
-}
-let data = try JSONSerialization.data(withJSONObject: out, options: [])
-print(String(data: data, encoding: .utf8)!)
-"""
-    try:
-        proc = subprocess.run(
-            ["swift", "-", start_day.isoformat(), end_day.isoformat(), tz],
-            input=swift_code,
-            text=True,
-            capture_output=True,
-            timeout=25,
-            check=False,
-        )
-        if proc.returncode != 0:
-            err = (proc.stderr or "").strip()
-            print(
-                f"[sync_daily_context] Swift EventKit exited {proc.returncode}: {err}",
-                file=sys.stderr,
-            )
-            return {}
-        if not proc.stdout.strip():
-            err = (proc.stderr or "").strip()
-            print(
-                f"[sync_daily_context] Swift EventKit returned empty output: {err}",
-                file=sys.stderr,
-            )
-            return {}
-        return json.loads(proc.stdout.strip())
-    except Exception as exc:
-        print(
-            f"[sync_daily_context] EventKit calendar lookup failed: {exc}",
-            file=sys.stderr,
-        )
-        return {}
-
-
 def _round_opt(val: Any, digits: int) -> float | None:
     if val is None:
         return None
@@ -400,11 +260,6 @@ def build_upsert_sql(
         "wind_max_mph",
         "pressure_mean_hpa",
         "pressure_delta_24h_hpa",
-        "meeting_count",
-        "meeting_minutes",
-        "late_meeting_minutes",
-        "first_meeting_hour",
-        "last_meeting_hour",
         "source",
     ]
     user_literal = f"{_sql_val(user_id)}::uuid" if user_id else "NULL::uuid"
@@ -431,7 +286,7 @@ def build_upsert_sql(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Sync local weather & Apple Calendar context.")
+    ap = argparse.ArgumentParser(description="Sync local weather context.")
     ap.add_argument("--days", type=int, default=180, help="Number of past days to sync (default: 180)")
     ap.add_argument(
         "--lat",
@@ -457,7 +312,7 @@ def main() -> None:
         default=os.environ.get("HEALTH_LOG_USER_ID"),
         help="Target user_id UUID (defaults to log.owner)",
     )
-    ap.add_argument("--skip-calendar", action="store_true", help="Skip macOS EventKit calendar lookup")
+    ap.add_argument("--skip-calendar", action="store_true", help=argparse.SUPPRESS)  # no-op, kept for old callers
     ap.add_argument("--sql", action="store_true", help="Emit Postgres UPSERT SQL to stdout")
     ap.add_argument("--json", action="store_true", help="Emit merged JSON records to stdout")
     args = ap.parse_args()
@@ -483,9 +338,7 @@ def main() -> None:
     start_day = end_day - timedelta(days=max(1, args.days - 1))
 
     weather = fetch_open_meteo_weather(start_day, end_day, lat=lat, lon=lon, tz=args.tz)
-    cal = {} if args.skip_calendar else fetch_apple_calendar_load(start_day, end_day, tz=args.tz)
-
-    all_days = sorted(set(weather.keys()) | set(cal.keys()))
+    all_days = sorted(weather.keys())
     merged: list[dict[str, Any]] = []
     for d_str in all_days:
         rec = {
@@ -498,17 +351,9 @@ def main() -> None:
             "wind_max_mph": None,
             "pressure_mean_hpa": None,
             "pressure_delta_24h_hpa": None,
-            "meeting_count": None,
-            "meeting_minutes": None,
-            "late_meeting_minutes": None,
-            "first_meeting_hour": None,
-            "last_meeting_hour": None,
-            "source": "open-meteo+calendar" if d_str in cal else "open-meteo",
+            "source": "open-meteo",
         }
-        if d_str in weather:
-            rec.update(weather[d_str])
-        if d_str in cal:
-            rec.update(cal[d_str])
+        rec.update(weather[d_str])
         merged.append(rec)
 
     if args.sql:
@@ -516,11 +361,7 @@ def main() -> None:
     elif args.json:
         print(json.dumps(_sanitize_json(merged), indent=2, allow_nan=False))
     else:
-        cal_days = sum(1 for r in merged if r["meeting_count"] is not None)
-        print(
-            f"Fetched {len(merged)} days ({start_day}..{end_day}, tz={args.tz}): "
-            f"weather={len(weather)} days, calendar={cal_days} days."
-        )
+        print(f"Fetched {len(merged)} days ({start_day}..{end_day}, tz={args.tz}) of weather.")
 
 
 if __name__ == "__main__":
