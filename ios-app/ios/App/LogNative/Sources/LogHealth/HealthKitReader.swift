@@ -167,7 +167,7 @@ final class HealthKitReader: @unchecked Sendable {
 
     /// Food samples for one window. `complete` is false when a food type hit `foodSampleLimit`,
     /// so the caller must not treat the list as the whole window.
-    struct FoodRead {
+    struct FoodRead: Sendable {
         var samples: [HealthFoodSample] = []
         var complete = true
     }
@@ -183,20 +183,25 @@ final class HealthKitReader: @unchecked Sendable {
             (.dietaryEnergyConsumed, Units.kcal, .kcal), (.dietaryProtein, Units.gram, .protein),
             (.dietaryCarbohydrates, Units.gram, .carbs), (.dietaryFatTotal, Units.gram, .fat), (.dietaryFiber, Units.gram, .fiber),
         ]
-        var out = FoodRead()
-        for (id, unit, kind) in kinds {
-            let raw = try await checkedSamples(HKQuantityType(id), start, end, limit: Self.foodSampleLimit)
-            if raw.count >= Self.foodSampleLimit { out.complete = false }
-            for case let q as HKQuantitySample in raw
-                where q.startDate >= start && q.startDate < end {
-                let md = q.metadata ?? [:]
-                let meal = (md["Meal"] as? String) ?? (md["meal"] as? String) ?? (md[HKMetadataKeyFoodType] as? String)
-                let src = q.sourceRevision.source
-                out.samples.append(HealthFoodSample(kind: kind, start: q.startDate, value: q.quantity.doubleValue(for: unit),
-                                                    meal: meal, sourceName: src.name, sourceBundle: src.bundleIdentifier))
+        return try await withThrowingTaskGroup(of: (Int, FoodRead).self) { group in
+            for (index, (id, unit, kind)) in kinds.enumerated() {
+                group.addTask {
+                    let raw = try await self.checkedSamples(HKQuantityType(id), start, end, limit: Self.foodSampleLimit)
+                    var samples: [HealthFoodSample] = []
+                    for case let q as HKQuantitySample in raw where q.startDate >= start && q.startDate < end {
+                        let md = q.metadata ?? [:]
+                        let meal = (md["Meal"] as? String) ?? (md["meal"] as? String) ?? (md[HKMetadataKeyFoodType] as? String)
+                        let src = q.sourceRevision.source
+                        samples.append(HealthFoodSample(kind: kind, start: q.startDate, value: q.quantity.doubleValue(for: unit),
+                                                        meal: meal, sourceName: src.name, sourceBundle: src.bundleIdentifier))
+                    }
+                    return (index, FoodRead(samples: samples, complete: raw.count < Self.foodSampleLimit))
+                }
             }
+            var reads = Array(repeating: FoodRead(), count: kinds.count)
+            for try await (index, read) in group { reads[index] = read }
+            return FoodRead(samples: reads.flatMap(\.samples), complete: reads.allSatisfy(\.complete))
         }
-        return out
     }
 
     /// Samples overlapping [start, end], oldest first, at most `limit`. Throws on a HealthKit error.
