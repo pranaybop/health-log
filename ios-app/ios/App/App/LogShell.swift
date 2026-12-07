@@ -1,4 +1,5 @@
 import UIKit
+import BackgroundTasks
 import LogActivity
 import LogCore
 import LogUI
@@ -65,6 +66,10 @@ final class ShellTabBarController: UITabBarController {
         selectedIndex = start
 
         Task { await store.start() }
+        // Cover cached content on cold launch before viewDidAppear presents Face ID.
+        if AppLock.enabled, !store.isLocked, !store.isDemo {
+            showPrivacyCover()
+        }
         // Refresh on foreground return, after writes, and every 5 minutes while open (ETag/304 skips unchanged data).
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -77,6 +82,7 @@ final class ShellTabBarController: UITabBarController {
     private var appUnlockedOnce = false
     private weak var appLock: UIViewController?
     private var privacyCover: UIVisualEffectView?
+    private var presentingLock = false
 
     @objc private func appWillEnterForeground() {
         Task { await store.refresh(syncHealth: true) }
@@ -102,12 +108,12 @@ final class ShellTabBarController: UITabBarController {
     }
 
     private func showPrivacyCover() {
-        guard privacyCover == nil, appLock == nil, AppLock.enabled, !store.isLocked, !store.isDemo,
-              let window = view.window else { return }
+        guard privacyCover == nil, appLock == nil, AppLock.enabled, !store.isLocked, !store.isDemo else { return }
+        let host: UIView = view.window ?? view
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-        blur.frame = window.bounds
+        blur.frame = host.bounds
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        window.addSubview(blur)
+        host.addSubview(blur)
         privacyCover = blur
     }
 
@@ -117,7 +123,9 @@ final class ShellTabBarController: UITabBarController {
     }
 
     @objc private func appDidBecomeActive() {
-        removePrivacyCover()
+        if appLock == nil && (appUnlockedOnce || !AppLock.enabled || store.isLocked || store.isDemo) {
+            removePrivacyCover()
+        }
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in await LogStore.shared.refresh() }
@@ -150,6 +158,7 @@ final class ShellTabBarController: UITabBarController {
         if locked {
             appUnlockedOnce = false
             removePrivacyCover()
+            BGTaskScheduler.shared.cancelAllTaskRequests()
             HomeWidgets.clear()
             WhoopClient.shared.signOut()
             HealthSyncStatus.resetSaved()
@@ -163,10 +172,22 @@ final class ShellTabBarController: UITabBarController {
     }
 
     private func presentLock() {
-        guard lockScreen == nil, view.window != nil else { return }
-        let lock = NativeScreens.makeLockScreen(store: store)
-        lockScreen = lock
-        present(lock, animated: false)
+        guard lockScreen == nil, !presentingLock, view.window != nil, store.isLocked || store.needsOnboarding else { return }
+        let show = { [weak self] in
+            guard let self else { return }
+            self.presentingLock = false
+            guard self.lockScreen == nil, self.view.window != nil,
+                  self.store.isLocked || self.store.needsOnboarding else { return }
+            let lock = NativeScreens.makeLockScreen(store: self.store)
+            self.lockScreen = lock
+            self.present(lock, animated: false)
+        }
+        if presentedViewController != nil {
+            presentingLock = true
+            dismiss(animated: false, completion: show)
+        } else {
+            show()
+        }
     }
 
     private func dismissLock() {

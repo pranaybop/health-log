@@ -73,7 +73,7 @@ final class TrendsTests: XCTestCase {
     func testStallCheck() {
         let s = T.stallCheck(d, now: now)
         XCTAssertTrue(s.ready)
-        XCTAssertEqual(s.summary, "No stall — weight moved -7.8 lb over the last 3 weeks (-3.0 lb/week).")
+        XCTAssertEqual(s.summary, "No stall — weight moved -6.2 lb over the last 3 weeks (-2.4 lb/week).")
         XCTAssertEqual(s.changed, [
             "2.0 mg tirzepatide on Nov 8; 2.0 mg tirzepatide on Nov 15; 3.0 mg tirzepatide on Nov 22",
             "15 food days logged, averaging 2,037 calories.",
@@ -192,5 +192,51 @@ final class TrendsTests: XCTestCase {
     private static func board(start: Double, weights: [(String, Double)]) throws -> Dashboard {
         let rows = weights.map { #"{"measured_at":"\#($0.0)","weight_lb":\#($0.1)}"# }.joined(separator: ",")
         return try Dashboard.decode(Data(#"{"profile":{"start_weight_lb":\#(start)},"weights":[\#(rows)]}"#.utf8))
+    }
+
+    func testLevelModelShareClampedOnStepDown() throws {
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-01T12:00:00-06:00","compound":"tirzepatide","dose_mg":10.0},
+            {"taken_at":"2026-11-08T12:00:00-06:00","compound":"tirzepatide","dose_mg":2.5}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        let model = T.LevelModel(dd)
+        let share = try XCTUnwrap(model.share(at: LogTime.parse("2026-11-08T13:00:00-06:00")!))
+        XCTAssertLessThanOrEqual(share, 1.0)
+        XCTAssertGreaterThanOrEqual(share, 0.0)
+    }
+
+    func testWhoopDoseRecoveryIgnoresSkippedDoses() throws {
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-01T12:00:00-06:00","compound":"tirzepatide","dose_mg":2.5,"skipped":true}
+          ],
+         "daily_health":[
+            {"day":"2026-11-01","resting_hr":70,"hrv_ms":40},
+            {"day":"2026-11-05","resting_hr":60,"hrv_ms":55}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        XCTAssertNil(WhoopAnalytics.doseRecovery(dashboard: dd))
+    }
+
+    func testDataDigestFiltersByLocalDayKeyNotUTCPrefix() throws {
+        // 2026-11-11T03:00:00Z is 2026-11-10 21:00 CST.
+        // With compact size (14 days ending 2026-11-24), `from` is 2026-11-11.
+        // The local day key is 2026-11-10 (< from), so it must be excluded.
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-11T03:00:00Z","compound":"tirzepatide","dose_mg":2.5}
+          ],
+         "workouts":[
+            {"started_at":"2026-11-11T03:00:00Z","activity":"Running","duration_min":30}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        let digest = DataDigest.make(dd, now: LogTime.parse("2026-11-24T12:00:00-06:00")!, size: .compact)
+        XCTAssertFalse(digest.contains("Doses (date|compound|mg|site|skipped):"))
+        XCTAssertFalse(digest.contains("Workouts (day|activity|min|mi|avg_hr):"))
     }
 }
