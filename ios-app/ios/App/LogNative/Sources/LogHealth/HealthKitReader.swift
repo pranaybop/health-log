@@ -76,54 +76,35 @@ final class HealthKitReader: @unchecked Sendable {
         return years
     }
 
-    /// True when iOS would still show the permission sheet (never asked, or a type is new).
-    func needsAuthorization() async throws -> Bool {
-        do {
-            return try await awaitHealthResponse { reply in
-                store.getRequestStatusForAuthorization(toShare: [], read: Self.readTypes(core: false)) { status, error in
-                    if let error {
-                        reply.finish(throwing: error)
-                    } else {
-                        reply.yield(status == .shouldRequest)
-                        reply.finish()
-                    }
-                }
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch HealthSyncError.timedOut {
-            throw HealthSyncError.timedOut
-        } catch {
-            return true
-        }
-    }
-
-    /// One permission sheet for every type; if this iOS doesn't take the full set, the core set.
-    /// Foreground only: the caller makes sure the app is active.
-    func authorizeIfNeeded() async throws {
-        guard try await needsAuthorization() else { return }
+    /// HealthKit shows the sheet for new types and returns without a prompt for existing choices.
+    /// This must be called in the foreground.
+    @MainActor
+    func requestReadAccess() async throws {
         do {
             try await requestAuthorization(core: false)
         } catch is CancellationError {
             throw CancellationError()
-        } catch HealthSyncError.timedOut {
-            throw HealthSyncError.timedOut
+        } catch HealthSyncError.authorizationTimedOut {
+            throw HealthSyncError.authorizationTimedOut
         } catch {
             try await requestAuthorization(core: true)
         }
     }
 
+    @MainActor
     private func requestAuthorization(core: Bool) async throws {
-        let _: Void = try await awaitHealthResponse(timeout: .seconds(120)) { reply in
-            store.requestAuthorization(toShare: [], read: Self.readTypes(core: core)) { success, error in
-                if success {
-                    reply.yield(())
-                    reply.finish()
-                } else {
-                    reply.finish(throwing: error ?? HealthSyncError.notAllowedYet)
-                }
+        try Task.checkCancellation()
+        let (responses, reply) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        defer { reply.finish() }
+        store.requestAuthorization(toShare: [], read: Self.readTypes(core: core)) { success, error in
+            if success {
+                reply.yield(())
+                reply.finish()
+            } else {
+                reply.finish(throwing: error ?? HealthSyncError.notAllowedYet)
             }
         }
+        try await waitForHealthResponse(responses, timeout: .seconds(120), timeoutError: .authorizationTimedOut)
     }
 
     // MARK: Reads

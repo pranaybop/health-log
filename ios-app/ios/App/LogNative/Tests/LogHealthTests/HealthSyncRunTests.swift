@@ -3,6 +3,49 @@ import XCTest
 
 final class HealthSyncRunTests: XCTestCase {
     @MainActor
+    func testAnExistingSyncRecordMigratesTheDeviceAccessSetup() throws {
+        let suite = "HealthSyncRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let record = HealthSyncRecord(at: Date(), result: HealthSyncResult())
+        defaults.set(try JSONEncoder().encode(record), forKey: HealthSyncStatus.lastKey)
+
+        let status = HealthSyncStatus(defaults: defaults)
+        XCTAssertEqual(status.last, record)
+        XCTAssertFalse(status.needsHealthAccessRequest)
+
+        defaults.removeObject(forKey: HealthSyncStatus.lastKey)
+        XCTAssertFalse(HealthSyncStatus(defaults: defaults).needsHealthAccessRequest)
+    }
+
+    @MainActor
+    func testNewInstallationSavesCompletedAccessSetup() throws {
+        let suite = "HealthSyncRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let status = HealthSyncStatus(defaults: defaults)
+        XCTAssertTrue(status.needsHealthAccessRequest)
+        status.healthAccessRequestCompleted()
+        XCTAssertFalse(HealthSyncStatus(defaults: defaults).needsHealthAccessRequest)
+    }
+
+    @MainActor
+    func testDeadlineDuringAccessSetupShowsAPermissionMessage() async throws {
+        let suite = "HealthSyncRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let status = HealthSyncStatus(defaults: defaults)
+        let result = await status.runSync(.manual, days: 7, timeout: .milliseconds(75)) { _, progress in
+            await progress(.authorizing)
+            try? await Task.sleep(for: .seconds(10))
+            return (HealthSyncResult(), nil)
+        }
+        XCTAssertEqual(result.error, HealthSyncError.authorizationTimedOut.text)
+        XCTAssertTrue(status.needsHealthAccessRequest)
+        XCTAssertFalse(status.isSyncing)
+    }
+
+    @MainActor
     func testDeadlineReleasesPanelWhileSharedWorkStillWaits() async throws {
         let suite = "HealthSyncRunTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
