@@ -21,6 +21,55 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(m.fromLogs ?? 0, 2752.48289729689, accuracy: 1e-4)
     }
 
+    private func weighIns(_ items: [(String, Double)]) -> String {
+        items.enumerated().map { i, w in
+            #"{"id":"w\#(i)","measured_at":"\#(w.0)T08:00:00-06:00","weight_lb":\#(w.1)}"#
+        }.joined(separator: ",")
+    }
+
+    private func days(from: String, count: Int) -> [String] {
+        (0..<count).map { LogTime.shift(from, $0) }
+    }
+
+    /// Weigh-ins resume after months off: the old weight is not spread over 28 days.
+    func testTrendRateAfterGapUsesTheDaysItCovers() throws {
+        let old = days(from: "2026-06-01", count: 10).map { ($0, 250.0) }
+        let short = days(from: "2026-11-15", count: 10).map { ($0, 230.0) }
+        let d1 = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + short))]}"#.utf8))
+        XCTAssertNil(Analytics.trendRate(Analytics.smoothWeights(d1), days: 28), "9 days back is too short to call a rate")
+
+        let resumed = days(from: "2026-11-01", count: 24).enumerated().map { ($0.element, 230.0 - Double($0.offset) * 0.2) }
+        let d2 = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + resumed))]}"#.utf8))
+        let sm = Analytics.smoothWeights(d2)
+        let rate = try XCTUnwrap(Analytics.trendRate(sm, days: 28))
+        XCTAssertLessThan(abs(rate), 2, "a resumed log must not read as a 5 lb/week loss")
+    }
+
+    func testMaintenanceAfterGapStaysBelievable() throws {
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let old = days(from: "2026-06-01", count: 10).map { ($0, 250.0) }
+        let resumed = days(from: "2026-11-08", count: 16).map { ($0, 230.0) }
+        let food = days(from: "2026-10-27", count: 28).map { #"{"date":"\#($0)","calories":2000}"# }.joined(separator: ",")
+        let d = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + resumed))],"daily_totals":[\#(food)]}"#.utf8))
+        let m = T.maintenance(d, now: now)
+        // Steady weight on 2,000 a day: maintenance is about 2,000, not 2,000 + 20 lb / 28 days.
+        let est = try XCTUnwrap(m.fromLogs)
+        XCTAssertEqual(est, 2000, accuracy: 150)
+    }
+
+    func testImplausibleLogEstimateFallsBackToWatchBurn() throws {
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let gain = days(from: "2026-10-20", count: 35).enumerated().map { ($0.element, 200.0 + Double($0.offset) * 0.7) }
+        let window = days(from: "2026-10-27", count: 28)
+        let food = window.map { #"{"date":"\#($0)","calories":1500}"# }.joined(separator: ",")
+        let burn = window.map { #"["\#($0)",2500]"# }.joined(separator: ",")
+        let d = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(gain))],"daily_totals":[\#(food)],"health_metrics":{"total_kcal":[\#(burn)]}}"#.utf8))
+        let m = T.maintenance(d, now: now)
+        // Water gain makes intake − change negative; that's not a maintenance, so use the Watch.
+        XCTAssertNil(m.fromLogs)
+        XCTAssertEqual(m.best ?? 0, 2500, accuracy: 1e-9)
+    }
+
     func testStallCheck() {
         let s = T.stallCheck(d, now: now)
         XCTAssertTrue(s.ready)

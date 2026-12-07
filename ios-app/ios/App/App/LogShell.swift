@@ -151,6 +151,8 @@ final class ShellTabBarController: UITabBarController {
             appUnlockedOnce = false
             removePrivacyCover()
             HomeWidgets.clear()
+            WhoopClient.shared.signOut()
+            HealthSyncStatus.resetSaved()
             Task { await HungerActivity.endAll() }
             presentLock()
         } else {

@@ -90,7 +90,11 @@ final class WhoopOffloadClient: NSObject {
         ])
     }
 
+    /// Abort the current command. A caller still waiting on `onFinish` gets a CancellationError,
+    /// so a `withCheckedContinuation` around it always resumes (no leaked continuation / hung BG task).
     func stop() {
+        let pendingFinish = onFinish
+        onFinish = nil
         timeoutTask?.cancel()
         timeoutTask = nil
         if let p = peripheral, let cmd = commandChar {
@@ -102,11 +106,12 @@ final class WhoopOffloadClient: NSObject {
         pendingNotify.removeAll()
         central = nil
         onProgress = nil
-        onFinish = nil
+        pendingFinish?(.failure(CancellationError()))
     }
 
     private func complete(with result: Result<[HistorySummary], Error>) {
         let cb = onFinish
+        onFinish = nil
         stop()
         cb?(result)
     }
