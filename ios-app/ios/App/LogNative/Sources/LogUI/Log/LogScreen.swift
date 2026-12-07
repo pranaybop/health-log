@@ -30,12 +30,7 @@ public struct LogScreen: View {
                 .id("checkin")
                 MLWeighInCard().id("weigh")
                 MLEarnItCard().id("earn")
-                Text("More to log")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundStyle(LogColor.ink)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 10)
-                    .accessibilityAddTraits(.isHeader)
+                TodaySectionHeader("More to log")
                     .id("more")
                 Group {
                     MLWorkoutForm(open: folded("workout")).id("workout")
@@ -45,24 +40,39 @@ public struct LogScreen: View {
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
-                Text("Settings")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundStyle(LogColor.ink)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 10)
-                    .accessibilityAddTraits(.isHeader)
+                TodaySectionHeader("Settings")
                     .id("settings")
-                ReminderSettingsCard().id("reminders")
-                LogCard("Apple Health") {
-                    Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
-                    HealthSyncPanel()
+                LogCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DisclosureGroup("WHOOP 5.0", isExpanded: folded("set-whoop")) {
+                            WhoopSyncPanel().padding(.top, 8)
+                        }
+                        .font(.headline)
+                        .id("whoop")
+                        Rectangle().fill(LogColor.hairline).frame(height: 1)
+                        DisclosureGroup("Apple Health", isExpanded: folded("set-health")) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Caption("Syncs activity, sleep, heart and weigh-ins each time the app opens.")
+                                HealthSyncPanel()
+                            }
+                            .padding(.top, 8)
+                        }
+                        .font(.headline)
+                        .id("health")
+                        Rectangle().fill(LogColor.hairline).frame(height: 1)
+                        DisclosureGroup("Customize layout & sensors", isExpanded: folded("set-customize")) {
+                            CustomizeSettingsCard().padding(.top, 8)
+                        }
+                        .font(.headline)
+                        .id("customize")
+                        Rectangle().fill(LogColor.hairline).frame(height: 1)
+                        DisclosureGroup("Reminders", isExpanded: folded("set-reminders")) {
+                            ReminderSettingsCard().padding(.top, 8)
+                        }
+                        .font(.headline)
+                        .id("reminders")
+                    }
                 }
-                .id("health")
-                LogCard("WHOOP 5.0") {
-                    Caption("Connects over Bluetooth for live heart rate, HRV (RMSSD), and daily sync.")
-                    WhoopSyncPanel()
-                }
-                .id("whoop")
                 Text(MLAppVersion.text)
                     .font(.footnote)
                     .foregroundStyle(LogColor.ink2)
@@ -70,14 +80,8 @@ public struct LogScreen: View {
                     .padding(.top, 8)
                     .id("version")
             }
-            .scrollDismissesKeyboard(.interactively)
             .environment(\.mlKeyboardDoneShown, true)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { MLKeyboard.dismiss() }
-                }
-            }
+            .modifier(MLKeyboardDoneOverlay())
             .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))
             .onAppear { openWeighReminder(proxy) }
             .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openWeighReminder(proxy) }

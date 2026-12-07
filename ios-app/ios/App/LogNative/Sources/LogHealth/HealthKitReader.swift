@@ -56,11 +56,24 @@ final class HealthKitReader: @unchecked Sendable {
             types.insert(HKQuantityType(.timeInDaylight))
         }
         types.insert(HKCategoryType(.mindfulSession))
-        types.insert(HKCorrelationType(.bloodPressure))
+        types.insert(HKCharacteristicType(.dateOfBirth))
+        // Note: Do NOT add HKCorrelationType(.bloodPressure) — HealthKit throws NSInvalidArgumentException
+        // in requestAuthorization/statusForAuthorizationRequest; systolic & diastolic quantity types suffice.
         if #available(iOS 18.0, *) {
             types.insert(HKObjectType.stateOfMindType())
         }
         return types
+    }
+
+    /// On-device chronological age in fractional years from Apple Health Date of Birth,
+    /// never uploaded or logged. Returns nil when HealthKit DOB is unavailable or not shared.
+    func chronologicalAge(now: Date = Date()) -> Double? {
+        guard Self.isAvailable,
+              let dob = try? store.dateOfBirthComponents(),
+              let birthDate = Calendar(identifier: .gregorian).date(from: dob) else { return nil }
+        let years = now.timeIntervalSince(birthDate) / (365.2425 * 86400)
+        guard years >= 13 && years <= 120 else { return nil }
+        return years
     }
 
     /// True when iOS would still show the permission sheet (never asked, or a type is new).

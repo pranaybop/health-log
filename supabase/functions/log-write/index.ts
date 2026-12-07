@@ -22,6 +22,7 @@ const ACTIONS = new Set([
   "vial_start",
   "vial_stock",
   "vial_update",
+  "vial_delete",
   "profile_update",
   "goal_set",
   "food_thought",
@@ -59,6 +60,7 @@ const PAYLOAD_RPC: Record<string, string> = {
   regimen_end: "log_regimen_end_for",
   vial_stock: "log_vial_stock_for",
   vial_update: "log_vial_update_for",
+  vial_delete: "log_vial_delete_for",
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -82,7 +84,13 @@ function validate(action: string, payload: Record<string, unknown>) {
     ate_vs_usual: ["less", "usual", "more"],
     moved_vs_usual: ["less", "usual", "more"],
     dose_feel: ["strong", "fading", "not_feeling_it"],
-    compound: ["tirzepatide", "retatrutide", "semaglutide", "tesamorelin"],
+    // Keep in sync with public.log_compounds() and LogCore Compounds.all.
+    compound: [
+      "tirzepatide", "retatrutide", "semaglutide", "cagrilintide", "mazdutide", "survodutide",
+      "tesamorelin", "ipamorelin", "cjc-1295", "sermorelin",
+      "bpc-157", "tb-500", "ghk-cu",
+      "mots-c", "nad", "aod-9604", "pt-141", "selank", "semax", "kisspeptin",
+    ],
     site: ["Abd LR", "Abd LL", "Abd UR", "Abd UL", "Love L", "Love R"],
     unit: ["in", "cm", "%", "lb", "kg", "mm"],
   };
@@ -228,7 +236,8 @@ function validate(action: string, payload: Record<string, unknown>) {
     if (!asString(payload.total_mg) && !asString(payload.total_units)) return reject("total_mg", "required");
     if ((asString(payload.label) ?? "").length > 80) return reject("label", "too_long");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
-    return checkRange("total_mg", 0.01, 10000) ||
+    return checkRange("count", 1, 50, true) ||
+      checkRange("total_mg", 0.01, 10000) ||
       checkRange("total_units", 0.01, 100000) ||
       checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("expired_on");
@@ -247,6 +256,20 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkRange("remaining_units", 0, 100000) ||
       checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("expired_on");
+  }
+  if (action === "vial_delete") {
+    if (payload.ids !== undefined) {
+      if (!Array.isArray(payload.ids) || payload.ids.length === 0 || payload.ids.length > 50) {
+        return reject("ids", "invalid_list");
+      }
+      for (const item of payload.ids) {
+        if (!UUID_RE.test(asString(item) ?? "")) return reject("ids", "invalid_id");
+      }
+      return null;
+    }
+    const id = asString(payload.id) ?? "";
+    if (!UUID_RE.test(id)) return reject("id", "invalid_id");
+    return null;
   }
   if (action === "profile_update") {
     return checkRange("start_weight_lb", 50, 600) ||

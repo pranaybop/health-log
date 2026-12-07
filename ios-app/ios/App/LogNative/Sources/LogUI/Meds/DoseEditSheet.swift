@@ -59,7 +59,7 @@ struct DoseEditSheet: View {
                             Toggle(isOn: $skipped) {
                                 Text("Mark as skipped").foregroundStyle(LogColor.ink)
                             }
-                            .tint(LogColor.good)
+                            .tint(LogColor.accent)
                             MLField("Injection site") {
                                 MLChips(options: siteOptions, value: $site, grid: true)
                             }
@@ -87,12 +87,17 @@ struct DoseEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit dose")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .confirmationDialog("Delete this dose?", isPresented: $confirmingDelete, titleVisibility: .visible) {

@@ -21,7 +21,7 @@ struct MLNextDoseHero: View {
                 Text(whenLine(days)).font(.footnote.weight(.semibold))
                     .foregroundStyle(days < 0 ? LogColor.warn : LogColor.heroInk2)
                     .accessibilityIdentifier("dose.when")
-                Text("\(MLFmt.cap(row.compound)) \(Fmt.mg(row.doseMg)) mg")
+                Text("\(MLFmt.compound(row.compound)) \(Fmt.mg(row.doseMg)) mg")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(.white)
                 Text(detail(row, site: site))
@@ -35,9 +35,11 @@ struct MLNextDoseHero: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(LogColor.accent, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)
+                    .opacity(busy ? 0.7 : 1)
                     .padding(.top, 10)
                     .accessibilityHint("Saves the planned dose at the current time")
                 }
@@ -49,6 +51,10 @@ struct MLNextDoseHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(LogMetric.cardPad + 2)
             .background(LogColor.hero, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.75), lineWidth: 0.75)
+            )
             .accessibilityElement(children: .contain)
         }
     }

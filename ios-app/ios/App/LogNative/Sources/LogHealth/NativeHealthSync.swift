@@ -78,6 +78,12 @@ public final class NativeHealthSync: @unchecked Sendable {
         task.expirationHandler = { work.cancel() }
     }
 
+    /// On-device chronological age from Apple Health DOB (nil in demo mode or when not authorized).
+    public func chronologicalAge(now: Date = Date()) -> Double? {
+        guard !Self.isDemoLaunch else { return nil }
+        return reader.chronologicalAge(now: now)
+    }
+
     // MARK: Syncing
 
     /// Sync the last `days` days. The app's catch-up: skipped if one

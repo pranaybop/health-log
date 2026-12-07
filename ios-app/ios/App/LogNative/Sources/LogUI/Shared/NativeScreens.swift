@@ -11,6 +11,7 @@ public enum NativeScreens {
         case "meds": root = AnyView(MedsScreen())
         case "trends": root = AnyView(TrendsScreen())
         case "log": root = AnyView(LogScreen())
+        case "sleep": root = AnyView(SleepScreen())
         default: return nil
         }
         let host = UIHostingController(rootView: AnyView(NavigationStack { root }.environment(store).tint(LogColor.link)))

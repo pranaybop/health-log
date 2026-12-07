@@ -27,7 +27,7 @@ struct MLLevelCard: View {
     }
 
     private func chartCard(_ lp: LevelPoints) -> some View {
-        let now = Date()
+        let now = TodayDebug.now ?? Date()
         let windowStart = now.addingTimeInterval(-range.days * 86400)
         let points = lp.logged.filter { $0.t >= windowStart && $0.t <= now }
         let nextDose = lp.next
@@ -138,7 +138,7 @@ struct MLLevelCard: View {
                 Spacer(minLength: 0)
                 Toggle("Weight", isOn: $showWeight)
                     .labelsHidden()
-                    .tint(LogColor.good)
+                    .tint(LogColor.accent)
                     .accessibilityLabel("Show weight")
             }
             if let trough = troughText(next: nextDose, data: data) {
@@ -146,18 +146,22 @@ struct MLLevelCard: View {
             }
             Caption(caption)
         }
+        .sensoryFeedback(.selection, trigger: range)
     }
 
     private var rangePills: some View {
         HStack(spacing: 8) {
             ForEach(LevelRange.allCases) { r in
-                Button { range = r } label: {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { range = r }
+                } label: {
                     Text(r.label)
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .foregroundStyle(range == r ? LogColor.s3 : LogColor.ink2)
                         .background(range == r ? LogColor.s3.opacity(0.16) : LogColor.surface2, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Last \(r.rawValue) days")
@@ -169,8 +173,10 @@ struct MLLevelCard: View {
     }
 
     private func dayReadout(_ day: Date, level: Double, dose: Dose?) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            stepButton(-1, label: "Previous day")
+        let now = TodayDebug.now ?? Date()
+        let atToday = LogTime.dayKey(day) >= LogTime.dayKey(now)
+        return HStack(alignment: .center, spacing: 12) {
+            stepButton(-1, label: "Previous day", disabled: false)
             VStack(alignment: .leading, spacing: 3) {
                 Text(MLFmt.day(day)).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -183,25 +189,29 @@ struct MLLevelCard: View {
                 }
             }
             Spacer(minLength: 0)
-            stepButton(1, label: "Next day")
+            stepButton(1, label: "Next day", disabled: atToday)
         }
         .padding(.bottom, 2)
     }
 
-    private func stepButton(_ delta: Int, label: String) -> some View {
+    private func stepButton(_ delta: Int, label: String, disabled: Bool) -> some View {
         Button {
-            let base = picked ?? Date()
+            let now = TodayDebug.now ?? Date()
+            let base = picked ?? now
             let next = LogTime.noon(LogTime.shift(LogTime.dayKey(base), delta))
-            let floor = Date().addingTimeInterval(-range.days * 86400)
-            picked = min(max(next, floor), Date())
+            let floor = now.addingTimeInterval(-range.days * 86400)
+            picked = min(max(next, floor), now)
         } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(LogColor.ink2)
-                .frame(width: 30, height: 30)
+                .frame(width: 32, height: 32)
                 .background(LogColor.surface2, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
         .accessibilityLabel(label)
     }
 

@@ -67,12 +67,17 @@ struct MealSheet: View {
                     Section { Text(message).foregroundStyle(LogColor.critInk) }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Log a meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(busy || !canSave)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .onAppear { describing = true }
