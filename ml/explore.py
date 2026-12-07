@@ -11,7 +11,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from ml.data_loader import load_from_file, load_from_postgres
-from ml.features import build_features
+from ml.features import build_features, slice_recent_days
 
 CANDIDATE_SIGNALS = [
     "sleep_hours",
@@ -40,36 +40,54 @@ CANDIDATE_SIGNALS = [
 ]
 
 
-def top_correlations(df: pd.DataFrame, target: str, min_n: int = 20, top_k: int = 8) -> list[dict[str, Any]]:
+def top_correlations(
+    df: pd.DataFrame,
+    target: str,
+    min_n: int = 20,
+    top_k: int | None = 8,
+) -> list[dict[str, Any]]:
+    if df.empty or target not in df.columns:
+        return []
     rows = []
     for col in CANDIDATE_SIGNALS:
         if col not in df.columns or col == target:
             continue
         pair = df[[col, target]].dropna()
-        if len(pair) < min_n or pair[col].nunique() < 2:
+        if len(pair) < min_n or pair[col].nunique() < 2 or pair[target].nunique() < 2:
             continue
         rho, pval = spearmanr(pair[col], pair[target])
-        if pd.notna(rho):
+        if pd.notna(rho) and pd.notna(pval):
             rows.append({
                 "signal": col,
                 "spearman_r": round(float(rho), 3),
-                "p_value": round(float(pval), 4),
+                "p_value": round(float(pval), 6),
                 "n": int(len(pair)),
             })
     rows.sort(key=lambda r: abs(r["spearman_r"]), reverse=True)
-    return rows[:top_k]
+    return rows if top_k is None else rows[:top_k]
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Explore personal health signals & correlations.")
     ap.add_argument("--input", type=str, default=None, help="CSV or JSON export of log.ml_daily_features")
-    ap.add_argument("--days", type=int, default=365, help="Lookback days (default: 365)")
+    ap.add_argument("--days", type=int, default=365, help="Lookback calendar days after feature warmup (default: 365)")
     args = ap.parse_args()
 
     raw_df = load_from_file(args.input) if args.input else load_from_postgres()
-    if args.days:
-        raw_df = raw_df.tail(args.days).reset_index(drop=True)
-    feat_df = build_features(raw_df)
+    feat_df = slice_recent_days(build_features(raw_df), args.days)
+    if feat_df.empty:
+        print(
+            json.dumps(
+                {
+                    "days_total": 0,
+                    "date_range": [],
+                    "non_null_counts": {},
+                    "correlations": {},
+                },
+                indent=2,
+            )
+        )
+        return
 
     report = {
         "days_total": int(len(feat_df)),
