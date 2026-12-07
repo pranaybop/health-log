@@ -63,7 +63,7 @@ public final class LogStore {
         isLocked = demo ? false : (session == nil && PasscodeStore.read() == nil)
         accountEmail = session?.email
         isOwner = demo || session == nil || UserDefaults.standard.bool(forKey: Self.ownerKey)
-        if !isLocked {
+        if !isLocked && !demo {
             loadCache()
             reloadPendingCount()
         }
@@ -124,7 +124,17 @@ public final class LogStore {
             refreshAgain = false
             if syncFirst, let sync = healthSync, !isDemo { await sync(2) }
             syncFirst = false
-            if isDemo { loadDemo(); return }
+            if isDemo {
+                #if DEBUG && targetEnvironment(simulator)
+                if let port = UserDefaults.standard.string(forKey: "demoDashboardPort"), let portNumber = UInt16(port), portNumber > 0 {
+                    await loadLocalDemo(port: portNumber)
+                    if refreshAgain { continue }
+                    return
+                }
+                #endif
+                loadDemo()
+                return
+            }
             guard let cred = await credential() else { lock(); return }
             await flushQueue(cred)
             do {
@@ -453,6 +463,30 @@ public final class LogStore {
         guard let url = cacheURL else { return }
         try? FileManager.default.removeItem(at: url)
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func loadLocalDemo(port: UInt16) async {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/functions/v1/log-dashboard") else { return }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 5
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (bytes, response) = try await session.data(from: url)
+            guard case .updated(let d, _, _) = try LogAPI.dashboardResponse(bytes, response) else {
+                throw LogError.server("The fixture returned an unexpected 304.")
+            }
+            apply(d)
+            errorMessage = nil
+            refreshFailed = false
+        } catch {
+            refreshFailed = true
+            errorMessage = (error as? LogError)?.message ?? "Couldn’t reach the local dashboard fixture."
+        }
+    }
+    #endif
 
     private func loadDemo() {
         guard let url = Bundle.main.url(forResource: "demo", withExtension: "json"),

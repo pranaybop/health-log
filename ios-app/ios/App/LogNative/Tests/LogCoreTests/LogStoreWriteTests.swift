@@ -157,6 +157,24 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertFalse(store.fromCache)
     }
 
+    func testFailedDashboardRefreshRetainsLastSuccessfulResponse() async throws {
+        let loaded = Task { await self.store.refresh() }
+        let good = try await nextJob()
+        good.finishWithHeaders(.success((200, dashboard("2026-11-28T10:00:00Z"), [:])))
+        await loaded.value
+        let originalTime = store.dataTime
+
+        let refresh = Task { await self.store.refresh() }
+        let failed = try await nextJob()
+        failed.finishWithHeaders(.success((503, Data(#"{"error":"Fixture unavailable"}"#.utf8), [:])))
+        await refresh.value
+
+        XCTAssertTrue(store.refreshFailed)
+        XCTAssertEqual(store.errorMessage, "Fixture unavailable")
+        XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T10:00:00Z")
+        XCTAssertEqual(store.dataTime, originalTime)
+    }
+
     /// Weigh-ins and doses queue offline and preserve the time they were logged.
     func testWeighInAndDoseQueueOfflineWithTimestamps() async throws {
         ScriptedURL.failImmediately = true
