@@ -96,7 +96,7 @@ extension Analytics {
             let end = r.endOn.map { String($0.prefix(10)) }
             if let end, LogTime.dayDiff(today, end) > 7 { return nil }
             let compound = (r.compound ?? "").lowercased()
-            let mine = d.peptideDoses.filter { ($0.compound ?? "").lowercased() == compound }
+            let mine = (d.doses + d.peptideDoses).filter { compoundKey($0.compound) == compound && ($0.counts || $0.skipped == true) && ($0.takenDate ?? .distantFuture) <= now }
             let loggedDays = Set(mine.compactMap { $0.takenDate.map(LogTime.dayKey) })
             let dueToday = r.isDoseDay(today)
             let loggedToday = loggedDays.contains(today)
@@ -142,7 +142,8 @@ extension Analytics {
         let last = d.peptideDoses
             .filter { ($0.compound ?? "").lowercased() == compound.lowercased() && $0.skipped != true }
             .compactMap { dose -> (Date, String)? in
-                guard let t = dose.takenDate, let s = dose.site, belly.contains(s) else { return nil }
+                let s = siteKey(dose)
+                guard let t = dose.takenDate, belly.contains(s) else { return nil }
                 return (t, s)
             }
             .max { $0.0 < $1.0 }?.1

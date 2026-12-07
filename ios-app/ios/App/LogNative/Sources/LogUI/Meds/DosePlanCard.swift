@@ -10,61 +10,74 @@ struct MLDosePlanCard: View {
 
     static func shows(_ d: Dashboard) -> Bool { !Analytics.planRows(d).isEmpty }
 
-    static func doseText(_ r: DosePlanRow) -> String {
-        let units = r.units.map { " (\(Fmt.num($0, 0)) units)" } ?? ""
-        return "\(MLFmt.compound(r.compound)) \(Fmt.num(r.doseMg, 1)) mg\(units)"
-    }
-
     private var now: Date { TodayDebug.now ?? Date() }
 
     var body: some View {
         let rows = Analytics.planRows(data)
-        let next = Analytics.nextPlanned(data)
-        let steps = Analytics.planSteps(rows)
-        let reta = rows.filter { $0.compound == "retatrutide" }
-        let total = reta.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
-        let today = LogTime.today(now)
-        let overdue = next.map { Analytics.planIsOverdue($0, now: now) } ?? false
-        let cutoff = next?.plannedOn ?? "9999"
-        let used = reta.filter { $0.plannedOn < cutoff }.reduce(0.0) { $0 + ($1.doseMg ?? 0) }
-        let stepUp: DosePlanRow? = next.flatMap { n in
-            rows.first { $0.plannedOn > n.plannedOn && $0.compound == n.compound && ($0.doseMg ?? 0) > (n.doseMg ?? 0) }
+        let open = Set(Analytics.openPlan(data))
+        let compounds = rows.compactMap { $0.compound?.lowercased() }.reduce(into: [String]()) {
+            if !$0.contains($1) { $0.append($1) }
         }
-        let current: Int? = next.flatMap { n in steps.firstIndex { n.plannedOn >= $0.from && n.plannedOn <= $0.to } }
-        LogCard("Dose plan", accessory: {
-            if overdue { MLBadge("Overdue", .watch) }
-        }) {
-            if let next {
-                let week = next.week.map { ", week \(Fmt.num($0, 0)) of \(reta.count)" } ?? ""
-                Text("\(overdue ? "Overdue" : "Next"): \(Self.doseText(next))\(week).")
-                    .font(.headline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("dose.plan.next")
-                VStack(spacing: 0) {
-                    PropRow(overdue ? "Was due" : "When", when(next.plannedOn))
-                    if let draw = next.vialDraw, !draw.isEmpty { MLHairline(); PropRow("Draw from", draw) }
-                    if let note = next.notes, !note.isEmpty { MLHairline(); PropRow("Note", note) }
-                    if let s = stepUp {
-                        MLHairline()
-                        PropRow("Next step-up", "\(Fmt.num(s.doseMg, 1)) mg\(s.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "") on \(MLFmt.day(LogTime.noon(s.plannedOn)))")
-                    }
-                    if !reta.isEmpty { MLHairline(); PropRow("Retatrutide used", "\(Fmt.num(used, 1)) of \(Fmt.num(total, 0)) mg planned") }
-                }
-                if next.plannedOn <= today {
-                    skipButton(next)
-                    if reminders.offersShotPrompt { remindOffer }
-                }
-            } else {
-                Text("Every planned dose is done.").font(.headline).foregroundStyle(LogColor.ink)
+        LogCard("Dose plan") {
+            ForEach(compounds, id: \.self) { compound in
+                let plan = rows.filter { $0.compound?.lowercased() == compound }
+                compoundPlan(compound, rows: plan, open: open)
             }
-            stepsTable(steps, current: current, today: today)
-            Caption("From your titration sheet. The plan is a guide; what you actually take is what you log. 1 mg = 10 units at 10 mg/mL.")
+            if reminders.offersShotPrompt && open.contains(where: { ($0.slotStart ?? .distantPast) > now }) {
+                remindOffer
+            }
+            MLMessageView(message: message)
         }
         .modifier(MLAutoClear(message: $message))
     }
 
+    @ViewBuilder
+    private func compoundPlan(_ compound: String, rows: [DosePlanRow], open: Set<DosePlanRow>) -> some View {
+        if let first = rows.first, let last = rows.last {
+            let weeks = Analytics.planWeeks(rows)
+            let frequency = Set(weeks.map { $0.rows.count })
+            let cadence = frequency.count == 1 ? " · \(weeks.first?.rows.count ?? 0) per week" : ""
+            let used = Analytics.recordedMg(data, compound: compound, since: first.plannedOn, now: now)
+            let total = weeks.reduce(0) { $0 + $1.mg }
+            Text(MLFmt.compound(compound)).font(.headline)
+            Text("\(MLFmt.count(rows.count, "shot")) over \(MLFmt.count(weeks.count, "week"))\(cadence)").font(.subheadline)
+            PropRow("Plan ends", LogTime.weekdayDate(LogTime.noon(last.plannedOn)) + ", " + String(last.plannedOn.prefix(4)))
+            PropRow("Planned total", "\(DosePlanRow.amount(total)) mg")
+            PropRow("Logged as taken since plan start", "\(DosePlanRow.amount(used)) mg")
+            if let next = rows.first(where: { open.contains($0) && $0.isUpcoming(at: now) }) {
+                Text("Next: \(next.when) · \(Analytics.Trends.planDoseText(next))")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("dose.plan.next")
+            }
+            if let overdue = rows.last(where: { open.contains($0) && !$0.isUpcoming(at: now) }) {
+                Text("Past entry without a log · \(overdue.when)")
+                    .font(.footnote).accessibilityIdentifier("dose.plan.unlogged")
+                skipButton(overdue)
+            }
+            ForEach(weeks) { week in
+                DisclosureGroup {
+                    ForEach(week.rows, id: \.self) { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.when)
+                            Text(Analytics.Trends.planDoseText(row))
+                            if let draw = row.vialDraw, !draw.isEmpty { Caption(draw) }
+                            if let note = row.notes, !note.isEmpty { Caption(note) }
+                            Caption(open.contains(row) ? (row.isUpcoming(at: now) ? "Scheduled" : "No log") : "Recorded")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                    }
+                } label: {
+                    Text("\(week.label) · \(MLFmt.count(week.rows.count, "shot")) · \(DosePlanRow.amount(week.mg)) mg total")
+                        .font(.subheadline)
+                }
+            }
+        }
+    }
+
     private var remindOffer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Remind you at \(ReminderSettings.clock(reminders.settings.shotHour, reminders.settings.shotMinute)), including while this dose is still open.")
+            Text("Remind me at the times in my plan.")
                 .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Remind me") { Task { await reminders.enableShot() } }
@@ -80,12 +93,11 @@ struct MLDosePlanCard: View {
     private func skipButton(_ row: DosePlanRow) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { skip(row) } label: {
-                Text("Skip this dose").frame(maxWidth: .infinity)
+                Text("Mark this entry as skipped").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .disabled(busy)
             .accessibilityIdentifier("dose.skip")
-            MLMessageView(message: message)
         }
     }
 
@@ -95,7 +107,7 @@ struct MLDosePlanCard: View {
         var payload: [String: Any] = [
             "compound": row.compound ?? "",
             "skipped": true,
-            "taken_at": MLTime.iso(LogTime.noon(row.plannedOn)),
+            "taken_at": MLTime.iso(row.slotStart ?? LogTime.noon(row.plannedOn)),
             "notes": "Skipped planned dose",
         ]
         if let mg = row.doseMg { payload["dose_mg"] = mg }
@@ -109,52 +121,4 @@ struct MLDosePlanCard: View {
         }
     }
 
-    private func when(_ key: String) -> String {
-        let d = LogTime.noon(key)
-        return "\(MLFmt.day(d)), \(TodayText.daysWord(MLFmt.days(until: d, now: now)))"
-    }
-
-    private func stepsTable(_ steps: [PlanStep], current: Int?, today: String) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text("Dose").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Sundays").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Weeks").frame(minWidth: 48, alignment: .trailing)
-            }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(LogColor.ink2)
-            .padding(.bottom, 6)
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                stepRow(s, on: i == current, done: i != current && s.to < today)
-            }
-        }
-    }
-
-    private func stepRow(_ s: PlanStep, on: Bool, done: Bool) -> some View {
-        VStack(spacing: 0) {
-            MLHairline()
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    if on { RoundedRectangle(cornerRadius: 1.5).fill(LogColor.accent).frame(width: 3, height: 16) }
-                    Text(stepDose(s))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(s.from == s.to ? MLFmt.shortKey(s.from) : "\(MLFmt.shortKey(s.from)) – \(MLFmt.shortKey(s.to))")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(s.weeks)").font(.logNumber(15, weight: on ? .bold : .regular))
-                    .frame(minWidth: 48, alignment: .trailing)
-            }
-            .font(.subheadline.weight(on ? .semibold : .regular))
-            .foregroundStyle(done ? LogColor.ink2 : LogColor.ink)
-            .padding(.vertical, 8)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func stepDose(_ s: PlanStep) -> String {
-        let prefix = s.compound == "tirzepatide" ? "Tirz " : ""
-        let units = s.units.map { ", \(Fmt.num($0, 0)) u" } ?? ""
-        return "\(prefix)\(Fmt.num(s.doseMg, 1)) mg\(units)"
-    }
 }

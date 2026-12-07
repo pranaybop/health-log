@@ -25,46 +25,16 @@ public struct SwitchCard: View {
     private func content(_ d: Dashboard, start: Date) -> some View {
         let days = LogTime.daysUntil(start)
         let first = Analytics.firstRetaDose(d)
-        let rot = Analytics.siteRotation(d)
-        let next = MLFmt.site(rot.next)
-        let p = Analytics.protocolRow(d, "retatrutide")
-        let units = p?.units
-        let mg = p?.typicalDoseMg
-        let doseText: String
-        if let u = units {
-            let extra = mg.map { " (\(Fmt.num($0, 1)) mg at \(Fmt.num($0 / (u / 100), 0)) mg/mL)" } ?? ""
-            doseText = "Take \(Fmt.num(u, 0)) units\(extra)."
-        } else if let m = mg {
-            doseText = "Take \(Fmt.num(m, 1)) mg."
-        } else {
-            doseText = "Take the planned first dose."
-        }
+        let firstPlanned = Analytics.planRows(d).first { $0.compound?.lowercased() == "retatrutide" }
         let headline: String
         if let t = first?.takenDate { headline = "First retatrutide dose logged \(MLFmt.day(t))." }
         else if days > 0 { headline = "Switch in \(MLFmt.count(days, "day")), \(MLFmt.day(start))." }
         else if days == 0 { headline = "Switch day is today." }
         else { headline = "Planned start was \(MLFmt.day(start)). No retatrutide dose is logged yet." }
-        let items = [
-            "Mix the vial with 1 mL.",
-            doseText,
-            "Don’t overlap with tirzepatide — this is a switch, not a stack.",
-            "Next site: \(next).",
-        ]
         return LogCard("Retatrutide switch") {
             Text(headline).font(.headline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.offset) { i, text in
-                    if i > 0 { MLHairline() }
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(LogColor.axis, lineWidth: 1.5)
-                            .frame(width: 16, height: 16)
-                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-                            .accessibilityHidden(true)
-                        Text(text).font(.subheadline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.vertical, 9)
-                }
+            if let plan = firstPlanned {
+                PropRow("First planned entry", "\(plan.when) · \(Analytics.Trends.planDoseText(plan))")
             }
             if !compact {
                 Text("Half-life shape").font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
