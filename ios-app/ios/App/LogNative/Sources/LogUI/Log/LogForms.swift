@@ -200,7 +200,6 @@ struct MLDoseForm: View {
     static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
 
     private var active: ProtocolRow? { store.dashboard?.protocols.first { $0.status == "active" } }
-    private var rot: SiteRotation? { store.dashboard.map { Analytics.siteRotation($0) } }
     private var defaultCompound: String {
         let fallback = store.dashboard?.regimens.first(where: { Dose.isGLP1($0.compound) })?.compound
             ?? store.dashboard?.doses.last?.compound ?? "tirzepatide"
@@ -225,7 +224,7 @@ struct MLDoseForm: View {
         return list
     }
     private var planned: DosePlanRow? {
-        guard let data = store.dashboard else { return nil }
+        guard let data = store.medicationDashboard else { return nil }
         let reference = timeEdited ? takenAt : (TodayDebug.now ?? Date())
         return Analytics.loggingSlot(data, compound: compoundValue, at: reference)
     }
@@ -241,8 +240,7 @@ struct MLDoseForm: View {
     }
     private var siteValue: String {
         if let site { return site }
-        if isPeptide, let d = store.dashboard { return Analytics.nextBellySite(d, compound: compoundValue) }
-        return rot?.next ?? rot?.lastSite ?? ""
+        return store.medicationDashboard.flatMap { Analytics.nextSite($0, compound: compoundValue) } ?? ""
     }
     private var siteOptions: [String] { isPeptide ? Self.belly : Sites.all }
 
@@ -265,7 +263,7 @@ struct MLDoseForm: View {
     }
 
     var body: some View {
-        let hint = rot?.next.map { "Suggested site: \(MLFmt.site($0))" } ?? "Pick the site you used"
+        let hint = siteValue.isEmpty ? "Pick the site you used" : "Suggested site: \(MLFmt.site(siteValue))"
         MLFold("Log a dose", hint: hint, icon: "syringe", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
@@ -331,7 +329,7 @@ struct MLDoseForm: View {
             payload["dose_mg"] = dose
         }
         if !u.isEmpty { payload["units"] = u }
-        if !siteValue.isEmpty { payload["site"] = siteValue }
+        if !skipped, !siteValue.isEmpty { payload["site"] = siteValue }
         if !n.isEmpty { payload["notes"] = n }
         if timeEdited { payload["taken_at"] = MLTime.iso(min(takenAt, Date())) }
         let success = skipped ? "Logged a skipped dose." : "Logged \(comp) \(dose) mg."

@@ -126,6 +126,7 @@ public final class LogStore {
             syncFirst = false
             if isDemo { loadDemo(); return }
             guard let cred = await credential() else { lock(); return }
+            let receiptsBeforeFetch = doseReceipts
             await flushQueue(cred)
             do {
                 switch try await LogAPI.fetchDashboard(cred, ifNoneMatch: dashboard != nil ? lastETag : nil) {
@@ -141,6 +142,7 @@ public final class LogStore {
                     refreshFailed = false
                     errorMessage = nil
                 }
+                doseReceipts.removeAll { receiptsBeforeFetch.contains($0) }
             } catch LogError.unauthorized {
                 if case .session = cred {
                     SessionStore.clear()
@@ -257,6 +259,44 @@ public final class LogStore {
 
     // MARK: Writes
 
+    // A successful local save must close its slot while the dashboard catches up.
+    private var doseReceipts: [Dose] = []
+    private var queuedDoses: [Dose] = []
+
+    public var medicationDashboard: Dashboard? {
+        guard var data = dashboard else { return nil }
+        for dose in doseReceipts + queuedDoses {
+            let isGLP1 = Dose.isGLP1(dose.compound)
+            let existing = isGLP1 ? data.doses : data.peptideDoses
+            let found = existing.contains {
+                if let id = dose.id, id == $0.id { return true }
+                return $0.takenDate == dose.takenDate && Analytics.compoundKey($0.compound) == Analytics.compoundKey(dose.compound)
+            }
+            if !found {
+                if isGLP1 { data.doses.append(dose) } else { data.peptideDoses.append(dose) }
+            }
+        }
+        return data
+    }
+
+    public func recordDose(_ payload: [String: Any], now: Date) async throws -> [String: Any] {
+        var submission = payload
+        if submission["taken_at"] == nil { submission["taken_at"] = ISO8601DateFormatter().string(from: now) }
+        let result = try await write("dose_log", submission)
+        if result["ok"] as? Bool == true {
+            submission.merge(result) { _, returned in returned }
+            if let dose = Self.localDose(submission) { doseReceipts.append(dose) }
+        }
+        return result
+    }
+
+    private static func localDose(_ payload: [String: Any]) -> Dose? {
+        guard let bytes = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try? decoder.decode(Dose.self, from: bytes)
+    }
+
     /// Upload a JPEG and link it to the weigh-in, then refresh. Throws LogError.
     public func uploadProgressPhoto(jpeg: Data, weightLb: Double, weightId: String?, takenAt: String) async throws {
         if isDemo { return }
@@ -335,7 +375,7 @@ public final class LogStore {
 
     /// Refreshes `pendingCount` from disk (called on startup so offline queues show immediately).
     func reloadPendingCount() {
-        pendingCount = readQueue().count
+        updatePending(readQueue())
     }
 
     private var queueURL: URL? { cacheURL?.deletingLastPathComponent().appendingPathComponent("pending.json") }
@@ -346,9 +386,17 @@ public final class LogStore {
         return list
     }
 
+    private func updatePending(_ list: [[String: Any]]) {
+        pendingCount = list.count
+        queuedDoses = list.compactMap { item in
+            guard item["action"] as? String == "dose_log", let payload = item["payload"] as? [String: Any] else { return nil }
+            return Self.localDose(payload)
+        }
+    }
+
     private func writeQueue(_ list: [[String: Any]]) {
         guard let url = queueURL else { return }
-        pendingCount = list.count
+        updatePending(list)
         if list.isEmpty { try? FileManager.default.removeItem(at: url); return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONSerialization.data(withJSONObject: list) {
@@ -450,6 +498,8 @@ public final class LogStore {
 
     private func clearCache() {
         lastETag = nil
+        doseReceipts = []
+        queuedDoses = []
         guard let url = cacheURL else { return }
         try? FileManager.default.removeItem(at: url)
     }

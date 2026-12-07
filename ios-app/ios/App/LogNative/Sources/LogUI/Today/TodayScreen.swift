@@ -211,7 +211,7 @@ public struct TodayScreen: View {
 
             Group {
                 if m.isToday {
-                    ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
+                    ForEach(Analytics.regimenStatuses(store.medicationDashboard ?? m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
                         RegimenCard(status: s, compact: true).id("regimen")
                     }
                 }

@@ -170,24 +170,43 @@ extension Analytics {
 
     // MARK: Sites
 
+    /// Taken and explicitly skipped entries on the profile's calendar day, newest first.
+    public static func dosesToday(_ d: Dashboard, now: Date) -> [Dose] {
+        let today = LogTime.dayKey(now)
+        return (d.doses + d.peptideDoses).filter { dose in
+            guard let at = dose.takenDate, at <= now, LogTime.dayKey(at) == today else { return false }
+            return dose.counts || dose.skipped == true
+        }.sorted { ($0.takenDate ?? .distantPast) > ($1.takenDate ?? .distantPast) }
+    }
+
     public static func siteRotation(_ d: Dashboard) -> SiteRotation {
-        let doses = d.doses.filter { $0.skipped != true && !($0.site ?? "").isEmpty }
-            .sorted { ($0.takenDate ?? .distantPast) < ($1.takenDate ?? .distantPast) }
-        let last = doses.last
-        let lastSite = last?.site
-        var next = d.protocols.first(where: { $0.status == "active" })?.nextSite
-        if next?.isEmpty ?? true { next = nil }
-        if next == nil, let ls = lastSite, let i = Sites.all.firstIndex(of: ls) {
-            next = Sites.all[(i + 1) % Sites.all.count]
-        }
         var lastUsed: [String: Date] = [:]
-        for dose in doses {
-            if let s = dose.site, let t = dose.takenDate { lastUsed[s] = t }
+        var last: Dose?
+        var lastSite: String?
+        for dose in d.doses where dose.skipped != true {
+            let key = siteKey(dose)
+            guard Sites.all.contains(key), let at = dose.takenDate else { continue }
+            lastUsed[key] = max(lastUsed[key] ?? .distantPast, at)
+            if at > (last?.takenDate ?? .distantPast) {
+                last = dose
+                lastSite = key
+            }
+        }
+        let next: String?
+        if let lastSite, let index = Sites.all.firstIndex(of: lastSite) {
+            next = Sites.all[(index + 1) % Sites.all.count]
+        } else {
+            next = d.protocols.first { $0.status == "active" && Dose.isGLP1($0.compound) &&
+                Sites.all.contains($0.nextSite ?? "") }?.nextSite ?? Sites.all.first
         }
         return SiteRotation(last: last, lastSite: lastSite, next: next, lastUsed: lastUsed)
     }
 
-    public static func siteLabel(_ dose: Dose) -> String {
+    public static func nextSite(_ d: Dashboard, compound: String) -> String? {
+        Dose.isGLP1(compound) ? siteRotation(d).next : nextBellySite(d, compound: compound)
+    }
+
+    static func siteKey(_ dose: Dose) -> String {
         var key = (dose.site ?? "").trimmingCharacters(in: .whitespaces)
         if key.isEmpty, let notes = dose.notes,
            let r = notes.range(of: #"site\s+([^;]+)"#, options: [.regularExpression, .caseInsensitive]) {
@@ -195,6 +214,11 @@ extension Analytics {
             key = match.replacingOccurrences(of: #"^site\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
                 .trimmingCharacters(in: .whitespaces)
         }
+        return key
+    }
+
+    public static func siteLabel(_ dose: Dose) -> String {
+        let key = siteKey(dose)
         if key.isEmpty { return "—" }
         return Sites.labels[key] ?? key
     }

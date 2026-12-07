@@ -178,6 +178,41 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 2)
     }
 
+    func testQueuedDoseClosesSlotAndAdvancesSiteUntilRefreshReturnsIt() async throws {
+        let json = """
+        {"dose_plan":[{"compound":"semaglutide","planned_on":"2026-12-14","dose_mg":1}]}
+        """
+        let refresh = Task { await self.store.refresh() }
+        let first = try await nextJob()
+        first.finish(.success((200, Data(json.utf8))))
+        await refresh.value
+
+        let now = LogTime.noon("2026-12-14")
+        ScriptedURL.failImmediately = true
+        let result = try await store.recordDose(["compound":"semaglutide", "dose_mg":"1", "site":"Love L"], now: now)
+        XCTAssertEqual(result["queued"] as? Bool, true)
+        store.reloadPendingCount()
+        let pending = try XCTUnwrap(store.medicationDashboard)
+        XCTAssertEqual(Analytics.dosesToday(pending, now: now).count, 1)
+        XCTAssertTrue(Analytics.openPlan(pending).isEmpty)
+        XCTAssertEqual(Analytics.nextSite(pending, compound: "semaglutide"), "Love R")
+
+        ScriptedURL.failImmediately = false
+        let replay = Task { await self.store.refresh() }
+        let write = try await nextJob()
+        write.finish(.success((200, Data(#"{"ok":true}"#.utf8))))
+        let read = try await nextJob()
+        let synced = """
+        {"doses":[{"id":"saved","compound":"semaglutide","dose_mg":1,"site":"Love L",
+                   "taken_at":"\(ISO8601DateFormatter().string(from: now))"}]}
+        """
+        read.finish(.success((200, Data(synced.utf8))))
+        await replay.value
+        let final = try XCTUnwrap(store.medicationDashboard)
+        XCTAssertEqual(Analytics.dosesToday(final, now: now).compactMap(\.id), ["saved"])
+        XCTAssertEqual(store.pendingCount, 0)
+    }
+
     /// Transient 500/401 errors stop flushing without dropping queued items; permanent 400 drops only the bad item.
     func testFlushQueueKeepsTransientErrorsAndDropsPermanentErrors() async throws {
         ScriptedURL.failImmediately = true
