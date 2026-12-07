@@ -10,6 +10,14 @@ func awaitHealthResponse<Value: Sendable>(
     defer { reply.finish() }
     start(reply)
 
+    return try await waitForHealthResponse(responses, timeout: timeout, timeoutError: .timedOut)
+}
+
+func waitForHealthResponse<Value: Sendable>(
+    _ responses: AsyncThrowingStream<Value, Error>,
+    timeout: Duration,
+    timeoutError: HealthSyncError
+) async throws -> Value {
     return try await withThrowingTaskGroup(of: Value.self) { group in
         group.addTask {
             var iterator = responses.makeAsyncIterator()
@@ -18,7 +26,7 @@ func awaitHealthResponse<Value: Sendable>(
         }
         group.addTask {
             try await Task.sleep(for: timeout)
-            throw HealthSyncError.timedOut
+            throw timeoutError
         }
         defer { group.cancelAll() }
         guard let value = try await group.next() else { throw CancellationError() }

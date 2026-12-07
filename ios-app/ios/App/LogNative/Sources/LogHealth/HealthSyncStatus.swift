@@ -16,6 +16,25 @@ public final class HealthSyncStatus {
         public var text: String
     }
 
+    enum Phase: Sendable {
+        case preparing
+        case reading(Int, Int)
+        case saving(Int, Int)
+        case meals(Int, Int)
+
+        var text: String {
+            switch self {
+            case .preparing: return "Checking Apple Health access…"
+            case .reading(let window, let total): return "Reading Apple Health (\(window)/\(total))…"
+            case .saving(let window, let total): return "Saving to Log (\(window)/\(total))…"
+            case .meals(let window, let total): return "Syncing Apple Health meals (\(window)/\(total))…"
+            }
+        }
+    }
+
+    typealias Progress = @MainActor @Sendable (Phase) -> Void
+    typealias Outcome = (HealthSyncResult, HealthSyncRecord?)
+
     public private(set) var isSyncing = false
     public private(set) var last: HealthSyncRecord?
     public private(set) var message: Message?
@@ -26,6 +45,9 @@ public final class HealthSyncStatus {
     public private(set) var manualSyncs = 0
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var cancelSync: (() -> Void)?
+    @ObservationIgnored private var activeAttempt: UUID?
+    private var phase: Phase?
     static let lastKey = "log.native.healthSync"
     static let backfillKey = "log.native.healthBackfill"
 
@@ -62,16 +84,67 @@ public final class HealthSyncStatus {
 
     /// The message from the last sync, else when it last synced.
     public var statusLine: String {
+        if let phase { return phase.text }
         if let m = message { return m.text }
         if let l = last { return HealthText.lastSynced(l.at) }
         return "Not synced yet"
     }
 
-    public var isError: Bool { message.map { !$0.ok } ?? false }
+    public var isError: Bool { !isSyncing && (message.map { !$0.ok } ?? false) }
     public var backfillLine: String { HealthText.backfill(backfill) }
     public var backfillButtonTitle: String { HealthText.backfillButton(backfill) }
 
     // MARK: Updates (NativeHealthSync)
+
+    func runSync(
+        _ mode: NativeHealthSync.Mode, days: Int, timeout: Duration,
+        perform: @escaping @Sendable (Int, Progress) async -> Outcome
+    ) async -> HealthSyncResult {
+        guard let days = beginSync(mode, days: days) else {
+            var skipped = HealthSyncResult()
+            skipped.skipped = true
+            return skipped
+        }
+        let id = UUID()
+        activeAttempt = id
+        phase = .preparing
+
+        let (responses, reply) = AsyncThrowingStream<Outcome, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let progress: Progress = { [weak self] phase in
+            guard let self, self.activeAttempt == id else { return }
+            self.phase = phase
+        }
+        // Waiting on a shared sign-in refresh can outlive cancellation. Own the work separately so
+        // Stop and the deadline release the panel immediately. Each upload checks cancellation.
+        let work = Task {
+            let outcome = await perform(days, progress)
+            reply.yield(outcome)
+            reply.finish()
+        }
+        cancelSync = { reply.finish(throwing: HealthSyncError.stopped) }
+
+        var result: HealthSyncResult
+        var record: HealthSyncRecord?
+        var stopped = false
+        do {
+            (result, record) = try await waitForHealthResponse(responses, timeout: timeout, timeoutError: .syncDeadline)
+        } catch {
+            result = HealthSyncResult()
+            result.error = HealthText.error(error)
+            stopped = (error as? HealthSyncError) == .stopped
+        }
+        work.cancel()
+        reply.finish()
+        cancelSync = nil
+        activeAttempt = nil
+        phase = nil
+        endSync(mode, result, record: record, stopped: stopped)
+        return result
+    }
+
+    func stopSync() {
+        cancelSync?()
+    }
 
     /// Start a sync, or nil to skip it (one is running, or a catch-up ran under a minute ago).
     func beginSync(_ mode: NativeHealthSync.Mode, days: Int, now: Date = Date()) -> Int? {
@@ -79,18 +152,18 @@ public final class HealthSyncStatus {
         if mode == .catchUp, let l = last, l.at <= now, now.timeIntervalSince(l.at) < 60 { return nil }
         isSyncing = true
         if mode == .manual { message = nil }
-        if mode == .catchUp && last == nil { return max(days, 30) }
         return max(1, days)
     }
 
-    func endSync(_ mode: NativeHealthSync.Mode, _ result: HealthSyncResult, record: HealthSyncRecord?) {
+    func endSync(_ mode: NativeHealthSync.Mode, _ result: HealthSyncResult,
+                 record: HealthSyncRecord?, stopped: Bool = false) {
         isSyncing = false
         if let record {
             last = record
             if let data = try? JSONEncoder().encode(record) { defaults.set(data, forKey: Self.lastKey) }
         }
         if let e = result.error {
-            message = Message(ok: false, text: e)
+            message = Message(ok: stopped, text: e)
         } else if mode == .manual {
             message = Message(ok: true, text: HealthText.summary(result))
             manualSyncs += 1
@@ -101,7 +174,7 @@ public final class HealthSyncStatus {
 
     /// Start (or restart) the backfill; nil if it's running or already done.
     func beginBackfill(restart: Bool) -> HealthBackfillState? {
-        guard !backfill.running else { return nil }
+        guard !isSyncing, !backfill.running else { return nil }
         var b = backfill
         if restart {
             b = HealthBackfillState()

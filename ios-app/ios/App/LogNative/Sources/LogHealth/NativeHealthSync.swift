@@ -100,19 +100,15 @@ public final class NativeHealthSync: @unchecked Sendable {
     }
 
     func run(days: Int, mode: Mode) async -> HealthSyncResult {
-        guard let n = await MainActor.run(body: { HealthSyncStatus.shared.beginSync(mode, days: days) }) else {
-            var skipped = HealthSyncResult()
-            skipped.skipped = true
-            if mode != .background { startBackfillIfNeeded() }
-            return skipped
+        let result = await HealthSyncStatus.shared.runSync(mode, days: days, timeout: .seconds(mode == .manual ? 90 : 45)) {
+            days, report in
+            await self.performSync(days: days, mode: mode, report: report)
         }
-        let (result, record) = await performSync(days: n, mode: mode)
-        await MainActor.run { HealthSyncStatus.shared.endSync(mode, result, record: record) }
-        if mode != .background { startBackfillIfNeeded() }
+        if mode != .background, result.error == nil, !result.skipped { startBackfillIfNeeded() }
         return result
     }
 
-    private func performSync(days: Int, mode: Mode) async -> (HealthSyncResult, HealthSyncRecord?) {
+    private func performSync(days: Int, mode: Mode, report: HealthSyncStatus.Progress) async -> HealthSyncStatus.Outcome {
         var totals = HealthSyncResult()
         do {
             let code = try await prepare(mode: mode)
@@ -121,17 +117,21 @@ public final class NativeHealthSync: @unchecked Sendable {
             let firstKey = LogTime.shift(today, -(days - 1))
             let weightStart = min(LogTime.startOfDay(firstKey), now.addingTimeInterval(-60 * 86400))
             var endKey = today
-            var first = true
+            let windowCount = (days - 1) / 10 + 1
+            var window = 1
             while endKey >= firstKey {
                 try Task.checkCancellation()
                 let back = LogTime.shift(endKey, -9)
                 let startKey = back < firstKey ? firstKey : back
+                await report(.reading(window, windowCount))
                 let batch = try await collectSafe(startKey, endKey, includeDays: true,
-                                                  weightStart: first ? weightStart : nil, skipWeights: !first)
+                                                  weightStart: window == 1 ? weightStart : nil, skipWeights: window != 1)
+                await report(.saving(window, windowCount))
                 let got = try await send(batch, passcode: code)
                 totals.add(got)
+                await report(.meals(window, windowCount))
                 try await sendMeals(startKey, endKey, passcode: code)
-                first = false
+                window += 1
                 endKey = LogTime.shift(startKey, -1)
             }
             return (totals, HealthSyncRecord(at: Date(), result: totals))
@@ -147,6 +147,7 @@ public final class NativeHealthSync: @unchecked Sendable {
         let demo = await MainActor.run { LogStore.shared.isDemo }
         if demo { throw HealthSyncError.demo }
         guard let code = await LogCredentials.shared.current() else { throw HealthSyncError.locked }
+        try Task.checkCancellation()
         guard HealthKitReader.isAvailable else { throw HealthSyncError.unavailable }
         let readable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
         guard readable else { throw HealthSyncError.deviceLocked }
@@ -176,6 +177,7 @@ public final class NativeHealthSync: @unchecked Sendable {
     /// A read error throws (the window is left alone on the server); a window too big for one read
     /// is split in half until it fits, and a single day that still overflows is skipped.
     private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws {
+        try Task.checkCancellation()
         let read = try await reader.foodSamples(startKey: startKey, endKey: endKey)
         if !read.complete {
             guard let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return }
