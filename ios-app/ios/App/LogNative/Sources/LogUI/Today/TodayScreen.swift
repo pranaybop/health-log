@@ -82,8 +82,8 @@ public struct TodayScreen: View {
             if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
                 TodayMaintenanceCard(hold: hold).id("maintenance")
             }
-            if let r = ReadinessCache.day(m.key, in: m.d) {
-                TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d), isToday: m.isToday)
+            if let r = ReadinessCache.day(m.key, in: m.d, now: m.now) {
+                TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d, now: m.now), isToday: m.isToday)
                     .id("readiness")
             } else {
                 // Readiness already lists these signals against your normal.
@@ -111,7 +111,7 @@ public struct TodayScreen: View {
             }
             if m.isToday {
                 ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
-                    RegimenCard(status: s, compact: true).id("regimen")
+                    RegimenCard(status: s, compact: true).id("regimen-\(s.regimen.compound ?? "")")
                 }
             }
             if TodayCheckinNudge.shows(m) {
@@ -170,6 +170,7 @@ public struct TodayScreen: View {
     // MARK: Writes
 
     private func send(_ action: String, _ payload: [String: Any], _ success: String) async -> Bool {
+        guard !busy else { return false }
         busy = true
         defer { busy = false }
         do {
@@ -184,7 +185,7 @@ public struct TodayScreen: View {
         }
     }
 
-    private func saveTargets(_ calories: Int?, _ protein: Int?) async {
+    private func saveTargets(_ calories: Int?, _ protein: Int?) async -> Bool {
         targetsMessage = nil
         var jobs: [(String, Int)] = []
         if let calories { jobs.append(("calories", calories)) }
@@ -201,10 +202,12 @@ public struct TodayScreen: View {
         }
         if let failed {
             targetsMessage = MLMessage(ok: false, text: failed)
+            return false
         } else {
             editTargets = false
             targetsMessage = MLMessage(ok: true, text: "Targets saved to your log.")
             saves += 1
+            return true
         }
     }
 

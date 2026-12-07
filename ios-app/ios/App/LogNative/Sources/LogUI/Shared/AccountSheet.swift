@@ -2,6 +2,10 @@ import SwiftUI
 import LocalAuthentication
 import LogCore
 
+extension Notification.Name {
+    static let logAIConfigChanged = Notification.Name("logAIConfigChanged")
+}
+
 /// Account: who's signed in, linking the original passcode log, how meals are logged (the Log
 /// bot or in the app with your own AI key), Face ID, and signing out.
 struct AccountSheet: View {
@@ -15,7 +19,10 @@ struct AccountSheet: View {
     @State private var model = ""
     @State private var key = ""
     @State private var aiSaved = false
+    @State private var hasAIKey = false
+    @State private var mealModeError: String?
     @State private var faceID = AppLock.enabled
+    @State private var lockLabel = "Require Face ID"
     @State private var confirmSignOut = false
 
     var body: some View {
@@ -53,6 +60,9 @@ struct AccountSheet: View {
                         Text("This app").tag("app")
                         Text("MyFitnessPal").tag("mfp")
                     }
+                    if let mealModeError {
+                        Text(mealModeError).font(.footnote).foregroundStyle(LogColor.critInk)
+                    }
                     Picker("AI", selection: $provider) {
                         ForEach(MealAIProvider.allCases) { Text($0.name).tag($0) }
                     }
@@ -63,8 +73,14 @@ struct AccountSheet: View {
                     HStack {
                         Button(aiSaved ? "Saved" : "Save key") { saveAI() }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
                         Spacer()
-                        if MealAIConfig.load() != nil {
-                            Button("Remove", role: .destructive) { MealAIConfig.clear(); key = ""; aiSaved = false }
+                        if hasAIKey {
+                            Button("Remove", role: .destructive) {
+                                MealAIConfig.clear()
+                                key = ""
+                                aiSaved = false
+                                hasAIKey = false
+                                NotificationCenter.default.post(name: .logAIConfigChanged, object: nil)
+                            }
                         }
                     }
                 } header: {
@@ -74,11 +90,11 @@ struct AccountSheet: View {
                 }
 
                 Section {
-                    Toggle(AppLock.label, isOn: $faceID)
+                    Toggle(lockLabel, isOn: $faceID)
                         .tint(LogColor.accent)
                         .onChange(of: faceID) { _, on in AppLock.enabled = on }
                 } footer: {
-                    Text("Asks for \(AppLock.label.replacingOccurrences(of: "Require ", with: "")) when you come back to Log after a minute away.")
+                    Text("Asks for \(lockLabel.replacingOccurrences(of: "Require ", with: "")) when you come back to Log after a minute away.")
                 }
 
                 Section {
@@ -97,11 +113,22 @@ struct AccountSheet: View {
                 }
             }
             .sheet(isPresented: $showSignIn) {
-                LockScreen().environment(store)
+                LockScreen(allowPasscode: false, showsClose: true).environment(store)
             }
             .onChange(of: store.accountEmail) { _, email in if email != nil { showSignIn = false } }
+            .onChange(of: provider) { _, _ in aiSaved = false }
+            .onChange(of: model) { _, _ in aiSaved = false }
+            .onChange(of: key) { _, _ in aiSaved = false }
             .onAppear {
-                if let c = MealAIConfig.load() { provider = c.provider; model = c.model; key = c.apiKey }
+                lockLabel = AppLock.label
+                if let c = MealAIConfig.load() {
+                    provider = c.provider
+                    model = c.model
+                    key = c.apiKey
+                    hasAIKey = true
+                } else {
+                    hasAIKey = false
+                }
             }
         }
     }
@@ -125,11 +152,20 @@ struct AccountSheet: View {
         let m = model.trimmingCharacters(in: .whitespaces)
         MealAIConfig(provider: provider, model: m.isEmpty ? provider.defaultModel : m,
                      apiKey: key.trimmingCharacters(in: .whitespacesAndNewlines)).save()
+        hasAIKey = true
         aiSaved = true
+        NotificationCenter.default.post(name: .logAIConfigChanged, object: nil)
     }
 
     private func setMealMode(_ mode: String) {
-        Task { _ = try? await store.write("account_setup", ["settings": ["meal_logging": mode]]) }
+        mealModeError = nil
+        Task {
+            do {
+                _ = try await store.write("account_setup", ["settings": ["meal_logging": mode]])
+            } catch {
+                mealModeError = (error as? LogError)?.message ?? "Couldn’t update meal logging mode."
+            }
+        }
     }
 }
 
@@ -153,12 +189,18 @@ public enum AppLock {
         }
     }
 
-    /// Ask the owner of the phone. True when they passed.
+    /// Ask the owner of the phone. True when they passed (or when the device has no passcode set).
     @MainActor
     public static func unlock() async -> Bool {
         let c = LAContext()
         var error: NSError?
-        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return true }
+        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            if let error, error.domain == LAErrorDomain,
+               LAError.Code(rawValue: error.code) == .passcodeNotSet {
+                return true
+            }
+            return false
+        }
         return (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your log")) ?? false
     }
 }
@@ -167,6 +209,8 @@ public enum AppLock {
 public struct AppLockCover: View {
     let onUnlock: () -> Void
     @State private var failed = false
+    @State private var unlocking = false
+    @State private var confirmSignOut = false
 
     public init(onUnlock: @escaping () -> Void) { self.onUnlock = onUnlock }
 
@@ -176,13 +220,31 @@ public struct AppLockCover: View {
             Text("Log is locked").font(.title2.weight(.bold))
             Button(failed ? "Try again" : "Unlock") { Task { await attempt() } }
                 .buttonStyle(.borderedProminent).tint(LogColor.accent)
+                .disabled(unlocking)
+            if failed {
+                Button("Sign out", role: .destructive) { confirmSignOut = true }
+                    .font(.subheadline)
+                    .padding(.top, 4)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LogColor.bg.ignoresSafeArea())
         .task { await attempt() }
+        .confirmationDialog("Sign out of Log on this iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) {
+                Task {
+                    AppLock.enabled = false
+                    await LogStore.shared.signOut()
+                    onUnlock()
+                }
+            }
+        }
     }
 
     private func attempt() async {
+        guard !unlocking else { return }
+        unlocking = true
+        defer { unlocking = false }
         if await AppLock.unlock() { onUnlock() } else { failed = true }
     }
 }
