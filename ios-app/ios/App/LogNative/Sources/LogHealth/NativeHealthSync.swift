@@ -105,7 +105,7 @@ public final class NativeHealthSync: @unchecked Sendable {
     private func performSync(days: Int, mode: Mode, report: HealthSyncStatus.Progress) async -> HealthSyncStatus.Outcome {
         var totals = HealthSyncResult()
         do {
-            let code = try await prepare(mode: mode)
+            let code = try await prepare(mode: mode, report: report)
             let now = Date()
             let today = LogTime.today(now)
             let firstKey = LogTime.shift(today, -(days - 1))
@@ -135,9 +135,8 @@ public final class NativeHealthSync: @unchecked Sendable {
         }
     }
 
-    /// Checks before reading: not demo, unlocked, Health on this device and readable, access asked.
-    /// The permission sheet is only shown in the foreground (never from the background task).
-    private func prepare(mode: Mode) async throws -> LogCredential {
+    /// Request access once in the foreground. Later reads use the access iOS currently allows.
+    private func prepare(mode: Mode, report: HealthSyncStatus.Progress = { _ in }) async throws -> LogCredential {
         let demo = await MainActor.run { LogStore.shared.isDemo }
         if demo { throw HealthSyncError.demo }
         guard let code = await LogCredentials.shared.current() else { throw HealthSyncError.locked }
@@ -145,10 +144,14 @@ public final class NativeHealthSync: @unchecked Sendable {
         guard HealthKitReader.isAvailable else { throw HealthSyncError.unavailable }
         let readable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
         guard readable else { throw HealthSyncError.deviceLocked }
-        if mode != .background, try await Self.waitUntilActive() {
-            try await reader.authorizeIfNeeded()
-        } else if try await reader.needsAuthorization() {
-            throw HealthSyncError.notAllowedYet
+        if await HealthSyncStatus.shared.needsHealthAccessRequest {
+            await report(.authorizing)
+            guard mode != .background, try await Self.waitUntilActive() else {
+                throw HealthSyncError.notAllowedYet
+            }
+            try await reader.requestReadAccess()
+            try Task.checkCancellation()
+            await HealthSyncStatus.shared.healthAccessRequestCompleted()
         }
         return code
     }

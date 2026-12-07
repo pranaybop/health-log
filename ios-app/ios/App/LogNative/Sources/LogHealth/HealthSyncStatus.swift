@@ -17,14 +17,16 @@ public final class HealthSyncStatus {
     }
 
     enum Phase: Sendable {
-        case preparing
+        case connecting
+        case authorizing
         case reading(Int, Int)
         case saving(Int, Int)
         case meals(Int, Int)
 
         var text: String {
             switch self {
-            case .preparing: return "Checking Apple Health access…"
+            case .connecting: return "Connecting to Log…"
+            case .authorizing: return "Requesting Apple Health access…"
             case .reading(let window, let total): return "Reading Apple Health (\(window)/\(total))…"
             case .saving(let window, let total): return "Saving to Log (\(window)/\(total))…"
             case .meals(let window, let total): return "Syncing Apple Health meals (\(window)/\(total))…"
@@ -50,6 +52,9 @@ public final class HealthSyncStatus {
     private var phase: Phase?
     static let lastKey = "log.native.healthSync"
     static let backfillKey = "log.native.healthBackfill"
+    private static let accessRequestKey = "log.native.healthAccessRequest"
+    // Increment when the set of requested HealthKit types changes.
+    private static let accessRequestVersion = 1
 
     /// Drop the saved sync and backfill cursor. UI tests call this before the panel is created.
     public static func resetSaved() {
@@ -61,7 +66,12 @@ public final class HealthSyncStatus {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let decoder = JSONDecoder()
-        last = defaults.data(forKey: Self.lastKey).flatMap { try? decoder.decode(HealthSyncRecord.self, from: $0) }
+        let previous = defaults.data(forKey: Self.lastKey).flatMap { try? decoder.decode(HealthSyncRecord.self, from: $0) }
+        last = previous
+        if previous != nil, defaults.object(forKey: Self.accessRequestKey) == nil {
+            // An older app install already completed access setup. iOS still enforces each permission.
+            defaults.set(1, forKey: Self.accessRequestKey)
+        }
         if let saved = defaults.data(forKey: Self.backfillKey).flatMap({ try? decoder.decode(HealthBackfillState.self, from: $0) }) {
             var b = saved
             b.running = false
@@ -94,6 +104,14 @@ public final class HealthSyncStatus {
     public var backfillLine: String { HealthText.backfill(backfill) }
     public var backfillButtonTitle: String { HealthText.backfillButton(backfill) }
 
+    var needsHealthAccessRequest: Bool {
+        defaults.integer(forKey: Self.accessRequestKey) < Self.accessRequestVersion
+    }
+
+    func healthAccessRequestCompleted() {
+        defaults.set(Self.accessRequestVersion, forKey: Self.accessRequestKey)
+    }
+
     // MARK: Updates (NativeHealthSync)
 
     func runSync(
@@ -107,7 +125,7 @@ public final class HealthSyncStatus {
         }
         let id = UUID()
         activeAttempt = id
-        phase = .preparing
+        phase = .connecting
 
         let (responses, reply) = AsyncThrowingStream<Outcome, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let progress: Progress = { [weak self] phase in
@@ -130,7 +148,11 @@ public final class HealthSyncStatus {
             (result, record) = try await waitForHealthResponse(responses, timeout: timeout, timeoutError: .syncDeadline)
         } catch {
             result = HealthSyncResult()
-            result.error = HealthText.error(error)
+            if (error as? HealthSyncError) == .syncDeadline, case .authorizing? = phase {
+                result.error = HealthSyncError.authorizationTimedOut.text
+            } else {
+                result.error = HealthText.error(error)
+            }
             stopped = (error as? HealthSyncError) == .stopped
         }
         work.cancel()
