@@ -41,18 +41,18 @@ extension Analytics.Trends {
         public var off: [SignalCheck] { checked.filter(\.off) }
     }
 
-    /// Each recovery signal's values by day.
-    public static func signalMaps(_ d: Dashboard) -> [String: [String: Double]] {
-        var maps: [String: [String: Double]] = [:]
-        for s in Analytics.normalSignals { maps[s.id] = Analytics.signalSeries(s, d) }
+    /// Each recovery signal's values by day, one series per sensor (Apple Health, then WHOOP).
+    public static func signalMaps(_ d: Dashboard) -> [String: [[String: Double]]] {
+        var maps: [String: [[String: Double]]] = [:]
+        for s in Analytics.normalSignals { maps[s.id] = Analytics.signalSources(s, d) }
         return maps
     }
 
     /// offNormal: each signal on `key` against the median and spread of the 30 days before it.
-    public static func offNormal(_ maps: [String: [String: Double]], key: String) -> OffNormal {
+    public static func offNormal(_ maps: [String: [[String: Double]]], key: String) -> OffNormal {
         var checked: [SignalCheck] = []
         for (spec, def) in zip(Analytics.normalSignals, signalDefs) {
-            guard let values = maps[spec.id], let hit = Analytics.signalOff(values, on: key, spec) else { continue }
+            guard let sources = maps[spec.id], let hit = Analytics.signalOff(sources: sources, on: key, spec) else { continue }
             checked.append(SignalCheck(def: def, value: hit.value, median: hit.median, diff: hit.diff, off: hit.off))
         }
         return OffNormal(key: key, checked: checked)

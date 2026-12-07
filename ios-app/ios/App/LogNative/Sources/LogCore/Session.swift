@@ -101,9 +101,10 @@ public actor LogCredentials {
         if let s = SessionStore.read() {
             if !s.expiresSoon() { return .session(s.accessToken) }
             if let fresh = await refreshed(s) { return .session(fresh.accessToken) }
-            // Refresh failed (offline, say): the old token may still have a little time.
-            if s.expiresAt > Date().timeIntervalSince1970 { return .session(s.accessToken) }
-            if let code = PasscodeStore.read() { return .passcode(code) }
+            // If refresh rejected the session (401 -> SessionStore.clear()), never fall back to passcode.
+            guard SessionStore.read() != nil else { return nil }
+            // Refresh failed transiently (offline): keep the session credential so network errors
+            // remain network errors and never silently fall back to a leftover passcode.
             return .session(s.accessToken)
         }
         if let code = PasscodeStore.read() { return .passcode(code) }
