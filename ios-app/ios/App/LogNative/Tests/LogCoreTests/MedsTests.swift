@@ -5,6 +5,50 @@ import XCTest
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
 
+    func testOverlappingDrugLevelsUseOnlyTheirOwnShotsAndHalfLife() throws {
+        var data = d
+        let start = "2026-11-01T12:00:00Z"
+        let later = "2026-11-06T12:00:00Z"
+        let now = try XCTUnwrap(LogTime.parse(later))
+        let future = now.addingTimeInterval(86400)
+        var tirz = try XCTUnwrap(data.doses.first)
+        tirz.takenAt = start
+        tirz.compound = "TIRZEPATIDE"
+        tirz.doseMg = 4
+        var reta = tirz
+        reta.compound = "retatrutide"
+        reta.doseMg = 3
+        var recent = reta
+        recent.takenAt = later
+        var skipped = recent
+        skipped.skipped = true
+        var unrecorded = recent
+        unrecorded.doseMg = nil
+        var laterLog = tirz
+        laterLog.takenAt = "2026-11-07T12:00:00Z"
+        data.doses = [recent, skipped, laterLog, reta, tirz, unrecorded]
+        var protocolRow = try XCTUnwrap(data.protocols.first)
+        protocolRow.compound = "retatrutide"
+        protocolRow.halfLifeHours = 240
+        data.protocols = [protocolRow]
+        let planned = Shot(at: future, mg: 2, compound: "retatrutide")
+        let levels = Analytics.compoundLevels(data, at: now, planned: [planned])
+        XCTAssertEqual(levels.map(\.id), ["retatrutide", "tirzepatide"])
+        let r = levels[0], t = levels[1]
+        XCTAssertEqual(t.amount(at: now), 2, accuracy: 1e-9)
+        XCTAssertEqual(r.amount(at: now), 3 + 3 * sqrt(0.5), accuracy: 1e-9)
+        XCTAssertEqual(t.amount(at: future, includingPlan: true), t.amount(at: future))
+        XCTAssertEqual(r.amount(at: future, includingPlan: true), r.amount(at: future) + 2)
+        XCTAssertEqual(r.samples(from: now, to: future, includingPlan: true).last?.v, r.amount(at: future) + 2)
+        XCTAssertEqual(t.samples(from: now, to: future).first?.v, 2)
+        data.doses = [skipped, unrecorded, laterLog]
+        XCTAssertTrue(Analytics.compoundLevels(data, at: now).isEmpty)
+        tirz.compound = nil
+        data.doses = [tirz, recent]
+        let legacy = Analytics.compoundLevels(data, at: now.addingTimeInterval(-1))
+        XCTAssertEqual(legacy.map(\.name), ["Unspecified GLP-1"])
+    }
+
     func testLevelPoints() throws {
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))

@@ -106,12 +106,7 @@ extension Analytics {
 
     /// Modeled mg in the body at `at` from these shots.
     public static func remaining(at: Date, shots: [Shot], protocols: [ProtocolRow]) -> Double {
-        var total = 0.0
-        for s in shots where at >= s.at {
-            let days = at.timeIntervalSince(s.at) / 86400
-            total += s.mg * pow(0.5, days / halfLifeDays(s.compound, protocols: protocols))
-        }
-        return total
+        shots.reduce(0) { $0 + $1.remaining(at: at, halfLifeDays: halfLifeDays($1.compound, protocols: protocols)) }
     }
 
     /// Doses that count (not skipped, with a time and mg), in payload order.

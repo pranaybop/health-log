@@ -79,6 +79,18 @@ final class DemoFlowsUITests: XCTestCase {
         }
     }
 
+    func testActiveLevelShowsBothLoggedCompoundsAfterSwitch() {
+        let app = launch("meds", ["-now", "2026-12-06T08:00:00-06:00"])
+        waitHittable(app.buttons["Record as taken"]).tap()
+        waitHittable(app.buttons["meds.section.level"]).tap()
+        let amounts = app.descendants(matching: .any)
+        for name in ["tirzepatide", "retatrutide"] {
+            let amount = amounts["meds.amount." + name].firstMatch
+            XCTAssertTrue(amount.waitForExistence(timeout: 8), name)
+            XCTAssertTrue((amount.label + String(describing: amount.value)).contains("mg"))
+        }
+    }
+
     func testPlanWeekExpandsToBothIndividualEntries() {
         let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
         let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch
