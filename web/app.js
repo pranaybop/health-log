@@ -50,11 +50,11 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       : n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   };
 
-  function formatShortDate(dayStr) {
+  function formatShortDate(dayStr, includeYear = false) {
     if (!dayStr) return "—";
     const [y, m, d] = String(dayStr).slice(0, 10).split("-").map(Number);
     if (!y || !m || !d) return dayStr;
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: includeYear === true ? "numeric" : undefined });
   }
 
   function formatFullDate(dayStr) {
@@ -399,7 +399,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   // Interactive SVG Charts (Line, Dual-Axis, Bar)
   const compactCharts = window.matchMedia("(max-width: 660px)");
 
-  function buildLineChart({ series, labels, height = 230, refLines = [], yUnit = "", dualAxis = false }) {
+  function buildLineChart({ series, labels, height = 230, refLines = [], yUnit = "", dualAxis = false, comparison = false }) {
     const width = compactCharts.matches ? 350 : 680;
     const pad = { top: 18, right: dualAxis ? 48 : 16, bottom: 28, left: 48 };
     const innerW = width - pad.left - pad.right;
@@ -433,15 +433,20 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const yAtL = (v) => pad.top + ((maxL - v) / (maxL - minL)) * innerH;
     const yAtR = (v) => pad.top + ((maxR - v) / (maxR - minR)) * innerH;
 
+    const showLeftTicks = !comparison || leftVals.some(Number.isFinite);
+    const showRightTicks = dualAxis && rightSeries.length && (!comparison || rightVals.some(Number.isFinite));
+    const leftTickColor = comparison ? leftSeries[0].color : "var(--muted)";
     let gridSvg = "";
     for (let g = 0; g <= 4; g++) {
       const y = pad.top + (g / 4) * innerH;
       const valL = maxL - (g / 4) * (maxL - minL);
       gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="var(--chart-grid)"/>`;
-      gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
-      if (dualAxis && rightSeries.length) {
+      if (showLeftTicks) {
+        gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="${leftTickColor}" font-size="11">${fmt(valL, Math.abs(maxL - minL) < 10 ? 1 : 0)}${esc(yUnit)}</text>`;
+      }
+      if (showRightTicks) {
         const valR = maxR - (g / 4) * (maxR - minR);
-        gridSvg += `<text x="${width - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" fill="${rightSeries[0].color}" font-size="11" opacity="0.85">${fmt(valR, Math.abs(maxR - minR) < 10 ? 1 : 0)}${esc(rightSeries[0].unit || "")}</text>`;
+        gridSvg += `<text x="${width - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" fill="${rightSeries[0].color}" font-size="11" opacity="0.85">${fmt(valR, Math.abs(maxR - minR) < 10 ? 1 : 0)}${esc(comparison ? "" : rightSeries[0].unit || "")}</text>`;
       }
     }
 
@@ -483,7 +488,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           const bottom = pad.top + innerH;
           seriesSvg += `<path d="${path} L${pts[pts.length - 1][0]},${bottom} L${pts[0][0]},${bottom} Z" fill="url(#${gradId})"/>`;
         }
-        seriesSvg += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        seriesSvg += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" ${comparison && s.axis === "right" ? 'stroke-dasharray="5 4"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     });
 
@@ -524,10 +529,10 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${xLabelsSvg}
           <rect class="chart-hit" x="${pad.left}" y="${pad.top}" width="${innerW}" height="${innerH}" fill="transparent"/>
         </svg>
-        <div class="chart-legend">
+        ${comparison ? "" : `<div class="chart-legend">
           <div class="legend-left">${legend}</div>
           <span class="chart-hint">Select a point to inspect its day</span>
-        </div>
+        </div>`}
       </div>
     `;
   }
@@ -836,19 +841,19 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
   // Deep Dive Metric Series Builder
   const COMPARE_METRICS = {
-    weight: { label: "Weight (lb)", unit: " lb", color: "var(--chart-blue)" },
-    weight_ema: { label: "Smoothed weight (lb)", unit: " lb", color: "var(--chart-sand)" },
-    glp1: { label: "Estimated GLP-1 (mg)", unit: " mg", color: "var(--chart-violet)" },
-    calories: { label: "Daily Calories (kcal)", unit: " kcal", color: "var(--chart-amber)" },
-    protein: { label: "Daily Protein (g)", unit: " g", color: "var(--chart-periwinkle)" },
-    sleep: { label: "Sleep Duration (h)", unit: " h", color: "var(--chart-plum)" },
-    hrv: { label: "HRV (ms)", unit: " ms", color: "var(--chart-periwinkle)" },
-    rhr: { label: "Resting HR (bpm)", unit: " bpm", color: "var(--chart-rose)" },
+    weight: { label: "Weight", unit: " lb", color: "var(--chart-blue)" },
+    weight_ema: { label: "Smoothed weight", unit: " lb", color: "var(--chart-sand)" },
+    glp1: { label: "Estimated GLP-1", unit: " mg", color: "var(--chart-violet)" },
+    calories: { label: "Calories", unit: " kcal", color: "var(--chart-amber)" },
+    protein: { label: "Protein", unit: " g", color: "var(--chart-periwinkle)" },
+    sleep: { label: "Sleep duration", unit: " h", color: "var(--chart-plum)" },
+    hrv: { label: "HRV", unit: " ms", color: "var(--chart-periwinkle)" },
+    rhr: { label: "Resting heart rate", unit: " bpm", color: "var(--chart-rose)" },
     steps: { label: "Steps", unit: "", color: "var(--chart-sand)" },
-    active_kcal: { label: "Active Burn (kcal)", unit: " kcal", color: "var(--chart-coral)" },
+    active_kcal: { label: "Active calories", unit: " kcal", color: "var(--chart-coral)" },
     whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "var(--chart-cyan)" },
     whoop_stress: { label: "WHOOP stress", unit: "", color: "var(--chart-pink)" },
-    food_noise: { label: "Food Noise (1–5)", unit: "", color: "var(--chart-pink)" },
+    food_noise: { label: "Food noise (1–5)", unit: "", color: "var(--chart-pink)" },
   };
 
   function buildDailySeriesMap(d, daysCount) {
@@ -1106,6 +1111,42 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     `;
   }
 
+  function metricLabel(metric) {
+    const unit = metric.unit.trim();
+    return unit ? `${metric.label} (${unit})` : metric.label;
+  }
+
+  function metricReadout(metric, values, labels, axis, digits) {
+    let index = values.length - 1;
+    while (index >= 0 && !Number.isFinite(values[index])) index--;
+    return `<div class="dive-reading" style="--series:${metric.color}">
+      <div class="dive-series-name"><i class="series-key ${axis}" aria-hidden="true"></i>${esc(metric.label)}</div>
+      <div class="dive-number">${fmt(values[index], digits)}<small>${esc(metric.unit)}</small></div>
+      <div class="dive-meta">${index < 0 ? "No readings in range" : `Latest · ${esc(formatShortDate(labels[index]))}`}</div>
+    </div>`;
+  }
+
+  function relationshipPlot(days, left, right) {
+    if (!days.length) return "";
+    const extent = (values) => [Math.min(...values), Math.max(...values)];
+    const [minA, maxA] = extent(days.map((d) => d.a));
+    const [minB, maxB] = extent(days.map((d) => d.b));
+    const position = (v, min, max) => min === max ? 0.5 : (v - min) / (max - min);
+    const dots = days.map(({ a, b }) => {
+      const x = 12 + 216 * position(a, minA, maxA);
+      const y = 86 - 76 * position(b, minB, maxB);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6"/>`;
+    }).join("");
+    return `<figure class="relationship-plot">
+      <figcaption>↑ ${esc(metricLabel(right))}</figcaption>
+      <svg viewBox="0 0 240 96" role="img" aria-label="One dot per paired day. Horizontal axis: ${esc(left.label)}. Vertical axis: ${esc(right.label)}.">
+        <path d="M8 6V90H232 M8 48H232 M120 6V90" fill="none" stroke="var(--line)" stroke-dasharray="2 3"/>
+        <g fill="currentColor" fill-opacity=".65">${dots}</g>
+      </svg>
+      <div>${esc(metricLabel(left))} →</div>
+    </figure>`;
+  }
+
   function renderDeepDive(d, target = $("view-deepdive")) {
     const g = getGoals(d);
     const { labels, seriesFor } = buildDailySeriesMap(d, state.compareRange);
@@ -1113,22 +1154,29 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const metaB = COMPARE_METRICS[state.compareB] || COMPARE_METRICS.glp1;
     const valsA = seriesFor(state.compareA);
     const valsB = seriesFor(state.compareB);
+    const hasReadings = valsA.some(Number.isFinite) || valsB.some(Number.isFinite);
     const corr = pearsonR(valsA, valsB);
     const pairedDays = labels.map((day, i) => ({ day, a: valsA[i], b: valsB[i] }))
       .filter(({ a, b }) => Number.isFinite(a) && Number.isFinite(b)).reverse();
-    const corrBadge = corr.r === null
-      ? `<span class="pill">n = ${corr.n} overlapping days</span>`
-      : `<span class="pill ${Math.abs(corr.r) >= 0.3 ? "violet" : "blue"}">r = ${corr.r >= 0 ? "+" : ""}${fmt(corr.r, 2)} (n = ${corr.n})</span>`;
-
-    const interpretation = corr.r === null
-      ? (corr.n < 4 ? "At least four paired days are needed to calculate a correlation." : "One metric stayed constant across the paired days.")
-      : "Pearson correlation measures how two values move together on the same day. Positive values mean they tend to rise together. Negative values mean they tend to move in opposite directions.";
+    const rightColor = metaA.color === metaB.color ? "var(--chart-amber)" : metaB.color;
+    const strength = Math.abs(corr.r);
+    const relationship = corr.r === null
+      ? (corr.n < 4 ? "Four days with both readings are needed to measure a relationship." : "A reading stayed constant across these days.")
+      : strength < 0.3 ? "Little linear relationship in this range."
+      : corr.r > 0 ? "Higher values tended to occur together." : "Higher values of one tended to coincide with lower values of the other.";
+    const metricSelect = (id, selected, other, label) => `<label>${label}
+      <select id="${id}" class="control-select">
+        ${Object.entries(COMPARE_METRICS).map(([key, m]) => `<option value="${key}" ${key === selected ? "selected" : ""} ${key === other ? "disabled" : ""}>${esc(metricLabel(m))}</option>`).join("")}
+      </select></label>`;
+    const decimals = { glp1: 2, weight: 1, weight_ema: 1, sleep: 1, whoop_stress: 1, whoop_hrv: 1 };
     const adaptive = computeAdaptiveMetrics(d);
     const cycleStats = computeDoseCycleStats(d, labels[0], labels[labels.length - 1]);
     const maxCycleCal = Math.max(...cycleStats.map((c) => c.avgCal || 0), g.calories, 1);
 
+    const acrossYears = labels[0].slice(0, 4) !== labels[labels.length - 1].slice(0, 4);
     const presets = [
-      ["weight_ema", "glp1", "Weight vs. GLP-1"],
+      ["weight", "glp1", "Weight vs. GLP-1"],
+      ["weight_ema", "glp1", "Smoothed weight vs. GLP-1"],
       ["calories", "glp1", "Calories vs. GLP-1"],
       ["hrv", "sleep", "HRV vs. Sleep"],
       ["rhr", "active_kcal", "Resting HR vs. Active Burn"],
@@ -1137,70 +1185,70 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
     target.innerHTML = `
       <div class="stack">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Compare two metrics</h2>
-              <div class="kpi-sub" style="margin-top:4px">Each line has its own scale. Select a point to open that day’s records.</div>
+        <section class="card dive-comparison" aria-labelledby="comparison-title">
+          <header class="dive-head">
+            <div><h2 id="comparison-title">Metric comparison</h2>
+              <p class="dive-meta">${esc(formatShortDate(labels[0], acrossYears))} – ${esc(formatShortDate(labels[labels.length - 1], acrossYears))}</p>
             </div>
-            <span data-result="correlation">${corrBadge}</span>
-          </div>
-
-          <div class="preset-row">
-            <div class="preset-buttons" data-result="presets">
-              ${presets.map(([a, b, title]) => `<button type="button" class="btn sm ${state.compareA === a && state.compareB === b ? "primary" : "ghost"}" data-preset-a="${a}" data-preset-b="${b}">${esc(title)}</button>`).join("")}
+            <div class="seg-group" role="group" aria-label="Comparison period">
+              ${[30, 90, 180, 365].map((days) => `<button type="button" id="compare-range-${days}" class="seg-btn ${state.compareRange === days ? "active" : ""}" aria-pressed="${state.compareRange === days}" data-compare-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
             </div>
-            <label class="mobile-preset">Quick comparison
-              <select id="compare-preset" class="control-select">
-                <option value="">Custom pair</option>
-                ${presets.map(([a,b,title]) => `<option value="${a}/${b}" ${a === state.compareA && b === state.compareB ? "selected" : ""}>${esc(title)}</option>`).join("")}
-              </select>
-            </label>
-          </div>
-
-          <div class="controls-row" style="margin-bottom:14px">
-            <select aria-label="Left metric" id="compare-a" class="control-select">
-              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareA === k ? "selected" : ""} ${state.compareB === k ? "disabled" : ""}>${esc(m.label)}</option>`).join("")}
-            </select>
-            <select aria-label="Right metric" id="compare-b" class="control-select">
-              ${Object.entries(COMPARE_METRICS).map(([k, m]) => `<option value="${k}" ${state.compareB === k ? "selected" : ""} ${state.compareA === k ? "disabled" : ""}>${esc(m.label)}</option>`).join("")}
-            </select>
-            <div class="seg-group">
-              ${[30, 90, 180, 365].map((days) => `<button type="button" class="seg-btn ${state.compareRange === days ? "active" : ""}" aria-pressed="${state.compareRange === days}" data-compare-range="${days}">${days === 365 ? "1Y" : `${days}D`}</button>`).join("")}
+          </header>
+          <div class="dive-workspace">
+            <div class="dive-trends">
+              <div data-result="comparison">
+                <div class="dive-readings">
+                  ${metricReadout(metaA, valsA, labels, "left", decimals[state.compareA] ?? 0)}
+                  ${metricReadout({ ...metaB, color: rightColor }, valsB, labels, "right", decimals[state.compareB] ?? 0)}
+                </div>
+                ${buildLineChart({
+                  labels, height: compactCharts.matches ? 175 : 224, dualAxis: true, comparison: true,
+                  series: [
+                    { name: metaA.label, values: valsA, color: metaA.color, unit: metaA.unit, fill: true },
+                    { name: metaB.label, values: valsB, color: rightColor, unit: metaB.unit, axis: "right" },
+                  ],
+                })}
+                ${hasReadings ? '<p class="dive-chart-note">Each line uses its own scale. Select a day to see its records.</p>' : ""}
+              </div>
+              <details class="dive-settings" ${document.querySelector(".dive-settings[open]") ? "open" : ""}>
+                <summary>Change metrics</summary>
+                <div class="dive-fields">
+                  <label>Quick comparison<select id="compare-preset" class="control-select">
+                    <option value="">Custom pair</option>
+                    ${presets.map(([a,b,title]) => `<option value="${a}/${b}" ${a === state.compareA && b === state.compareB ? "selected" : ""}>${esc(title)}</option>`).join("")}
+                  </select></label>
+                  ${metricSelect("compare-a", state.compareA, state.compareB, "Left axis")}
+                  ${metricSelect("compare-b", state.compareB, state.compareA, "Right axis")}
+                </div>
+              </details>
             </div>
+            <aside class="dive-relationship" data-result="correlation">
+              <h3>Same-day relationship</h3>
+              <div class="correlation-value">${corr.r === null ? "—" : (corr.r > 0 ? "+" : "") + fmt(corr.r, 2)}<small>Pearson r</small></div>
+              <p>${relationship}</p>
+              ${relationshipPlot(pairedDays, metaA, metaB)}
+              <div class="dive-meta">${corr.n} of ${labels.length} days with both readings</div>
+            </aside>
           </div>
-
-          <div data-result="comparison">
-          ${buildLineChart({
-            labels,
-            height: 270,
-            dualAxis: true,
-            yUnit: metaA.unit,
-            series: [
-              { name: metaA.label, values: valsA, color: metaA.color, unit: metaA.unit, fill: true, axis: "left" },
-              { name: metaB.label, values: valsB, color: metaB.color === metaA.color ? "var(--chart-amber)" : metaB.color, unit: metaB.unit, axis: "right" },
-            ],
-          })}
-          <p class="chart-note">${esc(interpretation)}</p>
-          ${pairedDays.length ? `
-            <details class="paired-days">
-              <summary>View ${pairedDays.length} paired day${pairedDays.length === 1 ? "" : "s"}</summary>
+          <div data-result="paired">
+            ${pairedDays.length ? `<details class="paired-days" ${document.querySelector(".paired-days[open]") ? "open" : ""}>
+              <summary>Paired daily readings <span>${pairedDays.length}</span></summary>
               <div class="table-wrap"><table>
-                <thead><tr><th>Date</th><th class="num">${esc(metaA.label)}</th><th class="num">${esc(metaB.label)}</th></tr></thead>
+                <thead><tr><th>Date</th><th class="num">${esc(metricLabel(metaA))}</th><th class="num">${esc(metricLabel(metaB))}</th></tr></thead>
                 <tbody>${pairedDays.map(({ day, a, b }) => `<tr>
                   <td><button type="button" class="day-link" data-inspect-day="${day}">${esc(formatFullDate(day))}</button></td>
-                  <td class="num">${fmt(a, 2)}${esc(metaA.unit)}</td>
-                  <td class="num">${fmt(b, 2)}${esc(metaB.unit)}</td></tr>`).join("")}</tbody>
+                  <td class="num">${fmt(a, 2)}</td>
+                  <td class="num">${fmt(b, 2)}</td></tr>`).join("")}</tbody>
               </table></div>
             </details>` : ""}
           </div>
-        </div>
+        </section>
 
-        <div class="grid grid-2">
+        <div class="grid grid-2 dive-support">
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Days since a GLP-1 dose</h2>
-              <span class="pill">Selected range</span>
+              <span class="dive-meta">Past ${state.compareRange} days</span>
             </div>
             <p class="kpi-sub">Day 0 is the local date of a dose. Food averages include days with at least 400 logged kcal.</p>
             ${cycleStats.some((c) => c.n || c.checkins) ? `
@@ -1228,12 +1276,12 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Adaptive TDEE &amp; Calorie Bank</h2>
+              <h2 class="card-title">Energy expenditure &amp; calorie bank</h2>
               <span class="pill violet">${esc(adaptive.confidence)}</span>
             </div>
             <div class="metric-chip-grid" style="margin-bottom:14px">
-              <div class="metric-chip"><div class="metric-chip-label">Est. 28d TDEE</div><div class="metric-chip-val">${adaptive.estTdee ? `${fmt(adaptive.estTdee)} kcal` : "—"}</div></div>
-              <div class="metric-chip"><div class="metric-chip-label">28d Weight Pace</div><div class="metric-chip-val">${adaptive.weeklyRateLb !== null ? `${fmt(adaptive.weeklyRateLb, 2)} lb/wk` : "—"}</div></div>
+              <div class="metric-chip"><div class="metric-chip-label">Est. daily burn · 28 days</div><div class="metric-chip-val">${adaptive.estTdee ? `${fmt(adaptive.estTdee)} kcal` : "—"}</div></div>
+              <div class="metric-chip"><div class="metric-chip-label">Weight pace · 28 days</div><div class="metric-chip-val">${adaptive.weeklyRateLb !== null ? `${fmt(adaptive.weeklyRateLb, 2)} lb/wk` : "—"}</div></div>
               <div class="metric-chip"><div class="metric-chip-label">Banked This Week</div><div class="metric-chip-val">${Number.isFinite(adaptive.bankedKcal) && adaptive.bankedKcal >= 0 ? "+" : ""}${fmt(adaptive.bankedKcal)} kcal</div></div>
               <div class="metric-chip"><div class="metric-chip-label">Rebalanced Daily</div><div class="metric-chip-val">${fmt(adaptive.rebalancedDaily)} kcal</div></div>
             </div>
@@ -2072,13 +2120,6 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       return;
     }
 
-    const preset = e.target.closest("[data-preset-a]");
-    if (preset) {
-      setComparison(preset.dataset.presetA, preset.dataset.presetB);
-      document.querySelector('[data-preset-a].primary')?.focus({ preventScroll: true });
-      return;
-    }
-
     const exp = e.target.closest("[data-export]");
     if (exp) {
       const kind = exp.dataset.export;
@@ -2106,6 +2147,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       if (e.target.value) {
         const [left, right] = e.target.value.split("/");
         setComparison(left, right);
+      } else {
+        $("compare-a").focus();
       }
     } else if (e.target.id === "compare-a" || e.target.id === "compare-b") {
       setComparison($("compare-a").value, $("compare-b").value);
