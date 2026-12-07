@@ -1,4 +1,13 @@
-import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashboard-data.js";
+import {
+  DEFAULT_TIME_ZONE,
+  safeTimeZone,
+  localDayKey,
+  shiftDay,
+  filterByDays,
+  buildWeightTrendSeries,
+  snapshotTime,
+  readAccountSession,
+} from "./dashboard-data.js";
 
 (() => {
   const SUPABASE_FUNCTIONS = "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1";
@@ -9,6 +18,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   const state = {
     auth: null,
     dashboard: null,
+    dashboardEtag: null,
     activeView: "overview",
     weightRange: 90,
     healthRange: 30,
@@ -36,7 +46,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
 
   const num = (v) => {
     if (v == null || typeof v === "string" && !v.trim()) return null;
@@ -69,12 +80,12 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     });
   }
 
-  function formatDateTime(iso, tz = "America/Chicago") {
+  function formatDateTime(iso, tz = DEFAULT_TIME_ZONE) {
     if (!iso) return "—";
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) return iso;
     return dt.toLocaleString(undefined, {
-      timeZone: tz,
+      timeZone: safeTimeZone(tz),
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -86,7 +97,9 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   function saveSession(auth, remember) {
     sessionStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
-    (remember ? localStorage : sessionStorage).setItem(STORAGE_KEY, JSON.stringify({ ...auth, remember: !!remember }));
+    // Static owner passcodes must never persist to localStorage across browser restarts.
+    const persist = auth?.mode === "account" && !!remember;
+    (persist ? localStorage : sessionStorage).setItem(STORAGE_KEY, JSON.stringify({ ...auth, remember: persist }));
   }
 
   function loadSession() {
@@ -96,7 +109,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       try {
         const parsed = JSON.parse(raw);
         if (parsed?.mode === "account" && (parsed.access_token || parsed.refresh_token)) return parsed;
-        if (parsed?.mode === "passcode" && parsed.passcode) return parsed;
+        if (parsed?.mode === "passcode" && parsed.passcode) {
+          if (store === localStorage) {
+            store.removeItem(STORAGE_KEY);
+            continue;
+          }
+          return parsed;
+        }
         store.removeItem(STORAGE_KEY);
       } catch {
         store.removeItem(STORAGE_KEY);
@@ -110,6 +129,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     localStorage.removeItem(STORAGE_KEY);
     state.auth = null;
     state.dashboard = null;
+    state.dashboardEtag = null;
     chartRegistry.clear();
     $("section-date").textContent = "";
     closeDayDrawer();
@@ -135,27 +155,54 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     return data;
   }
 
+  async function refreshSession(session = state.auth) {
+    if (!session || session.mode !== "account" || !session.refresh_token) return false;
+    const data = await authPost({ action: "refresh", refresh_token: session.refresh_token });
+    if (session !== state.auth) throw new Error("Session changed");
+    state.auth = readAccountSession(data, session.remember, session);
+    saveSession(state.auth, state.auth.remember);
+    return true;
+  }
+
   async function refreshAccountIfNeeded() {
     if (!state.auth || state.auth.mode !== "account") return;
     const nowSec = Math.floor(Date.now() / 1000);
     if (state.auth.access_token && state.auth.expires_at - nowSec > 90) return;
     if (!state.auth.refresh_token) return;
-    const session = state.auth;
-    const data = await authPost({ action: "refresh", refresh_token: session.refresh_token });
-    if (session !== state.auth) throw new Error("Session changed");
-    state.auth = readAccountSession(data, session.remember, session);
-    saveSession(state.auth, state.auth.remember);
+    await refreshSession(state.auth);
   }
 
-  async function fetchDashboard() {
-    await refreshAccountIfNeeded();
-    const headers = {};
-    if (state.auth.mode === "account") headers.Authorization = `Bearer ${state.auth.access_token}`;
-    else headers["x-log-passcode"] = state.auth.passcode;
-    const res = await fetch(DASHBOARD_URL, { method: "GET", headers });
+  async function fetchDashboardPayload(authOverride = null) {
+    if (!authOverride) await refreshAccountIfNeeded();
+    const requestWith = async (auth) => {
+      const headers = {};
+      if (auth.mode === "account") headers.Authorization = `Bearer ${auth.access_token}`;
+      else headers["x-log-passcode"] = auth.passcode;
+      if (!authOverride && state.dashboard && state.dashboardEtag) {
+        headers["If-None-Match"] = state.dashboardEtag;
+      }
+      return await fetch(DASHBOARD_URL, { method: "GET", headers });
+    };
+
+    let auth = authOverride || state.auth;
+    let res = await requestWith(auth);
+    if (res.status === 401 && !authOverride && auth?.mode === "account" && auth.refresh_token) {
+      await refreshSession(auth);
+      auth = state.auth;
+      res = await requestWith(auth);
+    }
     if (res.status === 401) throw new Error("unauthorized");
+    if (res.status === 304 && !authOverride && state.dashboard) {
+      return { data: state.dashboard, etag: res.headers.get("ETag") || state.dashboardEtag };
+    }
     if (!res.ok) throw new Error(`Dashboard request failed (${res.status})`);
-    return await res.json();
+    return { data: await res.json(), etag: res.headers.get("ETag") || null };
+  }
+
+  async function fetchDashboard(authOverride = null) {
+    const { data, etag } = await fetchDashboardPayload(authOverride);
+    if (!authOverride) state.dashboardEtag = etag;
+    return data;
   }
 
   // Analytics Helpers
@@ -168,22 +215,8 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       weight: num(active("weight")?.target) ?? num(d.profile?.goal_weight_lb),
       startWeight: num(d.profile?.start_weight_lb) ?? num(d.weights?.[0]?.weight_lb),
       heightIn: num(d.profile?.height_in),
-      tz: d.profile?.time_zone || "America/Chicago",
+      tz: safeTimeZone(d.profile?.time_zone),
     };
-  }
-
-  function computeEMA(values, alpha = 0.25) {
-    const out = [];
-    let ema = null;
-    for (const v of values) {
-      if (v === null) {
-        out.push(ema);
-        continue;
-      }
-      ema = ema === null ? v : alpha * v + (1 - alpha) * ema;
-      out.push(ema);
-    }
-    return out;
   }
 
   // Match the native app, including legacy doses recorded without a compound.
@@ -223,12 +256,6 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     if (!Array.isArray(pts)) return null;
     const found = pts.find((p) => String(p[0]).slice(0, 10) === dayStr);
     return found ? num(found[1]) : null;
-  }
-
-  function filterByDays(items, getDay, days) {
-    if (!days || days >= 9999) return items;
-    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    return items.filter((item) => String(getDay(item) || "").slice(0, 10) >= cutoff);
   }
 
   function pearsonR(xs, ys) {
@@ -832,7 +859,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           ${dayDoses.map((x) => `<div class="list-item"><span>Dose: <strong>${esc(x.compound)} ${fmt(x.dose_mg, 2)} mg</strong></span><span class="pill blue">${esc(x.site || "logged")}</span></div>`).join("")}
           ${dayCheckin ? `<div class="list-item"><span>Check-in: Noise ${fmt(dayCheckin.food_noise)} · Energy ${fmt(dayCheckin.energy)} · Mood ${fmt(dayCheckin.mood)}</span></div>` : ""}
           ${dayCheckin?.notes ? `<div class="kpi-sub" style="margin:4px 0 8px">${esc(dayCheckin.notes)}</div>` : ""}
-          ${dayThoughts.map((t) => `<div class="list-item"><span>Food thought: ${esc(t.note || "logged")}</span><span class="pill amber">${fmt(t.strength)}/5</span></div>`).join("")}
+          ${dayThoughts.map((t) => `<div class="list-item"><span>Food thought: ${esc(t.note || "logged")}</span><span class="pill ${num(t.strength) >= 3 ? "rose" : "amber"}">${fmt(t.strength)}/3</span></div>`).join("")}
           ${dayEffects.map((s) => `<div class="list-item"><span>Side effect: ${esc(s.effect)}</span><span class="pill rose">${esc(s.severity || "")}</span></div>`).join("")}
         </div>
       ` : ""}
@@ -853,7 +880,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     active_kcal: { label: "Active calories", unit: " kcal", color: "var(--chart-coral)" },
     whoop_hrv: { label: "WHOOP HRV (RMSSD)", unit: " ms", color: "var(--chart-cyan)" },
     whoop_stress: { label: "WHOOP stress", unit: "", color: "var(--chart-pink)" },
-    food_noise: { label: "Food noise (1–5)", unit: "", color: "var(--chart-pink)" },
+    food_noise: { label: "Food noise (1–10)", unit: "", color: "var(--chart-pink)" },
   };
 
   function buildDailySeriesMap(d, daysCount) {
@@ -862,17 +889,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const labels = [];
     for (let i = daysCount - 1; i >= 0; i--) labels.push(shiftDay(todayKey, -i));
 
-    const weightByDay = new Map();
-    for (const w of d.weights || []) weightByDay.set(localDayKey(new Date(w.measured_at), g.tz), num(w.weight_lb));
+    const { weightByDay, emaByDay } = buildWeightTrendSeries(d.weights, g.tz, 9999);
     const foodByDay = new Map((d.daily_totals || []).map((r) => [String(r.date).slice(0, 10), r]));
     const healthByDay = new Map((d.daily_health || []).map((r) => [String(r.day).slice(0, 10), r]));
     const checkinByDay = new Map((d.checkins || []).map((c) => [String(c.day).slice(0, 10), c]));
 
     const rawWeights = labels.map((day) => weightByDay.get(day) ?? null);
-    const weightDays = [...weightByDay.keys()].sort();
-    const smoothed = computeEMA(weightDays.map((day) => weightByDay.get(day)));
-    const trendByDay = new Map(weightDays.map((day, i) => [day, smoothed[i]]));
-    const emaWeights = labels.map((day) => trendByDay.get(day) ?? null);
+    const emaWeights = labels.map((day) => emaByDay.get(day) ?? null);
 
     const seriesFor = (key) => {
       switch (key) {
@@ -920,12 +943,12 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     return `<section class="card meal-log" aria-labelledby="meal-log-title">
       <div><h2 class="card-title" id="meal-log-title">Meal log</h2>
         <div class="kpi-sub">${logged} of 14 days logged</div>
-        <div class="log-range">${formatShortDate(days[0])} – ${formatShortDate(today)}</div>
+        <div class="log-range">${esc(formatShortDate(days[0]))} – ${esc(formatShortDate(today))}</div>
       </div>
       <div class="status-bars">${days.map((day) => {
         const count = counts.get(day) || 0;
         const label = `${formatFullDate(day)} · ${count ? `${fmt(count)} meal${count === 1 ? "" : "s"} logged` : "No meals logged"}`;
-        return `<button type="button" class="status-day" data-inspect-day="${day}"
+        return `<button type="button" class="status-day" data-inspect-day="${esc(day)}"
           data-logged="${count > 0}" aria-label="${esc(label)}" title="${esc(label)}">
           <span aria-hidden="true">${Number(day.slice(-2))}</span></button>`;
       }).join("")}</div>
@@ -966,10 +989,11 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const riskLevel = String(ml?.sleep_crash_level || "").toLowerCase();
     const riskPillClass = riskLevel === "high" ? "rose" : riskLevel === "moderate" ? "amber" : "";
 
-    const recentWeights = filterByDays(weights, (w) => w.measured_at, 60);
-    const wVals = recentWeights.map((w) => num(w.weight_lb));
-    const wLabels = recentWeights.map((w) => localDayKey(new Date(w.measured_at), g.tz));
-    const wEma = computeEMA(wVals, 0.25);
+    const recentWeights = filterByDays(weights, (w) => localDayKey(w.measured_at, g.tz), 60, g.tz);
+    const weightTrend = buildWeightTrendSeries(weights, g.tz, 60);
+    const wVals = weightTrend.points.map((p) => p.weight);
+    const wLabels = weightTrend.points.map((p) => p.day);
+    const wEma = weightTrend.points.map((p) => p.ema);
 
     const recentFood = (d.daily_totals || []).slice(-14);
     const adaptive = computeAdaptiveMetrics(d);
@@ -1063,7 +1087,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Latest WHOOP readings</h2>
-              <span class="pill violet">Synced ${formatShortDate(whoopHr?.day || whoopHrv?.day)}</span>
+              <span class="pill violet">Synced ${esc(formatShortDate(whoopHr?.day || whoopHrv?.day))}</span>
             </div>
             <div class="metric-chip-grid">
               <div class="metric-chip"><div class="metric-chip-label">Live / Recent HR</div><div class="metric-chip-val">${fmt(whoopHr?.value)} bpm</div></div>
@@ -1307,16 +1331,54 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     `;
   }
 
+  function getFilteredWeights(d, g) {
+    const weights = d.weights || [];
+    const q = state.weightSearch.trim().toLowerCase();
+    return [...weights].reverse().filter((w) => {
+      if (!q) return true;
+      const localDay = localDayKey(w.measured_at, g.tz);
+      return (
+        String(w.notes || "").toLowerCase().includes(q) ||
+        String(w.measured_at || "").toLowerCase().includes(q) ||
+        localDay.includes(q)
+      );
+    });
+  }
+
+  function renderWeightRowsHtml(tableWeights, tz) {
+    return tableWeights.slice(0, 40).map((w) => {
+      const dk = localDayKey(w.measured_at, tz);
+      return `
+        <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(dk)}">
+          <td>${esc(formatDateTime(w.measured_at, tz))}</td>
+          <td class="num"><strong>${fmt(w.weight_lb, 1)} lb</strong></td>
+          <td class="muted">${esc(w.notes || "—")}</td>
+        </tr>
+      `;
+    }).join("") || `<tr><td colspan="3" class="muted">No matching weigh-ins.</td></tr>`;
+  }
+
+  function updateWeightResults(d) {
+    const target = $("view-weight");
+    if (!target) return;
+    const g = getGoals(d);
+    const tableWeights = getFilteredWeights(d, g);
+    const countEl = target.querySelector('[data-result="weight-count"]');
+    const rowsEl = target.querySelector('[data-result="weights"]');
+    if (countEl) countEl.textContent = `${tableWeights.length} rows`;
+    if (rowsEl) rowsEl.innerHTML = renderWeightRowsHtml(tableWeights, g.tz);
+  }
+
   function renderWeight(d, target = $("view-weight")) {
     const g = getGoals(d);
     const weights = d.weights || [];
-    const filtered = filterByDays(weights, (w) => w.measured_at, state.weightRange);
-    const vals = filtered.map((w) => num(w.weight_lb));
-    const labels = filtered.map((w) => localDayKey(new Date(w.measured_at), g.tz));
-    const ema = computeEMA(vals, 0.25);
+    const weightTrend = buildWeightTrendSeries(weights, g.tz, state.weightRange);
+    const vals = weightTrend.points.map((p) => p.weight);
+    const labels = weightTrend.points.map((p) => p.day);
+    const ema = weightTrend.points.map((p) => p.ema);
 
-    const bfRows = filterByDays((d.measurements || []).filter((m) => m.metric === "body_fat_pct"), (m) => m.measured_at, state.weightRange);
-    const lmRows = filterByDays((d.measurements || []).filter((m) => m.metric === "lean_mass_lb"), (m) => m.measured_at, state.weightRange);
+    const bfRows = filterByDays((d.measurements || []).filter((m) => m.metric === "body_fat_pct"), (m) => localDayKey(m.measured_at, g.tz), state.weightRange, g.tz);
+    const lmRows = filterByDays((d.measurements || []).filter((m) => m.metric === "lean_mass_lb"), (m) => localDayKey(m.measured_at, g.tz), state.weightRange, g.tz);
     const latestBf = bfRows[bfRows.length - 1];
     const latestLm = lmRows[lmRows.length - 1];
 
@@ -1324,14 +1386,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     const nextMilestone = currentW !== null ? Math.floor((currentW - 0.01) / 5) * 5 : null;
     const bmi = currentW && g.heightIn ? (currentW / (g.heightIn * g.heightIn)) * 703 : null;
 
-    const q = state.weightSearch.trim().toLowerCase();
-    const tableWeights = [...weights].reverse().filter((w) => !q || String(w.notes || "").toLowerCase().includes(q) || String(w.measured_at).includes(q));
+    const tableWeights = getFilteredWeights(d, g);
     const photos = (d.progress_photos || []).filter((p) => p.url);
 
     target.innerHTML = `
       <div class="stack">
         <div class="grid grid-4">
-          <div class="card"><div class="card-title">Latest Weight</div><div class="kpi-value">${fmt(currentW, 1)}<span class="kpi-unit">lb</span></div><div class="kpi-sub">${formatDateTime(weights[weights.length - 1]?.measured_at, g.tz)}</div></div>
+          <div class="card"><div class="card-title">Latest Weight</div><div class="kpi-value">${fmt(currentW, 1)}<span class="kpi-unit">lb</span></div><div class="kpi-sub">${esc(formatDateTime(weights[weights.length - 1]?.measured_at, g.tz))}</div></div>
           <div class="card"><div class="card-title">Next 5-lb Milestone</div><div class="kpi-value">${fmt(nextMilestone, 0)}<span class="kpi-unit">lb</span></div><div class="kpi-sub">${currentW && nextMilestone ? `${fmt(currentW - nextMilestone, 1)} lb to go` : "—"}</div></div>
           <div class="card"><div class="card-title">Body Fat</div><div class="kpi-value">${fmt(latestBf?.value, 1)}<span class="kpi-unit">%</span></div><div class="kpi-sub">Lean mass: ${fmt(latestLm?.value, 1)} lb</div></div>
           <div class="card"><div class="card-title">BMI</div><div class="kpi-value">${fmt(bmi, 1)}</div><div class="kpi-sub">Goal: ${fmt(g.weight, 0)} lb</div></div>
@@ -1404,16 +1465,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <table>
               <thead><tr><th>Date</th><th class="num">Weight</th><th>Notes</th></tr></thead>
               <tbody data-result="weights">
-                ${tableWeights.slice(0, 40).map((w) => {
-                  const dk = localDayKey(new Date(w.measured_at), g.tz);
-                  return `
-                    <tr class="clickable-row" tabindex="0" data-inspect-day="${dk}">
-                      <td>${esc(formatDateTime(w.measured_at, g.tz))}</td>
-                      <td class="num"><strong>${fmt(w.weight_lb, 1)} lb</strong></td>
-                      <td class="muted">${esc(w.notes || "—")}</td>
-                    </tr>
-                  `;
-                }).join("")}
+                ${renderWeightRowsHtml(tableWeights, g.tz)}
               </tbody>
             </table>
           </div>
@@ -1422,23 +1474,11 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     `;
   }
 
-  function renderNutrition(d, target = $("view-nutrition")) {
-    const g = getGoals(d);
-    const totals = d.daily_totals || [];
-    const filteredTotals = filterByDays(totals, (r) => r.date, state.nutritionRange);
-    const avgCal = filteredTotals.length ? filteredTotals.reduce((a, b) => a + (num(b.calories) || 0), 0) / filteredTotals.length : null;
-    const avgPro = filteredTotals.length ? filteredTotals.reduce((a, b) => a + (num(b.protein_g) || 0), 0) / filteredTotals.length : null;
-    const proHitDays = g.protein ? filteredTotals.filter((r) => num(r.protein_g) >= g.protein).length : null;
-
-    const mealDays = Array.from(new Set((d.meals || []).map((m) => localDayKey(new Date(m.eaten_at), g.tz)))).sort().reverse();
-    if (!state.selectedMealDay || !mealDays.includes(state.selectedMealDay)) {
-      state.selectedMealDay = mealDays[0] || localDayKey(new Date(), g.tz);
-    }
-
+  function getVisibleMeals(d, g) {
     const q = state.mealSearch.trim().toLowerCase();
     const visibleMeals = q
       ? [...(d.meals || [])].reverse().filter((m) => `${m.item} ${m.meal_type || ""} ${m.notes || ""}`.toLowerCase().includes(q)).slice(0, 60)
-      : (d.meals || []).filter((m) => localDayKey(new Date(m.eaten_at), g.tz) === state.selectedMealDay);
+      : (d.meals || []).filter((m) => localDayKey(m.eaten_at, g.tz) === state.selectedMealDay);
 
     const daySum = visibleMeals.reduce(
       (acc, m) => ({
@@ -1450,6 +1490,57 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       }),
       { cal: 0, pro: 0, carb: 0, fat: 0, fib: 0 }
     );
+    return { q, visibleMeals, daySum };
+  }
+
+  function renderMealTotalsHtml(q, visibleMeals, daySum) {
+    return `${q ? `Matching ${visibleMeals.length} meals:` : "Day total:"} <strong>${fmt(daySum.cal)} kcal</strong> · P <strong>${fmt(daySum.pro)}g</strong> · C ${fmt(daySum.carb)}g · F ${fmt(daySum.fat)}g · Fiber ${fmt(daySum.fib)}g`;
+  }
+
+  function renderMealRowsHtml(visibleMeals, tz) {
+    return visibleMeals.map((m) => {
+      const dk = localDayKey(m.eaten_at, tz);
+      return `
+        <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(dk)}">
+          <td class="muted">${esc(formatDateTime(m.eaten_at, tz))}</td>
+          <td><span class="pill">${esc(m.meal_type || "meal")}</span></td>
+          <td>${esc(m.item)}${m.quantity ? ` <span class="muted">(${esc(m.quantity)})</span>` : ""}</td>
+          <td class="num"><strong>${fmt(m.calories)}</strong></td>
+          <td class="num">${fmt(m.protein_g)}g</td>
+          <td class="num">${fmt(m.carbs_g)}g</td>
+          <td class="num">${fmt(m.fat_g)}g</td>
+        </tr>
+      `;
+    }).join("") || `<tr><td colspan="7" class="muted">No matching meals.</td></tr>`;
+  }
+
+  function updateNutritionResults(d) {
+    const target = $("view-nutrition");
+    if (!target) return;
+    const g = getGoals(d);
+    const { q, visibleMeals, daySum } = getVisibleMeals(d, g);
+    const titleEl = target.querySelector('[data-result="meal-title"]');
+    const totalsEl = target.querySelector('[data-result="meal-totals"]');
+    const rowsEl = target.querySelector('[data-result="meals"]');
+    if (titleEl) titleEl.textContent = q ? `Meal Log (Search: "${state.mealSearch}")` : "Meal Log";
+    if (totalsEl) totalsEl.innerHTML = renderMealTotalsHtml(q, visibleMeals, daySum);
+    if (rowsEl) rowsEl.innerHTML = renderMealRowsHtml(visibleMeals, g.tz);
+  }
+
+  function renderNutrition(d, target = $("view-nutrition")) {
+    const g = getGoals(d);
+    const totals = d.daily_totals || [];
+    const filteredTotals = filterByDays(totals, (r) => r.date, state.nutritionRange, g.tz);
+    const avgCal = filteredTotals.length ? filteredTotals.reduce((a, b) => a + (num(b.calories) || 0), 0) / filteredTotals.length : null;
+    const avgPro = filteredTotals.length ? filteredTotals.reduce((a, b) => a + (num(b.protein_g) || 0), 0) / filteredTotals.length : null;
+    const proHitDays = g.protein ? filteredTotals.filter((r) => num(r.protein_g) >= g.protein).length : null;
+
+    const mealDays = Array.from(new Set((d.meals || []).map((m) => localDayKey(m.eaten_at, g.tz)).filter(Boolean))).sort().reverse();
+    if (!state.selectedMealDay || !mealDays.includes(state.selectedMealDay)) {
+      state.selectedMealDay = mealDays[0] || localDayKey(new Date(), g.tz);
+    }
+
+    const { q, visibleMeals, daySum } = getVisibleMeals(d, g);
 
     target.innerHTML = `
       <div class="stack">
@@ -1505,26 +1596,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             </div>
           </div>
           <div class="kpi-sub" data-result="meal-totals" style="margin-bottom:12px">
-            ${q ? `Matching ${visibleMeals.length} meals:` : "Day total:"} <strong>${fmt(daySum.cal)} kcal</strong> · P <strong>${fmt(daySum.pro)}g</strong> · C ${fmt(daySum.carb)}g · F ${fmt(daySum.fat)}g · Fiber ${fmt(daySum.fib)}g
+            ${renderMealTotalsHtml(q, visibleMeals, daySum)}
           </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Time</th><th>Meal</th><th>Item</th><th class="num">kcal</th><th class="num">P</th><th class="num">C</th><th class="num">F</th></tr></thead>
               <tbody data-result="meals">
-                ${visibleMeals.map((m) => {
-                  const dk = localDayKey(new Date(m.eaten_at), g.tz);
-                  return `
-                    <tr class="clickable-row" tabindex="0" data-inspect-day="${dk}">
-                      <td class="muted">${esc(formatDateTime(m.eaten_at, g.tz))}</td>
-                      <td><span class="pill">${esc(m.meal_type || "meal")}</span></td>
-                      <td>${esc(m.item)}${m.quantity ? ` <span class="muted">(${esc(m.quantity)})</span>` : ""}</td>
-                      <td class="num"><strong>${fmt(m.calories)}</strong></td>
-                      <td class="num">${fmt(m.protein_g)}g</td>
-                      <td class="num">${fmt(m.carbs_g)}g</td>
-                      <td class="num">${fmt(m.fat_g)}g</td>
-                    </tr>
-                  `;
-                }).join("") || `<tr><td colspan="7" class="muted">No matching meals.</td></tr>`}
+                ${renderMealRowsHtml(visibleMeals, g.tz)}
               </tbody>
             </table>
           </div>
@@ -1556,13 +1634,12 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   function renderGlp1(d) {
     const g = getGoals(d);
     const todayKey = localDayKey(new Date(), g.tz);
-    const nowMs = Date.now();
     const curveLabels = [];
     const curveVals = [];
     for (let offset = -28; offset <= 7; offset++) {
-      const t = nowMs + offset * 86400000;
-      curveLabels.push(localDayKey(new Date(t), g.tz));
-      curveVals.push(estimateGlp1Mg(d.doses, d.protocol, t));
+      const day = shiftDay(todayKey, offset);
+      curveLabels.push(day);
+      curveVals.push(estimateGlp1Mg(d.doses, d.protocol, snapshotTime(day, g.tz)));
     }
 
     const upcomingPlan = (d.dose_plan || []).filter((p) => String(p.planned_on).slice(0, 10) >= todayKey).slice(0, 8);
@@ -1593,7 +1670,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
                 <thead><tr><th>Date</th><th>Compound</th><th class="num">Dose</th><th>Site</th></tr></thead>
                 <tbody>
                   ${[...(d.doses || [])].reverse().map((dose) => `
-                    <tr class="clickable-row" tabindex="0" data-inspect-day="${localDayKey(new Date(dose.taken_at), g.tz)}">
+                    <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(localDayKey(dose.taken_at, g.tz))}">
                       <td>${esc(formatDateTime(dose.taken_at, g.tz))}</td>
                       <td>${esc(dose.compound)}</td>
                       <td class="num"><strong>${fmt(dose.dose_mg, 2)} mg</strong></td>
@@ -1655,7 +1732,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
                   <div>${esc(t.note || "Food thought logged")}</div>
                   <div class="kpi-sub">${esc(formatDateTime(t.thought_at, g.tz))}</div>
                 </div>
-                <span class="pill ${num(t.strength) >= 4 ? "rose" : "amber"}">Strength ${fmt(t.strength)}/5</span>
+                <span class="pill ${num(t.strength) >= 3 ? "rose" : "amber"}">Strength ${fmt(t.strength)}/3</span>
               </div>
             `).join("") || `<div class="empty-state">No food thoughts logged.</div>`}
           </div>
@@ -1677,9 +1754,46 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     `;
   }
 
+  function getFilteredWorkouts(d, g) {
+    const wq = state.workoutSearch.trim().toLowerCase();
+    return (d.workouts || []).filter((w) => {
+      if (state.workoutActivity !== "all" && w.activity !== state.workoutActivity) return false;
+      if (wq) {
+        const localDay = localDayKey(w.started_at, g.tz);
+        if (!`${w.activity} ${w.source || ""} ${w.started_at} ${localDay}`.toLowerCase().includes(wq)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderWorkoutRowsHtml(filteredWorkouts, tz) {
+    return filteredWorkouts.map((w) => `
+      <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(localDayKey(w.started_at, tz))}">
+        <td>${esc(formatDateTime(w.started_at, tz))}</td>
+        <td><strong>${esc(w.activity)}</strong></td>
+        <td class="num">${fmt(w.duration_min, 0)} min</td>
+        <td class="num">${num(w.distance_mi) ? `${fmt(w.distance_mi, 2)} mi` : "—"}</td>
+        <td class="num">${fmt(w.active_kcal, 0)}</td>
+        <td class="num">${fmt(w.avg_hr, 0)}</td>
+        <td class="muted">${esc(w.source || "—")}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="7" class="muted">No matching workouts.</td></tr>`;
+  }
+
+  function updateWorkoutResults(d) {
+    const target = $("view-health");
+    if (!target) return;
+    const g = getGoals(d);
+    const filteredWorkouts = getFilteredWorkouts(d, g);
+    const countEl = target.querySelector('[data-result="workout-count"]');
+    const rowsEl = target.querySelector('[data-result="workouts"]');
+    if (countEl) countEl.textContent = `Workouts (${filteredWorkouts.length} shown of ${fmt(d.workout_count)} total)`;
+    if (rowsEl) rowsEl.innerHTML = renderWorkoutRowsHtml(filteredWorkouts, g.tz);
+  }
+
   function renderHealth(d, target = $("view-health")) {
     const g = getGoals(d);
-    const rows = filterByDays(d.daily_health || [], (r) => r.day, state.healthRange);
+    const rows = filterByDays(d.daily_health || [], (r) => r.day, state.healthRange, g.tz);
     const labels = rows.map((r) => String(r.day).slice(0, 10));
 
     const hm = d.health_metrics || {};
@@ -1698,12 +1812,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
 
     const latestStages = ["sleep_deep_min", "sleep_rem_min", "sleep_core_min", "sleep_awake_min"].map((k) => latestMetric(hm, k));
     const activities = Array.from(new Set((d.workouts || []).map((w) => w.activity).filter(Boolean))).sort();
-    const wq = state.workoutSearch.trim().toLowerCase();
-    const filteredWorkouts = (d.workouts || []).filter((w) => {
-      if (state.workoutActivity !== "all" && w.activity !== state.workoutActivity) return false;
-      if (wq && !`${w.activity} ${w.source || ""} ${w.started_at}`.toLowerCase().includes(wq)) return false;
-      return true;
-    });
+    const filteredWorkouts = getFilteredWorkouts(d, g);
 
     target.innerHTML = `
       <div class="stack">
@@ -1785,17 +1894,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
             <table>
               <thead><tr><th>Date</th><th>Activity</th><th class="num">Duration</th><th class="num">Distance</th><th class="num">Active kcal</th><th class="num">Avg HR</th><th>Source</th></tr></thead>
               <tbody data-result="workouts">
-                ${filteredWorkouts.map((w) => `
-                  <tr class="clickable-row" tabindex="0" data-inspect-day="${localDayKey(new Date(w.started_at), g.tz)}">
-                    <td>${esc(formatDateTime(w.started_at, g.tz))}</td>
-                    <td><strong>${esc(w.activity)}</strong></td>
-                    <td class="num">${fmt(w.duration_min, 0)} min</td>
-                    <td class="num">${num(w.distance_mi) ? `${fmt(w.distance_mi, 2)} mi` : "—"}</td>
-                    <td class="num">${fmt(w.active_kcal, 0)}</td>
-                    <td class="num">${fmt(w.avg_hr, 0)}</td>
-                    <td class="muted">${esc(w.source || "—")}</td>
-                  </tr>
-                `).join("") || `<tr><td colspan="7" class="muted">No matching workouts.</td></tr>`}
+                ${renderWorkoutRowsHtml(filteredWorkouts, g.tz)}
               </tbody>
             </table>
           </div>
@@ -1836,10 +1935,11 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   // Keep native selects and text inputs mounted while their results change.
   function updateResults(render, view) {
     const target = $("view-" + view);
+    if (!target) return;
     const staged = document.createElement("div");
     render(state.dashboard, staged);
     for (const result of staged.querySelectorAll("[data-result]")) {
-      target.querySelector(`[data-result="${result.dataset.result}"]`).replaceWith(result);
+      target.querySelector(`[data-result="${result.dataset.result}"]`)?.replaceWith(result);
     }
     attachChartInteractions();
   }
@@ -1968,14 +2068,35 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
   $("passcode-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     showAuthError("");
+    const passcode = $("passcode-input").value.trim();
+    if (!passcode) {
+      showAuthError("Please enter your passcode.");
+      $("passcode-input").focus();
+      return;
+    }
     const btn = $("passcode-submit");
     btn.disabled = true;
     try {
-      const passcode = $("passcode-input").value.trim();
-      const remember = $("remember-passcode").checked;
-      state.auth = { mode: "passcode", passcode, remember };
-      saveSession(state.auth, remember);
-      await loadAndShowApp();
+      const candidateAuth = { mode: "passcode", passcode, remember: false };
+      const { data, etag } = await fetchDashboardPayload(candidateAuth);
+      ++loadGeneration;
+      state.auth = candidateAuth;
+      saveSession(state.auth, false);
+      state.dashboard = data;
+      state.dashboardEtag = etag;
+      $("auth-screen").classList.add("hidden");
+      $("app-shell").classList.remove("hidden");
+      $("inspect-today-btn").disabled = false;
+      $("refresh-btn").disabled = false;
+      showBanner("");
+      state.activeView = routeFromHash();
+      renderAll();
+    } catch (err) {
+      if (err.message === "unauthorized") {
+        showAuthError("Invalid passcode. Please try again.");
+      } else {
+        showAuthError("Couldn’t verify passcode right now. Please try again.");
+      }
     } finally {
       btn.disabled = false;
     }
@@ -2142,7 +2263,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       state.selectedMealDay = e.target.value;
       state.mealSearch = "";
       $("meal-search").value = "";
-      updateResults(renderNutrition, "nutrition");
+      updateNutritionResults(state.dashboard);
     } else if (e.target.id === "compare-preset") {
       if (e.target.value) {
         const [left, right] = e.target.value.split("/");
@@ -2154,7 +2275,7 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
       setComparison($("compare-a").value, $("compare-b").value);
     } else if (e.target.id === "workout-activity-select") {
       state.workoutActivity = e.target.value;
-      updateResults(renderHealth, "health");
+      updateWorkoutResults(state.dashboard);
     }
   });
 
@@ -2162,13 +2283,13 @@ import { localDayKey, shiftDay, snapshotTime, readAccountSession } from "./dashb
     if (!state.dashboard) return;
     if (e.target.id === "meal-search") {
       state.mealSearch = e.target.value;
-      updateResults(renderNutrition, "nutrition");
+      updateNutritionResults(state.dashboard);
     } else if (e.target.id === "workout-search") {
       state.workoutSearch = e.target.value;
-      updateResults(renderHealth, "health");
+      updateWorkoutResults(state.dashboard);
     } else if (e.target.id === "weight-search") {
       state.weightSearch = e.target.value;
-      updateResults(renderWeight, "weight");
+      updateWeightResults(state.dashboard);
     }
   });
 
