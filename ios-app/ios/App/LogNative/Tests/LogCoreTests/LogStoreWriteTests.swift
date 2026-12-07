@@ -190,6 +190,8 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertNotNil(p0["measured_at"] as? String)
         let p1 = try XCTUnwrap(items[1]["payload"] as? [String: Any])
         XCTAssertNotNil(p1["taken_at"] as? String)
+        let key = try XCTUnwrap(p1["request_id"] as? String)
+        XCTAssertNotNil(UUID(uuidString: key))
 
         // Startup restore reads pending.json so pendingCount is accurate before any refresh runs.
         store.reloadPendingCount()
