@@ -83,9 +83,18 @@ private struct LockScreenHunger: View {
                 }
                 Spacer(minLength: 8)
                 stat(state.caloriesLeft.map { "\($0)" } ?? "—", "kcal left")
-                if let level = state.levelMg {
+                if state.drugAmounts == nil, let level = state.levelMg {
                     stat(String(format: "%.1f", level), "mg level")
                 }
+            }
+            if let amounts = state.drugAmounts, !amounts.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(amounts, id: \.name) { drug in
+                        let mg = drug.mg > 0 && drug.mg < 0.01 ? "<0.01" : String(format: "%.2f", drug.mg)
+                        Text("\(drug.name) · est. \(mg) mg").monospacedDigit()
+                    }
+                }
+                .font(.caption).foregroundStyle(.white)
             }
             HungerTimeline(thoughts: state.thoughts, height: 22)
             LogButtons(compact: false)

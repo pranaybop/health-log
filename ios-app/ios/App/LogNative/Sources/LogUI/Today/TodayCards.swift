@@ -389,15 +389,15 @@ struct TodayMedSummary: View {
     @State private var editing = false
 
     var body: some View {
-        let d = m.d
-        let level = Analytics.remaining(at: m.now, doses: d.doses, protocols: d.protocols)
+        let d = store.medicationDashboard ?? m.d
+        let levels = Analytics.compoundLevels(d, at: m.now)
         let last = d.doses.last(where: { $0.skipped != true })
         LogCard("Medication") {
             TodayLink("Details") { TodayTabs.select(1) }
         } content: {
-            let peak = TodayHeroMetrics.drugPeakReference(d: d, current: level, refTime: m.now)
-            MedLevel(level: level, detail: "Estimated in your system now, from a half-life model")
-            if level > 0.04, peak > 0 {
+            MedLevel(levels: levels, at: m.now, detail: "Estimated in your system now, from a half-life model")
+            if levels.count == 1, let level = levels.first?.amount(at: m.now), level > 0.04 {
+                let peak = TodayHeroMetrics.drugPeakReference(d: d, current: level, refTime: m.now)
                 let share = min(1, level / peak)
                 SegmentedMeterBar(
                     share: share,
@@ -461,7 +461,7 @@ struct TodayDayMeds: View {
             let that = d.doses.filter { $0.takenDate.map(LogTime.dayKey) == m.key }
             let at = min(m.now, LogTime.noon(m.key).addingTimeInterval(9 * 3600))
             LogCard("Medication") {
-                MedLevel(level: Analytics.remaining(at: at, doses: d.doses, protocols: d.protocols), detail: "Estimated in your system at 9 PM that day")
+                MedLevel(levels: Analytics.compoundLevels(d, at: at), at: at, detail: "Estimated in your system at 9 PM that day")
                 TodayProps(rows: [("Dose that day", that.isEmpty ? "None" : that.map(Self.doseText).joined(separator: "; "))])
             }
         }
@@ -475,24 +475,19 @@ struct TodayDayMeds: View {
 }
 
 private struct MedLevel: View {
-    let level: Double
+    let levels: [CompoundLevels]
+    let at: Date
     let detail: String
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 40
-
-    init(level: Double, detail: String) {
-        self.level = level
-        self.detail = detail
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(Fmt.num(level, 2)).font(.logNumber(min(size, 56), weight: .semibold)).foregroundStyle(LogColor.ink)
-                Text("mg").font(.logNumber(18, weight: .semibold)).foregroundStyle(LogColor.ink2)
+        VStack(alignment: .leading, spacing: 6) {
+            if levels.isEmpty { EmptyNote("No logged doses yet.") }
+            ForEach(levels) { drug in
+                LabeledContent(drug.name, value: drug.amountText(at: at))
+                    .font(.headline.monospacedDigit())
             }
-            Text(detail).font(.footnote).foregroundStyle(LogColor.ink2)
+            if !levels.isEmpty { Text(detail).font(.footnote).foregroundStyle(LogColor.ink2) }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

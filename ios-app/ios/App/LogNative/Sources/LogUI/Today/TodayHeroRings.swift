@@ -108,10 +108,15 @@ struct TodayHeroMetrics {
 
         // 4. Drug level ring (estimated mg remaining on this day relative to recent peak)
         let refTime = m.isToday ? m.now : LogTime.noon(m.key).addingTimeInterval(6 * 3600)
-        let level = Analytics.remaining(at: refTime, doses: m.d.doses, protocols: m.d.protocols)
-        let peak = drugPeakReference(d: m.d, current: level, refTime: refTime)
+        let levels = Analytics.compoundLevels(m.d, at: refTime)
+        let level = levels.first?.amount(at: refTime) ?? 0
         let drugItem: RingItem
-        if level > 0.04 {
+        if levels.count > 1 {
+            let names = levels.map { "\($0.name) \($0.amountText(at: refTime))" }.joined(separator: ", ")
+            drugItem = RingItem(label: "Est. medication", primary: String(levels.count), unit: "drugs",
+                                fill: 0, accessibilityValue: names)
+        } else if level > 0.04 {
+            let peak = drugPeakReference(d: m.d, current: level, refTime: refTime)
             let fill = peak > 0 ? max(0.05, min(1, level / peak)) : 0
             drugItem = RingItem(
                 label: "Drug",

@@ -66,7 +66,7 @@ struct TodaySummaryModel: Equatable {
 
     static func make(_ m: TodayModel, readiness: Readiness.Day?, updatedAt: Date?) -> TodaySummaryModel {
         let refTime = m.isToday ? m.now : LogTime.noon(m.key).addingTimeInterval(6 * 3600)
-        let drugMg = Analytics.remaining(at: refTime, doses: m.d.doses, protocols: m.d.protocols)
+        let levels = Analytics.compoundLevels(m.d, at: refTime)
         let night = Analytics.nightKey(m.d, view: m.key, now: m.now)
         let sleepH = Analytics.sleepHours(m.d, on: night)
 
@@ -106,13 +106,14 @@ struct TodaySummaryModel: Equatable {
             lines.append("Log food, weigh-ins, or sync Apple Health to build your daily brief.")
         }
 
-        if drugMg > 0.04 {
+        if !levels.isEmpty {
+            let amounts = levels.map { "\($0.name) \($0.amountText(at: refTime))" }.joined(separator: ", ")
             if let plan = Analytics.nextPlanned(m.d, now: m.now), m.isToday {
                 let days = LogTime.daysUntil(LogTime.noon(plan.plannedOn), now: m.now)
                 let timing = days <= 0 ? "next dose due" : "next dose \(TodayText.daysWord(days))"
-                lines.append("Estimated drug level is \(Fmt.num(drugMg, 1)) mg (\(timing)).")
+                lines.append("Estimated remaining: \(amounts) (\(timing)).")
             } else {
-                lines.append("Estimated drug level: \(Fmt.num(drugMg, 1)) mg.")
+                lines.append("Estimated remaining: \(amounts).")
             }
         } else if let cal = m.totals?.calories, let target = m.targets.calories, target > 0 {
             let left = target - cal
