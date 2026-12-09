@@ -144,13 +144,13 @@ public enum LogAPI {
 
     static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
-    /// Replace the Apple Health meals (MyFitnessPal) for a window of days with `payload["meals"]`.
+    /// Merge visible Apple Health meals. PATCH requires a server that supports non-destructive sync.
     @discardableResult
     public static func syncHealthMeals(_ payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: healthMealsURL)
-            req.httpMethod = "POST"
+            req.httpMethod = "PATCH"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             authorize(&req, cred)
             req.httpBody = body
