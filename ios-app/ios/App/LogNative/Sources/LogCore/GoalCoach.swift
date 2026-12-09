@@ -62,13 +62,13 @@ public enum GoalCoach {
     public static let disagreeLb = 0.75
 
     public static func weeklyCheckin(_ d: Dashboard, points: [WeightPoint], currentTarget: Double?, now: Date) -> WeeklyCheckin? {
-        guard let last = points.last, let plan = CaloriePlan.make(d, currentLb: last.lb, now: now) else { return nil }
+        guard let last = points.last, let plan = CaloriePlan.make(d, currentLb: last.trend, now: now) else { return nil }
         let thisMonday = LogTime.monday(LogTime.today(now))
         let week = LogTime.shift(thisMonday, -7)
         let days = d.dailyTotals.filter { $0.date >= week && $0.date < thisMonday && ($0.calories ?? 0) >= 800 }
         let intake = days.count >= CaloriePlan.minDays ? Analytics.mean(days.compactMap(\.calories)) : nil
-        let from = LogTime.noon(week).addingTimeInterval(-12 * 3600)
-        let to = LogTime.noon(thisMonday).addingTimeInterval(-12 * 3600)
+        let from = LogTime.startOfDay(week)
+        let to = LogTime.startOfDay(thisMonday)
         var scale: Double?
         if let a = Analytics.trend(at: from, in: points), let b = Analytics.trend(at: to, in: points),
            points.contains(where: { $0.at >= from && $0.at < to }) {

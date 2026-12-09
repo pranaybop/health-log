@@ -12,7 +12,7 @@ import LogCore
 struct TodayTargetCoach: View {
     let m: TodayModel
     let targets: TodayTargets
-    let use: (_ calories: Int?, _ protein: Int?) async -> Void
+    let use: (_ calories: Int?, _ protein: Int?) async -> Bool
     @AppStorage("log.weeklyCheckin.done") private var doneWeek = ""
     @State private var busy = false
 
@@ -43,10 +43,11 @@ struct TodayTargetCoach: View {
             HStack(spacing: 10) {
                 if calories != nil || protein != nil {
                     Button(busy ? "Saving…" : useTitle(calories, protein)) {
+                        guard !busy else { return }
                         busy = true
                         Task {
-                            await use(calories, protein)
-                            if let week { doneWeek = week }
+                            let ok = await use(calories, protein)
+                            if ok, let week { doneWeek = week }
                             busy = false
                         }
                     }

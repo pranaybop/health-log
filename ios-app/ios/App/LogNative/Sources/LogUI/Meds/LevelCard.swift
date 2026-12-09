@@ -6,10 +6,12 @@ import LogCore
 /// with the weight line over the same window and a day-by-day readout.
 struct MLLevelCard: View {
     let data: Dashboard
+    var now: Date? = nil
 
     @State private var range: LevelRange = .month
     @State private var showWeight = true
     @State private var picked: Date?
+    @State private var snapshot: ChartSnapshot?
 
     private enum LevelRange: Int, CaseIterable, Identifiable {
         case week = 7, month = 30, quarter = 90, long = 120
@@ -18,41 +20,136 @@ struct MLLevelCard: View {
         var days: Double { Double(rawValue) }
     }
 
-    var body: some View {
-        if let lp = Analytics.levelPoints(data) {
-            chartCard(lp)
-        } else {
-            LogCard("Drug level") { EmptyNote("No doses to chart yet.") }
-        }
+    private struct ShotPeak: Identifiable {
+        let id: Int
+        let shot: Shot
+        let peak: Double
     }
 
-    private func chartCard(_ lp: LevelPoints) -> some View {
-        let now = Date()
-        let windowStart = now.addingTimeInterval(-range.days * 86400)
-        let points = lp.logged.filter { $0.t >= windowStart && $0.t <= now }
+    private struct ChartSnapshot {
+        let now: Date
+        let windowStart: Date
+        let windowEnd: Date
+        let points: [LevelSample]
+        let tail: [LevelSample]
+        let hasPlanned: Bool
+        let allShots: [Shot]
+        let shotPeaks: [ShotPeak]
+        let allWeights: [WeightPoint]
+        let ceiling: Double
+        let doseByDay: [String: Dose]
+        let troughText: String?
+        let compoundName: String
+        let caption: String
+    }
+
+    private var cacheFingerprint: Int {
+        var h = Hasher()
+        h.combine(range)
+        h.combine(now)
+        for d in data.doses {
+            h.combine(d.id)
+            h.combine(d.takenAt)
+            h.combine(d.doseMg)
+            h.combine(d.skipped)
+            h.combine(d.compound)
+        }
+        for w in data.weights {
+            h.combine(w.id)
+            h.combine(w.weightLb)
+            h.combine(w.measuredAt)
+        }
+        for p in data.protocols {
+            h.combine(p.id)
+            h.combine(p.halfLifeHours)
+        }
+        for dp in data.dosePlan {
+            h.combine(dp)
+        }
+        return h.finalize()
+    }
+
+    var body: some View {
+        Group {
+            if let snap = snapshot {
+                chartCard(snap)
+            } else {
+                LogCard("Drug level") { EmptyNote("No doses to chart yet.") }
+            }
+        }
+        .onAppear { rebuild() }
+        .onChange(of: cacheFingerprint) { _, _ in rebuild() }
+    }
+
+    private func rebuild() {
+        let refNow = now ?? Date()
+        guard let lp = Analytics.levelPoints(data, now: refNow) else {
+            snapshot = nil
+            return
+        }
+        let windowStart = refNow.addingTimeInterval(-range.days * 86400)
+        let points = lp.logged.filter { $0.t >= windowStart && $0.t <= refNow }
         let nextDose = lp.next
-        let windowEnd = max(now, nextDose ?? now)
-        let shots = Analytics.realShots(data.doses).filter { $0.at >= windowStart }
-        let weights = showWeight ? Analytics.smoothWeights(data).filter { $0.at >= windowStart } : []
+        let windowEnd = max(refNow, nextDose ?? refNow)
+        let allShots = Analytics.realShots(data.doses)
+        let windowShots = allShots.filter { $0.at >= windowStart }
+        let shotPeaks = windowShots.enumerated().map { idx, s in
+            ShotPeak(id: idx, shot: s, peak: Analytics.remaining(at: s.at.addingTimeInterval(1), shots: allShots, protocols: data.protocols))
+        }
+        let allWeights = Analytics.smoothWeights(data).filter { $0.at >= windowStart }
         let topV = max(points.map(\.v).max() ?? 1, lp.withNext.map(\.v).max() ?? 1, 0.5)
         let ceiling = max(topV * 1.12, 0.6)
-        let selected = picked ?? now
-        let key = LogTime.dayKey(selected)
-        let levelAt = Analytics.remaining(at: selected, doses: data.doses, protocols: data.protocols)
-        let doseToday = data.doses.first { d in
-            d.skipped != true && d.takenDate.map { LogTime.dayKey($0) == key } == true
-        }
-        let wLo = weights.map(\.lb).min()
-        let wHi = weights.map(\.lb).max()
         let tail = lp.withNext.filter { p in
-            guard let last = shots.last else { return false }
+            guard let last = windowShots.last else { return false }
             return p.t >= last.at && p.t <= windowEnd
         }
         let hasPlanned = nextDose != nil && zip(lp.withNext, lp.logged).contains { abs($0.v - $1.v) > 0.01 }
+        var doseByDay: [String: Dose] = [:]
+        for d in data.doses where d.skipped != true {
+            if let taken = d.takenDate {
+                let k = LogTime.dayKey(taken)
+                if doseByDay[k] == nil { doseByDay[k] = d }
+            }
+        }
+        let trough: String? = nextDose.map { next in
+            let at = Analytics.remaining(at: next.addingTimeInterval(-1), shots: allShots, protocols: data.protocols)
+            return "~\(Fmt.num(at, 1)) mg by \(LogTime.weekdayDate(next))'s dose."
+        }
+        snapshot = ChartSnapshot(
+            now: refNow,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            points: points,
+            tail: tail,
+            hasPlanned: hasPlanned,
+            allShots: allShots,
+            shotPeaks: shotPeaks,
+            allWeights: allWeights,
+            ceiling: ceiling,
+            doseByDay: doseByDay,
+            troughText: trough,
+            compoundName: compoundName,
+            caption: caption
+        )
+    }
+
+    private func chartCard(_ snap: ChartSnapshot) -> some View {
+        let now = snap.now
+        let windowStart = snap.windowStart
+        let windowEnd = snap.windowEnd
+        let points = snap.points
+        let weights = showWeight ? snap.allWeights : []
+        let ceiling = snap.ceiling
+        let selected = picked ?? now
+        let key = LogTime.dayKey(selected)
+        let levelAt = Analytics.remaining(at: selected, shots: snap.allShots, protocols: data.protocols)
+        let doseToday = snap.doseByDay[key]
+        let wLo = weights.map(\.lb).min()
+        let wHi = weights.map(\.lb).max()
 
         return LogCard("Drug level") {
             rangePills
-            dayReadout(selected, level: levelAt, dose: doseToday)
+            dayReadout(selected, level: levelAt, dose: doseToday, now: now)
             Chart {
                 ForEach(points) { p in
                     AreaMark(x: .value("Time", p.t), yStart: .value("Base", 0.0), yEnd: .value("mg", p.v))
@@ -64,8 +161,8 @@ struct MLLevelCard: View {
                         .foregroundStyle(LogColor.s3)
                         .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                 }
-                if hasPlanned {
-                    ForEach(tail) { p in
+                if snap.hasPlanned {
+                    ForEach(snap.tail) { p in
                         LineMark(x: .value("Time", p.t), y: .value("mg", p.v), series: .value("Series", "Planned"))
                             .foregroundStyle(LogColor.s3)
                             .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
@@ -78,11 +175,11 @@ struct MLLevelCard: View {
                             .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     }
                 }
-                ForEach(Array(shots.enumerated()), id: \.offset) { _, s in
-                    PointMark(x: .value("Shot", s.at), y: .value("mg", levelAfterShot(s)))
+                ForEach(snap.shotPeaks) { item in
+                    PointMark(x: .value("Shot", item.shot.at), y: .value("mg", item.peak))
                         .foregroundStyle(LogColor.surface)
                         .symbolSize(52)
-                    PointMark(x: .value("Shot", s.at), y: .value("mg", levelAfterShot(s)))
+                    PointMark(x: .value("Shot", item.shot.at), y: .value("mg", item.peak))
                         .foregroundStyle(LogColor.s3)
                         .symbolSize(26)
                 }
@@ -133,7 +230,7 @@ struct MLLevelCard: View {
             .accessibilityLabel("Estimated drug level over time")
             .accessibilityValue("\(Fmt.num(levelAt, 2)) mg on \(MLFmt.day(selected))")
             HStack(spacing: 14) {
-                MLLegendLine(color: LogColor.s3, dashed: false, label: compoundName)
+                MLLegendLine(color: LogColor.s3, dashed: false, label: snap.compoundName)
                 if showWeight, wLo != nil { MLLegendLine(color: LogColor.good, dashed: false, label: "Weight") }
                 Spacer(minLength: 0)
                 Toggle("Weight", isOn: $showWeight)
@@ -141,10 +238,10 @@ struct MLLevelCard: View {
                     .tint(LogColor.good)
                     .accessibilityLabel("Show weight")
             }
-            if let trough = troughText(next: nextDose, data: data) {
+            if let trough = snap.troughText {
                 Caption(trough)
             }
-            Caption(caption)
+            Caption(snap.caption)
         }
     }
 
@@ -168,9 +265,9 @@ struct MLLevelCard: View {
         .padding(.bottom, 4)
     }
 
-    private func dayReadout(_ day: Date, level: Double, dose: Dose?) -> some View {
+    private func dayReadout(_ day: Date, level: Double, dose: Dose?, now: Date) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            stepButton(-1, label: "Previous day")
+            stepButton(-1, label: "Previous day", now: now)
             VStack(alignment: .leading, spacing: 3) {
                 Text(MLFmt.day(day)).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -183,17 +280,17 @@ struct MLLevelCard: View {
                 }
             }
             Spacer(minLength: 0)
-            stepButton(1, label: "Next day")
+            stepButton(1, label: "Next day", now: now)
         }
         .padding(.bottom, 2)
     }
 
-    private func stepButton(_ delta: Int, label: String) -> some View {
+    private func stepButton(_ delta: Int, label: String, now: Date) -> some View {
         Button {
-            let base = picked ?? Date()
+            let base = picked ?? now
             let next = LogTime.noon(LogTime.shift(LogTime.dayKey(base), delta))
-            let floor = Date().addingTimeInterval(-range.days * 86400)
-            picked = min(max(next, floor), Date())
+            let floor = now.addingTimeInterval(-range.days * 86400)
+            picked = min(max(next, floor), now)
         } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.footnote.weight(.semibold))
@@ -205,11 +302,6 @@ struct MLLevelCard: View {
         .accessibilityLabel(label)
     }
 
-    /// The level just after a shot, so the dot sits on the peak instead of before it.
-    private func levelAfterShot(_ s: Shot) -> Double {
-        Analytics.remaining(at: s.at.addingTimeInterval(1), shots: Analytics.realShots(data.doses), protocols: data.protocols)
-    }
-
     /// Weight drawn on the level axis: the low end sits near the bottom, the high end near the top.
     private func weightY(_ lb: Double, lo: Double?, hi: Double?, ceiling: Double) -> Double {
         guard let lo, let hi, hi > lo else { return ceiling * 0.45 }
@@ -219,12 +311,6 @@ struct MLLevelCard: View {
     private var compoundName: String {
         let name = (data.doses.last { $0.skipped != true }?.compound ?? LogTime.journeyName).lowercased()
         return MLFmt.cap(name)
-    }
-
-    private func troughText(next: Date?, data: Dashboard) -> String? {
-        guard let next else { return nil }
-        let at = Analytics.remaining(at: next.addingTimeInterval(-1), doses: data.doses, protocols: data.protocols)
-        return "~\(Fmt.num(at, 1)) mg by \(LogTime.weekdayDate(next))'s dose."
     }
 
     private var caption: String {

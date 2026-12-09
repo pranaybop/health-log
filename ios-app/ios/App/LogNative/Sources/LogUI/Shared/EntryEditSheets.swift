@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 // Edit and delete sheets for weigh-ins and meals, plus compact delete lists for food thoughts,
@@ -55,11 +56,18 @@ struct WeightEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit weigh-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
             }
             .confirmationDialog("Delete this weigh-in?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
@@ -81,9 +89,8 @@ struct WeightEditSheet: View {
             "id": id,
             "weight_lb": w,
             "measured_at": MLTime.iso(min(measuredAt, Date())),
+            "notes": notes.trimmingCharacters(in: .whitespacesAndNewlines),
         ]
-        let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !n.isEmpty { payload["notes"] = n }
         busy = true
         message = nil
         Task {
@@ -189,11 +196,18 @@ struct MealEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
             }
             .confirmationDialog("Delete this meal?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
@@ -215,16 +229,13 @@ struct MealEditSheet: View {
             "id": id,
             "item": name,
             "eaten_at": MLTime.iso(min(eatenAt, Date())),
+            "quantity": quantity.trimmingCharacters(in: .whitespacesAndNewlines),
+            "meal_type": mealType,
+            "notes": notes.trimmingCharacters(in: .whitespacesAndNewlines),
         ]
-        let q = quantity.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !q.isEmpty { payload["quantity"] = q }
-        if !mealType.isEmpty { payload["meal_type"] = mealType }
         for (k, raw) in [("calories", calories), ("protein_g", protein), ("carbs_g", carbs), ("fat_g", fat), ("fiber_g", fiber)] {
-            let v = MLNum.text(raw)
-            if !v.isEmpty { payload[k] = v }
+            payload[k] = MLNum.text(raw)
         }
-        let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !n.isEmpty { payload["notes"] = n }
         busy = true
         message = nil
         Task {

@@ -21,10 +21,59 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(m.fromLogs ?? 0, 2752.48289729689, accuracy: 1e-4)
     }
 
+    private func weighIns(_ items: [(String, Double)]) -> String {
+        items.enumerated().map { i, w in
+            #"{"id":"w\#(i)","measured_at":"\#(w.0)T08:00:00-06:00","weight_lb":\#(w.1)}"#
+        }.joined(separator: ",")
+    }
+
+    private func days(from: String, count: Int) -> [String] {
+        (0..<count).map { LogTime.shift(from, $0) }
+    }
+
+    /// Weigh-ins resume after months off: the old weight is not spread over 28 days.
+    func testTrendRateAfterGapUsesTheDaysItCovers() throws {
+        let old = days(from: "2026-06-01", count: 10).map { ($0, 250.0) }
+        let short = days(from: "2026-11-15", count: 10).map { ($0, 230.0) }
+        let d1 = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + short))]}"#.utf8))
+        XCTAssertNil(Analytics.trendRate(Analytics.smoothWeights(d1), days: 28), "9 days back is too short to call a rate")
+
+        let resumed = days(from: "2026-11-01", count: 24).enumerated().map { ($0.element, 230.0 - Double($0.offset) * 0.2) }
+        let d2 = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + resumed))]}"#.utf8))
+        let sm = Analytics.smoothWeights(d2)
+        let rate = try XCTUnwrap(Analytics.trendRate(sm, days: 28))
+        XCTAssertLessThan(abs(rate), 2, "a resumed log must not read as a 5 lb/week loss")
+    }
+
+    func testMaintenanceAfterGapStaysBelievable() throws {
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let old = days(from: "2026-06-01", count: 10).map { ($0, 250.0) }
+        let resumed = days(from: "2026-11-08", count: 16).map { ($0, 230.0) }
+        let food = days(from: "2026-10-27", count: 28).map { #"{"date":"\#($0)","calories":2000}"# }.joined(separator: ",")
+        let d = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(old + resumed))],"daily_totals":[\#(food)]}"#.utf8))
+        let m = T.maintenance(d, now: now)
+        // Steady weight on 2,000 a day: maintenance is about 2,000, not 2,000 + 20 lb / 28 days.
+        let est = try XCTUnwrap(m.fromLogs)
+        XCTAssertEqual(est, 2000, accuracy: 150)
+    }
+
+    func testImplausibleLogEstimateFallsBackToWatchBurn() throws {
+        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let gain = days(from: "2026-10-20", count: 35).enumerated().map { ($0.element, 200.0 + Double($0.offset) * 0.7) }
+        let window = days(from: "2026-10-27", count: 28)
+        let food = window.map { #"{"date":"\#($0)","calories":1500}"# }.joined(separator: ",")
+        let burn = window.map { #"["\#($0)",2500]"# }.joined(separator: ",")
+        let d = try Dashboard.decode(Data(#"{"weights":[\#(weighIns(gain))],"daily_totals":[\#(food)],"health_metrics":{"total_kcal":[\#(burn)]}}"#.utf8))
+        let m = T.maintenance(d, now: now)
+        // Water gain makes intake − change negative; that's not a maintenance, so use the Watch.
+        XCTAssertNil(m.fromLogs)
+        XCTAssertEqual(m.best ?? 0, 2500, accuracy: 1e-9)
+    }
+
     func testStallCheck() {
         let s = T.stallCheck(d, now: now)
         XCTAssertTrue(s.ready)
-        XCTAssertEqual(s.summary, "No stall — weight moved -7.8 lb over the last 3 weeks (-3.0 lb/week).")
+        XCTAssertEqual(s.summary, "No stall — weight moved -6.2 lb over the last 3 weeks (-2.4 lb/week).")
         XCTAssertEqual(s.changed, [
             "2.0 mg tirzepatide on Nov 8; 2.0 mg tirzepatide on Nov 15; 3.0 mg tirzepatide on Nov 22",
             "15 food days logged, averaging 2,037 calories.",
@@ -143,5 +192,51 @@ final class TrendsTests: XCTestCase {
     private static func board(start: Double, weights: [(String, Double)]) throws -> Dashboard {
         let rows = weights.map { #"{"measured_at":"\#($0.0)","weight_lb":\#($0.1)}"# }.joined(separator: ",")
         return try Dashboard.decode(Data(#"{"profile":{"start_weight_lb":\#(start)},"weights":[\#(rows)]}"#.utf8))
+    }
+
+    func testLevelModelShareClampedOnStepDown() throws {
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-01T12:00:00-06:00","compound":"tirzepatide","dose_mg":10.0},
+            {"taken_at":"2026-11-08T12:00:00-06:00","compound":"tirzepatide","dose_mg":2.5}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        let model = T.LevelModel(dd)
+        let share = try XCTUnwrap(model.share(at: LogTime.parse("2026-11-08T13:00:00-06:00")!))
+        XCTAssertLessThanOrEqual(share, 1.0)
+        XCTAssertGreaterThanOrEqual(share, 0.0)
+    }
+
+    func testWhoopDoseRecoveryIgnoresSkippedDoses() throws {
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-01T12:00:00-06:00","compound":"tirzepatide","dose_mg":2.5,"skipped":true}
+          ],
+         "daily_health":[
+            {"day":"2026-11-01","resting_hr":70,"hrv_ms":40},
+            {"day":"2026-11-05","resting_hr":60,"hrv_ms":55}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        XCTAssertNil(WhoopAnalytics.doseRecovery(dashboard: dd))
+    }
+
+    func testDataDigestFiltersByLocalDayKeyNotUTCPrefix() throws {
+        // 2026-11-11T03:00:00Z is 2026-11-10 21:00 CST.
+        // With compact size (14 days ending 2026-11-24), `from` is 2026-11-11.
+        // The local day key is 2026-11-10 (< from), so it must be excluded.
+        let json = """
+        {"doses":[
+            {"taken_at":"2026-11-11T03:00:00Z","compound":"tirzepatide","dose_mg":2.5}
+          ],
+         "workouts":[
+            {"started_at":"2026-11-11T03:00:00Z","activity":"Running","duration_min":30}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        let digest = DataDigest.make(dd, now: LogTime.parse("2026-11-24T12:00:00-06:00")!, size: .compact)
+        XCTAssertFalse(digest.contains("Doses (date|compound|mg|site|skipped):"))
+        XCTAssertFalse(digest.contains("Workouts (day|activity|min|mi|avg_hr):"))
     }
 }

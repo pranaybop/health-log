@@ -27,7 +27,7 @@ extension Analytics.Trends {
                 let days = t.timeIntervalSince(doses[i].at) / 86400
                 total += doses[i].mg * pow(0.5, days / doses[i].halfLife)
             }
-            return total / peak
+            return min(1, max(0, total / peak))
         }
     }
 
@@ -82,7 +82,7 @@ extension Analytics.Trends {
         let times = d.foodThoughts.compactMap { $0.thoughtDate }.sorted()
         var trackedDays = 0.0
         if let firstTime = times.first {
-            let from = LogTime.noon(LogTime.dayKey(firstTime)).addingTimeInterval(-12 * 3600)
+            let from = LogTime.startOfDay(LogTime.dayKey(firstTime))
             trackedDays = now.timeIntervalSince(from) / 86400
             var t = from
             while t < now {

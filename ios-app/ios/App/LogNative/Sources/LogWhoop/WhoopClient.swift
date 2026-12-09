@@ -102,11 +102,17 @@ public final class WhoopClient {
     private var lastProprietaryValidAt: Date?
     private var lastAutoSyncAt: Date?
     private var hasUnsyncedChanges = false
+    /// Earlier days found in a strap offload, synced with the next push and then dropped.
+    private var pastDaySummaries: [WhoopDailySummary] = []
+    /// BLE packets arrive ~1 Hz; write the summary file at most every 30 s (forced on day roll/offload).
+    @ObservationIgnored private lazy var summaryWriter = WhoopSummaryWriteThrottle { [weak self] in
+        guard let self else { return }
+        WhoopSummaryStore.save(self.summary)
+    }
 
     private enum Keys {
         static let peripheralId = "log.whoop.peripheralId"
         static let strapName = "log.whoop.strapName"
-        static let summary = "log.whoop.dailySummary"
         static let lastSyncedAt = "log.whoop.lastSyncedAt"
         static let lastOffloadAt = "log.whoop.lastOffloadAt"
         static let autoOffloadEnabled = "log.whoop.autoOffloadEnabled"
@@ -129,9 +135,7 @@ public final class WhoopClient {
 
     private init() {
         let today = LogTime.today()
-        if let data = UserDefaults.standard.data(forKey: Keys.summary),
-           let saved = try? JSONDecoder().decode(WhoopDailySummary.self, from: data),
-           saved.day == today {
+        if let saved = WhoopSummaryStore.load(), saved.day == today {
             self.summary = saved
         } else {
             self.summary = WhoopDailySummary(day: today)
@@ -316,6 +320,7 @@ public final class WhoopClient {
     /// Stop streaming, disconnect from the strap, and flush any unsynced readings.
     public func disconnect() {
         cancelTasks()
+        summaryWriter.flush()
         batteryReader.stop()
         imuStreaming = false
         lastProprietaryValidAt = nil
@@ -542,9 +547,17 @@ public final class WhoopClient {
                 offloadStatus = "Strap history is up to date (0 new records)."
                 synced = true
             } else {
-                summary.applyOffload(records: records)
+                let bio = Self.currentBiometrics()
+                let byDay = WhoopDailySummary.groupByDay(records)
+                summary.applyOffload(records: byDay[summary.day] ?? [], biometrics: bio)
+                for (day, dayRecords) in byDay where day < summary.day {
+                    var past = pastDaySummaries.first(where: { $0.day == day }) ?? WhoopDailySummary(day: day)
+                    past.applyOffload(records: dayRecords, biometrics: bio)
+                    pastDaySummaries.removeAll { $0.day == day }
+                    pastDaySummaries.append(past)
+                }
                 hasUnsyncedChanges = true
-                persistSummary()
+                persistSummary(force: true)
                 offloadStatus = "Offloaded \(records.count) records via whoop-rs."
                 synced = await syncNow(manual: manual)
             }
@@ -566,7 +579,8 @@ public final class WhoopClient {
     public func syncNow(manual: Bool = true) async -> Bool {
         guard !Self.isDemoLaunch else { return false }
         rollDayIfNeeded()
-        let rows = summary.healthMetricsPayload()
+        let pastDays = pastDaySummaries.map(\.day)
+        let rows = pastDaySummaries.flatMap { $0.healthMetricsPayload() } + summary.healthMetricsPayload()
         guard !rows.isEmpty else {
             if manual { syncMessage = "No WHOOP readings to sync yet." }
             return false
@@ -587,6 +601,7 @@ public final class WhoopClient {
             lastSyncedAt = now
             lastAutoSyncAt = now
             hasUnsyncedChanges = false
+            pastDaySummaries.removeAll { pastDays.contains($0.day) }
             UserDefaults.standard.set(now, forKey: Keys.lastSyncedAt)
             syncMessage = "Synced \(rows.count) WHOOP metric\(rows.count == 1 ? "" : "s")."
             if manual {
@@ -602,11 +617,42 @@ public final class WhoopClient {
         }
     }
 
+    /// Height and latest weight from the signed-in log. Age, sex and max HR aren't in the profile
+    /// yet, so the formulas that need them are skipped rather than guessed.
+    static func currentBiometrics() -> WhoopBiometrics {
+        let d = LogStore.shared.dashboard
+        let heightCm = d?.profile?.heightIn.map { $0 * 2.54 }
+        let latestLb = d?.weights
+            .compactMap { w -> (Date, Double)? in
+                guard let at = w.measuredDate, let lb = w.weightLb else { return nil }
+                return (at, lb)
+            }
+            .max(by: { $0.0 < $1.0 })?.1
+        return WhoopBiometrics(weightKg: latestLb.map { $0 * 0.45359237 }, heightCm: heightCm)
+    }
+
+    /// Sign-out: drop the bonded strap and today's readings without syncing them, so one
+    /// account's biometrics can never upload into the next account's log.
+    public func signOut() {
+        hasUnsyncedChanges = false
+        summaryWriter.cancel()
+        forgetStrap()
+        summary = WhoopDailySummary(day: LogTime.today())
+        pastDaySummaries = []
+        lastSyncedAt = nil
+        lastOffloadAt = nil
+        lastAutoSyncAt = nil
+        syncMessage = nil
+        offloadStatus = nil
+        offloadClient.stop()
+        Self.resetSaved()
+    }
+
     /// Clear persisted local WHOOP state (called on sign-out / UI tests).
     public static func resetSaved() {
         UserDefaults.standard.removeObject(forKey: Keys.peripheralId)
         UserDefaults.standard.removeObject(forKey: Keys.strapName)
-        UserDefaults.standard.removeObject(forKey: Keys.summary)
+        WhoopSummaryStore.clear()
         UserDefaults.standard.removeObject(forKey: Keys.lastSyncedAt)
         UserDefaults.standard.removeObject(forKey: Keys.lastOffloadAt)
         UserDefaults.standard.removeObject(forKey: Keys.autoOffloadEnabled)
@@ -710,15 +756,19 @@ public final class WhoopClient {
     private func rollDayIfNeeded() {
         let today = LogTime.today()
         if summary.day != today {
+            // Keep yesterday's unsynced readings for the next push instead of dropping them.
+            if hasUnsyncedChanges, summary.hasSyncableData, summary.day < today {
+                pastDaySummaries.removeAll { $0.day == summary.day }
+                pastDaySummaries.append(summary)
+            }
             summary = WhoopDailySummary(day: today)
-            persistSummary()
+            persistSummary(force: true)
         }
     }
 
-    private func persistSummary() {
-        if let data = try? JSONEncoder().encode(summary) {
-            UserDefaults.standard.set(data, forKey: Keys.summary)
-        }
+    /// Throttled: at most one protected-file write per 30 s unless `force`.
+    private func persistSummary(force: Bool = false) {
+        summaryWriter.request(force: force)
     }
 
     private func maybeAutoSync() {

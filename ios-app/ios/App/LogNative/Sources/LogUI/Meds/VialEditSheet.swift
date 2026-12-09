@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 /// Add a vial (sealed stock, or start one now) or fix a vial that was added before.
@@ -39,7 +40,7 @@ struct VialEditSheet: View {
 
     private var isNew: Bool { vial == nil }
 
-    private var compounds: [MLOption] { MLDoseForm.compoundChoices(including: compound) }
+    private var compounds: [MLOption] { MLDoseForm.vialCompoundChoices(including: compound) }
 
     var body: some View {
         NavigationStack {
@@ -51,7 +52,10 @@ struct VialEditSheet: View {
                                 Picker("Compound", selection: $compound) {
                                     ForEach(compounds, id: \.self) { o in Text(o.label).tag(o.value) }
                                 }
-                                .pickerStyle(.segmented)
+                                .pickerStyle(.menu)
+                                .tint(LogColor.ink)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .modifier(MLInputStyle())
                             }
                             MLInput(label: "Label (optional)", text: $label, maxLength: 80)
                             HStack(alignment: .top, spacing: 12) {
@@ -92,12 +96,19 @@ struct VialEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle(isNew ? "Add vial" : "Edit vial")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
                 }
             }
         }
@@ -141,6 +152,7 @@ struct VialEditSheet: View {
             // An emptied field clears it, the same way an emptied note does.
             payload["label"] = l
             payload["notes"] = n
+            payload["expired_on"] = expires.map { LogTime.dayKey($0) } ?? ""
         }
 
         busy = true

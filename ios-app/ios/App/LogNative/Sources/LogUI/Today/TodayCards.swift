@@ -111,7 +111,7 @@ struct TodayFeelNow: View {
                     ForEach(strengths) { s in
                         Button {
                             Task {
-                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased()).") {
+                                if await send("food_thought", ["strength": s.v], "Logged a food thought (\(s.label.lowercased())).") {
                                     await CravingNudge.post(strength: Int(s.v), dashboard: m.d)
                                 }
                             }
@@ -372,7 +372,7 @@ private struct SignalRow: View {
 struct TodayMedSummary: View {
     let m: TodayModel
     @Environment(LogStore.self) private var store
-    @State private var editing = false
+    @State private var editingDose: Dose?
 
     var body: some View {
         let d = m.d
@@ -384,7 +384,7 @@ struct TodayMedSummary: View {
             MedLevel(level: level, detail: "Estimated in your system now, from a half-life model")
             VStack(spacing: 0) {
                 if let last, last.id != nil {
-                    Button { editing = true } label: {
+                    Button { editingDose = last } label: {
                         HStack(spacing: 6) {
                             PropRow("Last dose", lastText(last))
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
@@ -402,8 +402,8 @@ struct TodayMedSummary: View {
                 PropRow("Next site", Sites.label(Analytics.siteRotation(d).next))
             }
         }
-        .sheet(isPresented: $editing) {
-            if let last { DoseEditSheet(dose: last).environment(store) }
+        .sheet(item: $editingDose) { dose in
+            DoseEditSheet(dose: dose).environment(store)
         }
     }
 

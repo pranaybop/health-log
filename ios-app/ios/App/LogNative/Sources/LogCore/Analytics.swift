@@ -139,11 +139,27 @@ public enum Analytics {
         points.last(where: { $0.at <= at })?.trend
     }
 
-    /// Trend change per week over the last `days` days (negative = losing).
+    /// A weigh-in this many days before a window still anchors its start; an older one doesn't.
+    public static let maxAnchorGapDays = 7.0
+
+    /// Where a window (`cutoff` to `end`, nominally `days` long) starts on the trend: the last
+    /// weigh-in at or before the cutoff when it is recent (spanning `days`), else the first weigh-in
+    /// inside the window after a gap in weigh-ins (spanning the days from it to `end`).
+    public static func windowAnchor(_ points: [WeightPoint], cutoff: Date, end: Date, days: Double) -> (trend: Double, days: Double)? {
+        if let p = points.last(where: { $0.at <= cutoff }), cutoff.timeIntervalSince(p.at) <= maxAnchorGapDays * 86400 {
+            return (p.trend, days)
+        }
+        guard let p = points.first(where: { $0.at > cutoff && $0.at <= end }) else { return nil }
+        return (p.trend, end.timeIntervalSince(p.at) / 86400)
+    }
+
+    /// Trend change per week over the last `days` days (negative = losing). After a gap in
+    /// weigh-ins the change is divided by the days it really covers, never spread over `days`.
     public static func trendRate(_ points: [WeightPoint], days: Double) -> Double? {
         guard points.count >= 2, let last = points.last,
-              let from = trend(at: last.at.addingTimeInterval(-days * 86400), in: points) else { return nil }
-        return (last.trend - from) / days * 7
+              let anchor = windowAnchor(points, cutoff: last.at.addingTimeInterval(-days * 86400), end: last.at, days: days),
+              anchor.days >= Swift.max(3, days / 2) else { return nil }
+        return (last.trend - anchor.trend) / anchor.days * 7
     }
 
     // MARK: Series helpers

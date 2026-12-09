@@ -1,4 +1,5 @@
 import Foundation
+import LogCore
 import Whoop5Protocol
 import WhoopRS
 
@@ -112,6 +113,28 @@ public struct WhoopFrameProcessor: Sendable {
     }
 }
 
+/// The person's body facts for WHOOP formulas. Unknown values stay nil: the metrics that need
+/// them are skipped instead of being computed from made-up defaults.
+public struct WhoopBiometrics: Sendable, Equatable {
+    public var age: Double?
+    /// "male" / "female", as whoop-rs expects.
+    public var sex: String?
+    public var weightKg: Double?
+    public var heightCm: Double?
+    public var maxHr: Double?
+
+    public init(age: Double? = nil, sex: String? = nil, weightKg: Double? = nil, heightCm: Double? = nil, maxHr: Double? = nil) {
+        self.age = age.flatMap { (10...110).contains($0) ? $0 : nil }
+        let s = sex?.lowercased()
+        self.sex = (s == "male" || s == "female") ? s : nil
+        self.weightKg = weightKg.flatMap { (25...350).contains($0) ? $0 : nil }
+        self.heightCm = heightCm.flatMap { (100...250).contains($0) ? $0 : nil }
+        self.maxHr = maxHr.flatMap { (120...230).contains($0) ? $0 : nil }
+    }
+
+    public static let unknown = WhoopBiometrics()
+}
+
 /// Accumulates one calendar day's valid WHOOP 5.0 readings and produces `log.health_metrics` rows.
 public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var day: String
@@ -139,6 +162,9 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var sampleCount: Int
     public var rrWindow: [Int]
     public var updatedAt: Date?
+    /// Newest strap-history timestamp (unix seconds) already applied, so a re-offload of the same
+    /// records is never double-counted. Nil until the first offload.
+    public var offloadThroughUnix: Int64?
 
     private static let maxRRWindow = 60
 
@@ -230,10 +256,28 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         return variance.squareRoot()
     }
 
+    /// Strap-history records grouped by the person's local day (`LogTime.dayKey`), each day's
+    /// records sorted by time with duplicate timestamps removed.
+    public static func groupByDay(_ records: [HistorySummary]) -> [String: [HistorySummary]] {
+        var seen = Set<UInt32>()
+        var out: [String: [HistorySummary]] = [:]
+        for rec in records.sorted(by: { $0.unix < $1.unix }) where seen.insert(rec.unix).inserted {
+            out[LogTime.dayKey(Date(timeIntervalSince1970: TimeInterval(rec.unix))), default: []].append(rec)
+        }
+        return out
+    }
+
     /// Apply decoded WHOOP 5.0/MG historical records from `whoop-rs` (`WhoopCodec.feed`),
     /// computing HRV (RMSSD/SDNN), Stress, Strain, SpO2, Skin Temp, Steps, and Sleep.
-    public mutating func applyOffload(records: [HistorySummary], at now: Date = Date()) {
+    /// Only records on this summary's `day` that are newer than `offloadThroughUnix` count, so
+    /// other days are never folded in and re-offloads are never double-counted.
+    public mutating func applyOffload(records allRecords: [HistorySummary],
+                                      biometrics bio: WhoopBiometrics = .unknown,
+                                      at now: Date = Date()) {
+        let through = offloadThroughUnix ?? Int64.min
+        let records = (Self.groupByDay(allRecords)[day] ?? []).filter { Int64($0.unix) > through }
         guard !records.isEmpty else { return }
+        offloadThroughUnix = records.map { Int64($0.unix) }.max()
         offloadRecordCount += records.count
         var rrU16: [UInt16] = []
         var rrBeats: [RrBeat] = []
@@ -312,32 +356,39 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
                 respiratoryRate = resp
             }
         }
-        if hrTicks.count >= 10 {
-            let rhr = Double(minHeartRate ?? 55)
-            if let strain = WhoopRS.strainScore(
+        if hrTicks.count >= 10, let rhrInt = minHeartRate {
+            let rhr = Double(rhrInt)
+            if let sex = bio.sex, let strain = WhoopRS.strainScore(
                 hr: hrTicks,
-                maxHr: nil,
+                maxHr: bio.maxHr,
                 restingHr: rhr,
                 method: .edwards,
-                sex: "male",
+                sex: sex,
                 denominator: WhoopRS.strainDefaultDenominator()
             ), strain.isFinite {
                 strainScore = strain
             }
-            let zones = WhoopRS.hrTimeInZone(hr: hrTicks, age: 30, maxHrOverride: nil)
-            if zones.seconds.count == 5 {
-                zoneMinutes = zones.seconds.map { $0 / 60.0 }
+            if let age = bio.age {
+                let zones = WhoopRS.hrTimeInZone(hr: hrTicks, age: age, maxHrOverride: bio.maxHr)
+                if zones.seconds.count == 5 {
+                    zoneMinutes = zones.seconds.map { $0 / 60.0 }
+                }
             }
-            let workouts = WhoopRS.workoutDetect(
-                hr: hrTicks,
-                gravity: gravitySamples,
-                restingHr: rhr,
-                maxHr: nil,
-                age: 30,
-                weightKg: 80,
-                heightCm: 178,
-                sex: "male"
-            )
+            let workouts: [WorkoutSession]
+            if let sex = bio.sex, let weightKg = bio.weightKg, let heightCm = bio.heightCm {
+                workouts = WhoopRS.workoutDetect(
+                    hr: hrTicks,
+                    gravity: gravitySamples,
+                    restingHr: rhr,
+                    maxHr: bio.maxHr,
+                    age: bio.age,
+                    weightKg: weightKg,
+                    heightCm: heightCm,
+                    sex: sex
+                )
+            } else {
+                workouts = []
+            }
             if !workouts.isEmpty {
                 detectedWorkouts = workouts.count
                 if let lastW = workouts.last,
@@ -347,10 +398,8 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
                     if drop >= 0 { hrRecovery1Min = drop }
                 }
             }
-            let vo2 = WhoopRS.vo2maxEstimate(age: 30, sex: "male", waistCm: 88, restingHr: rhr, paIndex: 3.0)
-            if vo2.isFinite, (15...85).contains(vo2) {
-                estimatedVo2Max = vo2
-            }
+            // VO2max needs real age, sex and waist; there is no waist measurement in the log yet,
+            // so it is not estimated (it used to come from hardcoded 30 y / male / 88 cm).
         }
         updatedAt = now
     }

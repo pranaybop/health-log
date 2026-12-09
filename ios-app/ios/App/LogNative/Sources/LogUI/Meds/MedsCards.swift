@@ -202,8 +202,23 @@ struct MLVialsCard: View {
                         ForEach(Array(groups.enumerated()), id: \.offset) { i, g in
                             if i > 0 { MLHairline() }
                             let title = "\(g.name.isEmpty ? MLFmt.cap(g.compound) : g.name)\(g.vials.count > 1 ? ", \(g.vials.count) vials" : "")"
-                            if let id = g.vials.first?.id {
-                                Button { editing = EditingVial(id: id, vial: g.vials[0]) } label: {
+                            let editableVials = g.vials.filter { $0.id != nil }
+                            if editableVials.count > 1 {
+                                Menu {
+                                    ForEach(Array(editableVials.enumerated()), id: \.offset) { idx, v in
+                                        let label = (v.label?.isEmpty == false ? v.label! : "\(MLFmt.cap(v.compound)) #\(idx + 1)")
+                                        let exp = v.expiredOn.flatMap { $0.isEmpty ? nil : " · exp \(MLFmt.shortKey($0))" } ?? ""
+                                        Button("\(label)\(exp)") {
+                                            if let id = v.id { editing = EditingVial(id: id, vial: v) }
+                                        }
+                                    }
+                                } label: {
+                                    PropRow(title, Self.groupDetail(g))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Choose a vial in this group to edit")
+                            } else if let first = editableVials.first, let id = first.id {
+                                Button { editing = EditingVial(id: id, vial: first) } label: {
                                     PropRow(title, Self.groupDetail(g))
                                 }
                                 .buttonStyle(.plain)
