@@ -59,6 +59,16 @@ private struct WhoopSyncPanelBody: View {
                 }
             }
 
+            if client.isSyncing {
+                Label("Uploading readings…", systemImage: "arrow.up.circle")
+                    .font(.footnote)
+            }
+            Text(lastSyncLine)
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("whoop.lastSync")
+
             if client.isActive || client.summary.hasSyncableData {
                 metricsRow
             }
@@ -79,11 +89,11 @@ private struct WhoopSyncPanelBody: View {
                 .disabled(client.isOffloading)
                 .accessibilityIdentifier("whoop.connect")
 
-                if client.summary.hasSyncableData {
+                if client.hasReadingsToSync {
                     Button {
                         Task { _ = await client.syncNow(manual: true) }
                     } label: {
-                        Text(client.isSyncing ? "Syncing…" : "Sync")
+                        Text(client.isSyncing ? "Syncing…" : "Sync readings")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -91,6 +101,17 @@ private struct WhoopSyncPanelBody: View {
                     .accessibilityIdentifier("whoop.sync")
                 }
             }
+
+            Button {
+                client.offloadHistory()
+            } label: {
+                Text(client.isOffloading ? "Reading strap history…" : "Sync strap history")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(client.isOffloading)
+            .accessibilityIdentifier("whoop.offload")
 
             Toggle(isOn: Binding(
                 get: { client.autoOffloadEnabled },
@@ -122,26 +143,10 @@ private struct WhoopSyncPanelBody: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let synced = client.lastSyncedAt {
-                Text("Last synced \(LogTime.time(synced))")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
             }
 
             DisclosureGroup("Strap controls & diagnostics", isExpanded: $showControls) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button {
-                        client.offloadHistory()
-                    } label: {
-                        Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .disabled(client.isOffloading)
-                    .accessibilityIdentifier("whoop.offload")
-
                     if client.isActive {
                         HStack(spacing: 8) {
                             Button(client.imuStreaming ? "Stop IMU" : "6-axis IMU") {
@@ -225,6 +230,11 @@ private struct WhoopSyncPanelBody: View {
             .font(.footnote.weight(.medium))
             .foregroundStyle(.secondary)
         }
+    }
+
+    private var lastSyncLine: String {
+        guard let date = client.lastSyncedAt else { return "No successful sync yet" }
+        return "Last synced \(LogTime.shortDate(date)), \(LogTime.time(date))"
     }
 
     private var autoOffloadSubtitle: String {
