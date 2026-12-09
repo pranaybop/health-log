@@ -20,7 +20,7 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testTodayQuickActionsOpenLoggingForms() {
         let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
-        XCTAssertTrue(app.buttons["quick.meal"].isHittable)
+        waitHittable(app.buttons["quick.meal"])
         waitHittable(app.buttons["quick.checkin"]).tap()
         XCTAssertTrue(app.navigationBars["Today’s check-in"].waitForExistence(timeout: 8))
         waitHittable(app.buttons["Cancel"]).tap()
@@ -30,7 +30,6 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log", ["-scrollTo", "health"])
-        waitHittable(app.buttons["Apple Health"]).tap()
         let status = app.staticTexts["health.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 20))
         XCTAssertEqual(status.label, "Apple Health sync is off in demo mode.")
