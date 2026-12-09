@@ -16,7 +16,7 @@ struct TodayFoodCard: View {
     let m: TodayModel
     @Binding var editing: Bool
     @Binding var message: MLMessage?
-    let save: (_ calories: Int?, _ protein: Int?) async -> Void
+    let save: (_ calories: Int?, _ protein: Int?) async -> Bool
 
     var body: some View {
         let t = m.targets
@@ -56,7 +56,7 @@ struct TodayFoodCard: View {
                 if m.isToday {
                     TodayTargetCoach(m: m, targets: t) { c, p in
                         message = nil
-                        await save(c, p)
+                        return await save(c, p)
                     }
                 }
                 if editing && m.isToday {
@@ -182,7 +182,7 @@ private struct ProteinLine: View {
 
 private struct TargetsEditor: View {
     let targets: TodayTargets
-    let save: (_ calories: Int?, _ protein: Int?) async -> Void
+    let save: (_ calories: Int?, _ protein: Int?) async -> Bool
     let cancel: () -> Void
 
     @State private var calories = ""
@@ -191,7 +191,7 @@ private struct TargetsEditor: View {
     @State private var busy = false
     @FocusState private var focus: Int?
 
-    init(targets: TodayTargets, save: @escaping (_ calories: Int?, _ protein: Int?) async -> Void, cancel: @escaping () -> Void) {
+    init(targets: TodayTargets, save: @escaping (_ calories: Int?, _ protein: Int?) async -> Bool, cancel: @escaping () -> Void) {
         self.targets = targets
         self.save = save
         self.cancel = cancel
@@ -261,6 +261,7 @@ private struct TargetsEditor: View {
     }
 
     private func submit() {
+        guard !busy else { return }
         let c = calories.trimmingCharacters(in: .whitespaces)
         let p = protein.trimmingCharacters(in: .whitespaces)
         if c.isEmpty && p.isEmpty { error = "Enter a calorie or protein target."; return }
@@ -278,7 +279,7 @@ private struct TargetsEditor: View {
         focus = nil
         busy = true
         Task {
-            await save(cal, pro)
+            _ = await save(cal, pro)
             busy = false
         }
     }

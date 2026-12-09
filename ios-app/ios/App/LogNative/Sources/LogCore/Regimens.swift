@@ -53,16 +53,49 @@ public struct Regimen: Codable, Hashable, Sendable, Identifiable {
         return nil
     }
 
+    static func validDayKey(_ raw: String?) -> String? {
+        guard let raw, raw.count >= 10 else { return nil }
+        let key = String(raw.prefix(10))
+        let parts = key.split(separator: "-")
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              (1970...2100).contains(y), (1...12).contains(m), (1...31).contains(d) else { return nil }
+        return key
+    }
+
     public func isDoseDay(_ day: String) -> Bool {
-        guard let start = startOn.map({ String($0.prefix(10)) }), day >= start else { return false }
-        if let end = endOn.map({ String($0.prefix(10)) }), day > end { return false }
+        guard let start = Self.validDayKey(startOn), day >= start else { return false }
+        if let end = Self.validDayKey(endOn), day > end { return false }
         if status == "paused" || status == "done" { return false }
         let n = LogTime.dayDiff(day, start)
+        guard n >= 0 else { return false }
         if let on = daysOn.map(Int.init), let off = daysOff.map(Int.init), on > 0, off > 0 {
             return n % (on + off) < on
         }
         let every = max(1, Int(everyDays ?? 1))
         return n % every == 0
+    }
+
+    /// O(1) count of planned dose days in [startOn, min(day, endOn)] inclusive.
+    public func plannedDoseCount(through day: String) -> Int {
+        guard status != "paused", status != "done",
+              let start = Self.validDayKey(startOn) else { return 0 }
+        let bound: String
+        if let end = Self.validDayKey(endOn), end < day {
+            bound = end
+        } else {
+            bound = day
+        }
+        guard bound >= start else { return 0 }
+        let span = LogTime.dayDiff(bound, start)
+        guard span >= 0 else { return 0 }
+        let days = span + 1
+        if let on = daysOn.map(Int.init), let off = daysOff.map(Int.init), on > 0, off > 0 {
+            let cycle = on + off
+            return (days / cycle) * on + min(days % cycle, on)
+        }
+        let every = max(1, Int(everyDays ?? 1))
+        return span / every + 1
     }
 }
 
@@ -92,12 +125,19 @@ extension Analytics {
     public static func regimenStatuses(_ d: Dashboard, now: Date = Date()) -> [RegimenStatus] {
         let today = LogTime.today(now)
         return d.regimens.compactMap { r -> RegimenStatus? in
-            guard let start = r.startOn.map({ String($0.prefix(10)) }) else { return nil }
-            let end = r.endOn.map { String($0.prefix(10)) }
+            guard let start = Regimen.validDayKey(r.startOn) else { return nil }
+            let end = Regimen.validDayKey(r.endOn)
+            if let end, end < start { return nil }
             if let end, LogTime.dayDiff(today, end) > 7 { return nil }
             let compound = (r.compound ?? "").lowercased()
-            let mine = d.peptideDoses.filter { ($0.compound ?? "").lowercased() == compound }
-            let loggedDays = Set(mine.compactMap { $0.takenDate.map(LogTime.dayKey) })
+            let inRange = d.peptideDoses.filter { dose in
+                guard (dose.compound ?? "").lowercased() == compound, let t = dose.takenDate else { return false }
+                let k = LogTime.dayKey(t)
+                if k < start { return false }
+                if let end, k > end { return false }
+                return true
+            }
+            let loggedDays = Set(inRange.compactMap { $0.takenDate.map(LogTime.dayKey) })
             let dueToday = r.isDoseDay(today)
             let loggedToday = loggedDays.contains(today)
             var next: String?
@@ -108,20 +148,8 @@ extension Analytics {
                 if r.isDoseDay(day) { next = day; break }
                 day = LogTime.shift(day, 1)
             }
-            var total: Int?
-            if let end {
-                var n = 0
-                var k = start
-                while k <= end { if r.isDoseDay(k) { n += 1 }; k = LogTime.shift(k, 1) }
-                total = n
-            }
-            var number: Int?
-            if today >= start {
-                var n = 0
-                var k = start
-                while k <= today { if r.isDoseDay(k) { n += 1 }; k = LogTime.shift(k, 1) }
-                number = n
-            }
+            let total = end.map { r.plannedDoseCount(through: $0) }
+            let number = today >= start ? r.plannedDoseCount(through: today) : nil
             var missed = 0
             for back in 1...14 {
                 let k = LogTime.shift(today, -back)
@@ -130,7 +158,7 @@ extension Analytics {
             let finished = end.map { today > $0 } ?? false
             return RegimenStatus(regimen: r, daysToStart: max(0, LogTime.dayDiff(start, today)), dueToday: dueToday,
                                  loggedToday: loggedToday, nextDay: next, shotNumber: number, totalShots: total,
-                                 taken: mine.filter { $0.skipped != true }.count, missedRecently: missed, finished: finished)
+                                 taken: inRange.filter { $0.skipped != true }.count, missedRecently: missed, finished: finished)
         }
         .sorted { ($0.nextDay ?? "9999") < ($1.nextDay ?? "9999") }
     }
