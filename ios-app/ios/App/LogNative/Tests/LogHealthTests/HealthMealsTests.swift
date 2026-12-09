@@ -53,6 +53,17 @@ final class HealthMealsTests: XCTestCase {
         XCTAssertEqual(rows[0].proteinG, 25)
     }
 
+    func testObservedZeroNutrientDiffersFromMissingNutrient() throws {
+        let rows = HealthMeals.group([
+            s(.kcal, "2026-12-03T14:26:00-06:00", 160, "Breakfast"),
+            s(.carbs, "2026-12-03T14:26:00-06:00", 0, "Breakfast"),
+        ], ownBundle: nil)
+        let p = HealthMeals.payload(from: "2026-12-03", to: "2026-12-03", meals: rows)
+        let m = try XCTUnwrap((p["meals"] as? [[String: Any]])?.first)
+        XCTAssertEqual(m["carbs_g"] as? Int, 0)
+        XCTAssertNil(m["protein_g"])
+    }
+
     func testPayload() {
         let rows = HealthMeals.group([s(.kcal, "2026-12-03T14:26:00-06:00", 160, "Breakfast"),
                                       s(.protein, "2026-12-03T14:26:00-06:00", 30, "Breakfast")], ownBundle: nil)
@@ -62,6 +73,7 @@ final class HealthMealsTests: XCTestCase {
         let m = try! XCTUnwrap((p["meals"] as? [[String: Any]])?.first)
         XCTAssertEqual(m["meal"] as? String, "Breakfast")
         XCTAssertEqual(m["source_app"] as? String, "MyFitnessPal")
+        XCTAssertEqual(m["source_bundle"] as? String, mfp)
         XCTAssertEqual(m["calories"] as? Int, 160)
         XCTAssertEqual(m["protein_g"] as? Int, 30)
         XCTAssertEqual(m["eaten_at"] as? String, "2026-12-03T20:26:00Z")

@@ -204,6 +204,7 @@ public struct HealthSyncResult: Sendable {
     public var weights = 0
     public var body = 0
     public var workouts = 0
+    public var meals = 0
     public var metrics = 0
     public var error: String?
     /// Nothing ran: a sync was already running, or the last one was under a minute ago.
@@ -211,7 +212,7 @@ public struct HealthSyncResult: Sendable {
     public init() {}
 
     /// Everything stored, daily totals included.
-    public var stored: Int { days + weights + body + workouts + metrics }
+    public var stored: Int { days + weights + body + workouts + meals + metrics }
     /// What the backfill counts as values (it doesn't send daily totals).
     public var values: Int { weights + body + workouts + metrics }
 
@@ -220,6 +221,7 @@ public struct HealthSyncResult: Sendable {
         weights += other.weights
         body += other.body
         workouts += other.workouts
+        meals += other.meals
         metrics += other.metrics
     }
 
