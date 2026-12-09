@@ -91,16 +91,19 @@ public enum LogAPI {
 
     static func authorize(_ req: inout URLRequest, _ credential: LogCredential) {
         switch credential {
-        case .session(let token): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        case .session(let token, _): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case .passcode(let code): req.setValue(code, forHTTPHeaderField: "x-log-passcode")
         }
     }
 
     /// A session that comes back 401 gets one refresh and one more try.
     private static func withRetry<T>(_ credential: LogCredential, _ run: (LogCredential) async throws -> T) async throws -> T {
+        try Task.checkCancellation()
         do { return try await run(credential) }
         catch LogError.unauthorized {
-            guard case .session = credential, let fresh = await LogCredentials.shared.forceRefresh() else { throw LogError.unauthorized }
+            try Task.checkCancellation()
+            guard let fresh = await LogCredentials.shared.forceRefresh(for: credential) else { throw LogError.unauthorized }
+            try Task.checkCancellation()
             return try await run(fresh)
         }
     }
@@ -141,13 +144,13 @@ public enum LogAPI {
 
     static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
-    /// Replace the Apple Health meals (MyFitnessPal) for a window of days with `payload["meals"]`.
+    /// Merge visible Apple Health meals. PATCH requires a server that supports non-destructive sync.
     @discardableResult
     public static func syncHealthMeals(_ payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: healthMealsURL)
-            req.httpMethod = "POST"
+            req.httpMethod = "PATCH"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             authorize(&req, cred)
             req.httpBody = body
@@ -159,7 +162,9 @@ public enum LogAPI {
     }
 
     private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
         do { return try await session.data(for: req) }
+        catch where Task.isCancelled { throw CancellationError() }
         catch { throw LogError.network("Couldn’t reach the log. Check your connection.") }
     }
 
