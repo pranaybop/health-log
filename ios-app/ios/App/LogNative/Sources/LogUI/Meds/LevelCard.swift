@@ -33,7 +33,7 @@ struct MLLevelCard: View {
     }
 
     var body: some View {
-        let now = TodayDebug.now ?? Date()
+        let now = self.now ?? TodayDebug.now ?? Date()
         let planned = Analytics.projectedShots(data, now: now, until: now.addingTimeInterval(14 * 86400))
         let drugs = Analytics.compoundLevels(data, at: now, planned: planned)
         if drugs.contains(where: { !$0.logged.isEmpty }) {
@@ -211,7 +211,7 @@ struct MLLevelCard: View {
 
     private func stepButton(_ delta: Int, label: String, disabled: Bool) -> some View {
         Button {
-            let now = TodayDebug.now ?? Date()
+            let now = self.now ?? TodayDebug.now ?? Date()
             let base = picked ?? now
             let next = LogTime.noon(LogTime.shift(LogTime.dayKey(base), delta))
             let floor = now.addingTimeInterval(-range.days * 86400)

@@ -147,17 +147,6 @@ private struct WhoopSyncPanelBody: View {
 
             DisclosureGroup("Strap controls & diagnostics", isExpanded: $showControls) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button {
-                        client.offloadHistory()
-                    } label: {
-                        Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .disabled(client.isOffloading)
-                    .accessibilityIdentifier("whoop.offload")
-
                     if client.isActive {
                         HStack(spacing: 8) {
                             Button(client.imuStreaming ? "Stop IMU" : "6-axis IMU") {

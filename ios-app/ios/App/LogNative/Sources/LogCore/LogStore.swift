@@ -411,9 +411,11 @@ public final class LogStore {
     }
 
     public func recordDose(_ payload: [String: Any], now: Date) async throws -> [String: Any] {
+        let epoch = sessionEpoch
         var submission = payload
         if submission["taken_at"] == nil { submission["taken_at"] = ISO8601DateFormatter().string(from: now) }
         let result = try await write("dose_log", submission)
+        if !isDemo { try checkWriteSession(epoch) }
         if result["ok"] as? Bool == true {
             submission.merge(result) { _, returned in returned }
             if let dose = Self.localDose(submission) { doseReceipts.append(dose) }
