@@ -9,6 +9,9 @@ import {
   filterByDays,
   computeEMA,
   buildWeightTrendSeries,
+  estimateMaintenance,
+  forecastWindow,
+  chartDayPositions,
   snapshotTime,
   readAccountSession,
 } from "../../web/dashboard-data.js";
@@ -122,4 +125,60 @@ test("daily-deduplicated weight EMA stays invariant across ranges and multiple s
   assert.equal(range10.points.length, 1);
   assert.equal(range10.points[0].day, "2026-04-05");
   assert.equal(range10.points[0].ema, expectedEma[3]);
+});
+
+test("maintenance counts distinct weigh-in days and withholds estimates when weigh-ins bunch together", () => {
+  const today = "2026-12-08";
+  const totals = new Map(Array.from({ length: 18 }, (_, i) => [shiftDay(today, -i - 1), { calories: 1900 }]));
+  const weights = Array.from({ length: 10 }, (_, i) => ({
+    measured_at: `2026-12-0${6 + Math.floor(i / 5)}T1${i % 5}:00:00Z`,
+    weight_lb: i < 5 ? 240 : 237,
+  }));
+
+  const result = estimateMaintenance(totals, weights, { today, tz: DEFAULT_TIME_ZONE, calorieTarget: 1800 });
+  assert.equal(result.weight28Count, 2);
+  assert.equal(result.estTdee, null);
+  assert.equal(result.nextTarget, null);
+  assert.equal(result.confidence, "Learning");
+});
+
+test("maintenance fits overlapping days and withholds implausible estimates even with enough readings", () => {
+  const today = "2026-12-08";
+  const earliestWeight = shiftDay(today, -25);
+  const weightsFor = (rate) => Array.from({ length: 12 }, (_, i) => ({
+    measured_at: `${shiftDay(earliestWeight, i * 2)}T14:00:00Z`, weight_lb: 240 - i * rate * 2,
+  }));
+  // One line before the first weight and two after the final weight must not affect burn.
+  const totals = new Map(Array.from({ length: 26 }, (_, i) => [
+    shiftDay(earliestWeight, i - 1), { calories: i >= 1 && i <= 22 ? 2000 : 5000 },
+  ]));
+  const options = { today, tz: DEFAULT_TIME_ZONE, calorieTarget: 1800 };
+  const valid = estimateMaintenance(totals, weightsFor(0.2), options);
+  assert.equal(valid.food28Count, 22);
+  assert.equal(valid.estTdee, 2700);
+  assert.equal(valid.confidence, "High confidence");
+  assert.equal(valid.nextTarget, 1825);
+
+  const disjoint = estimateMaintenance(new Map([[shiftDay(earliestWeight, -1), { calories: 2000 }]]), weightsFor(0.2), options);
+  assert.equal(disjoint.food28Count, 0);
+  assert.equal(disjoint.estTdee, null);
+
+  const implausible = estimateMaintenance(totals, weightsFor(2), options);
+  assert.equal(implausible.estTdee, null);
+  assert.equal(implausible.nextTarget, null);
+  assert.equal(implausible.confidence, "Learning");
+});
+
+test("forecast is dated from the input date and expires on the following local day", () => {
+  assert.deepEqual(forecastWindow("2026-12-31", "2026-12-31"), { day: "2027-01-01", state: "tomorrow" });
+  assert.deepEqual(forecastWindow("2026-12-31", "2027-01-01"), { day: "2027-01-01", state: "today" });
+  assert.deepEqual(forecastWindow("2026-12-31", "2027-01-02"), { day: "2027-01-01", state: "expired" });
+  assert.deepEqual(forecastWindow("2026-12-31", "2026-12-29"), { day: "2027-01-01", state: "unavailable" });
+  assert.deepEqual(forecastWindow("2026-02-31", "2027-01-02"), { day: null, state: "unavailable" });
+});
+
+test("sparse chart points are spaced by elapsed calendar days", () => {
+  assert.deepEqual(chartDayPositions(["2026-11-18", "2026-11-19", "2026-12-07"]), [0, 1 / 19, 1]);
+  assert.deepEqual(chartDayPositions(["2025-03-08", "2025-03-09", "2025-03-10"]), [0, 0.5, 1]);
+  assert.deepEqual(chartDayPositions(["2026-12-07"]), [0.5]);
 });
