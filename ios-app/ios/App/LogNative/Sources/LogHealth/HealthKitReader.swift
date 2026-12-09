@@ -146,8 +146,8 @@ final class HealthKitReader: @unchecked Sendable {
 
     static let foodSampleLimit = 2000
 
-    /// Food samples for one window. `complete` is false when a food type hit `foodSampleLimit`,
-    /// so the caller must not treat the list as the whole window.
+    /// Food samples for one window. `complete` describes the sample cap only. Apple Health may
+    /// still conceal data when permission to read a type has been denied.
     struct FoodRead: Sendable {
         var samples: [HealthFoodSample] = []
         var complete = true
@@ -155,7 +155,7 @@ final class HealthKitReader: @unchecked Sendable {
 
     /// Food samples (energy and macros) that started in the window, with their meal names, for
     /// HealthMeals.group. Throws when HealthKit reports an error (a locked phone, say), so a failed
-    /// read is never mistaken for "no meals" and never replaces the server's meals.
+    /// read is reported separately from an empty result.
     func foodSamples(startKey: String, endKey: String, now: Date = Date()) async throws -> FoodRead {
         let start = LogTime.startOfDay(startKey)
         let end = min(now, LogTime.startOfDay(LogTime.shift(endKey, 1)))

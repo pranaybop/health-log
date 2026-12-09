@@ -124,7 +124,7 @@ public final class NativeHealthSync: @unchecked Sendable {
                 let got = try await send(batch, passcode: code)
                 totals.add(got)
                 await report(.meals(window, windowCount))
-                try await sendMeals(startKey, endKey, passcode: code)
+                totals.meals += try await sendMeals(startKey, endKey, passcode: code)
                 window += 1
                 endKey = LogTime.shift(startKey, -1)
             }
@@ -168,25 +168,22 @@ public final class NativeHealthSync: @unchecked Sendable {
         return HealthAggregate.merge(older: older, newer: newer)
     }
 
-    /// Meals from food apps (MyFitnessPal) for this window. Sent even when there are none, so a meal
-    /// deleted or moved in the food app is removed here too. Skipped when no food app has written
-    /// to Health in this window and nothing was imported before, to keep syncs light.
-    /// A read error throws (the window is left alone on the server); a window too big for one read
-    /// is split in half until it fits, and a single day that still overflows is skipped.
-    private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws {
+    /// A missing sample can mean denied access or a source deletion. Merge only the rows we can
+    /// read. Split a capped read before merging so the visible totals for a meal aren't truncated.
+    private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws -> Int {
         try Task.checkCancellation()
         let read = try await reader.foodSamples(startKey: startKey, endKey: endKey)
-        if !read.complete {
-            guard let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return }
-            try await sendMeals(startKey, olderEnd, passcode: passcode)
-            try await sendMeals(LogTime.shift(olderEnd, 1), endKey, passcode: passcode)
-            return
-        }
         let meals = HealthMeals.group(read.samples)
-        let imported = await MainActor.run { LogStore.shared.dashboard?.meals.contains { $0.source == "apple_health" } ?? false }
-        guard !meals.isEmpty || imported else { return }
+        if !read.complete || meals.count > 400 {
+            guard let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return 0 }
+            let older = try await sendMeals(startKey, olderEnd, passcode: passcode)
+            let newer = try await sendMeals(LogTime.shift(olderEnd, 1), endKey, passcode: passcode)
+            return older + newer
+        }
+        guard !meals.isEmpty else { return 0 }
         try Task.checkCancellation()
-        _ = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)
+        let response = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)
+        return response["meals"] as? Int ?? 0
     }
 
     private func send(_ batch: HealthBatch, passcode: LogCredential) async throws -> HealthSyncResult {
