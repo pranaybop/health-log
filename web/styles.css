@@ -227,7 +227,7 @@ body:has(.day-drawer:not(.hidden),.lightbox:not(.hidden)) { overflow: hidden; }
 .dive-number { margin-top: 4px; }
 .dive-number small, .correlation-value small { margin-left: 5px; color: var(--muted); font: 12px/1.5 var(--mono); letter-spacing: 0; }
 .dive-chart-note { margin: 8px 0 14px; font-size: 12px; color: var(--muted); }
-.dive-settings { border-top: 1px solid var(--line); }
+.dive-settings { border-bottom: 1px solid var(--line); margin: -8px 0 16px; }
 .dive-settings summary, .paired-days summary { display: flex; align-items: center; gap: 8px; list-style: none; min-height: 46px; font-size: 13px; font-weight: 580; }
 .dive-settings summary::-webkit-details-marker, .paired-days summary::-webkit-details-marker { display: none; }
 .dive-settings summary::after, .paired-days summary::after { content: ""; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: -3px 3px 0 auto; }
