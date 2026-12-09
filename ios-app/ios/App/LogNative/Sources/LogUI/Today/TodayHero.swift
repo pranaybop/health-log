@@ -16,39 +16,45 @@ struct TodayHero: View {
         }
     }
 
+    @State private var showsDetails = false
+
     // MARK: Today
 
-    /// One combined hero card (number, progress bar, three tiles, goal pace) followed by the chart.
     @ViewBuilder private var todayHero: some View {
         if let cur = m.points.last, let j = m.journey {
             let lost = j.startLb - cur.lb
-            VStack(spacing: LogMetric.stack) {
-                VStack(alignment: .leading, spacing: 14) {
-                    currentHeader(cur: cur, j: j, lost: lost)
-                    if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
-                        let total = j.startLb - goal
-                        let share = max(0, min(1, lost / total))
-                        CourseBar(share: share, label: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) pounds to goal",
-                                  start: Fmt.num(j.startLb, 1),
-                                  middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
-                                  goal: Fmt.num(goal, 0))
-                    }
-                    tiles(cur: cur, j: j, lost: lost)
-                    if let pace = paceText(cur: cur, goal: j.goalLb) {
-                        Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 14) {
+                currentHeader(cur: cur, j: j, lost: lost)
+                if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
+                    let total = j.startLb - goal
+                    let share = max(0, min(1, lost / total))
+                    CourseBar(share: share, label: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) pounds to goal",
+                              start: Fmt.num(j.startLb, 1),
+                              middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
+                              goal: Fmt.num(goal, 0))
+                }
+                DisclosureGroup("Weight details", isExpanded: $showsDetails) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        tiles(cur: cur, j: j, lost: lost)
+                        if let pace = paceText(cur: cur, goal: j.goalLb) {
+                            Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(LogMetric.cardPad)
-                .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
-                        .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
-                )
-                .id("progress")
-                WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
+                .font(.subheadline.weight(.semibold))
+                .tint(LogColor.link)
+                .accessibilityIdentifier("today.weight.details")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(LogMetric.cardPad)
+            .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+            )
+            .id("progress")
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Weight journey")
         }
