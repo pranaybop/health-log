@@ -98,7 +98,7 @@ public enum HealthText {
     /// "Synced 2 days, 1 weigh-in and 140 other values."
     public static func summary(_ r: HealthSyncResult) -> String {
         var parts: [String] = []
-        let named: [(Int, String)] = [(r.days, "day"), (r.weights, "weigh-in"), (r.body, "body reading"), (r.workouts, "workout")]
+        let named: [(Int, String)] = [(r.days, "day"), (r.weights, "weigh-in"), (r.body, "body reading"), (r.workouts, "workout"), (r.meals, "meal")]
         for (n, w) in named where n != 0 { parts.append(count(n, w)) }
         if r.metrics != 0 { parts.append(count(r.metrics, "other value")) }
         guard let last = parts.last else { return "Synced. Nothing new in Apple Health." }

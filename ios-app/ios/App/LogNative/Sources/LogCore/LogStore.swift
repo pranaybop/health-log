@@ -43,8 +43,10 @@ public final class LogStore {
     /// Monotonic session generation; bumped on lock/signIn/unlock so in-flight refreshes & queue flushes discard stale results.
     @ObservationIgnored private var sessionEpoch: Int = 0
 
-    /// Set by the app: run the native Apple Health sync for the last `days` days, then return.
+    /// Set by the app to catch up Apple Health and connected wearables in the background.
     @ObservationIgnored public var healthSync: ((_ days: Int) async -> Void)?
+    @ObservationIgnored private var pendingWearableEpoch: Int?
+    @ObservationIgnored private var wearableCatchUp: (epoch: Int, task: Task<Void, Never>)?
     /// Tests pin a credential so a write does not need the Keychain.
     @ObservationIgnored var credentialOverride: LogCredential?
     /// Set by the app: called when the app locks or unlocks.
@@ -115,25 +117,23 @@ public final class LogStore {
     /// Last ETag returned by log-dashboard so unchanged polls return 304 Not Modified.
     @ObservationIgnored var lastETag: String?
 
-    /// Fetch the payload. With `syncHealth`, run the native Apple Health sync first (last 2 days).
-    /// A refresh asked for while one is running is done once more when this one finishes.
+    /// Fetch the dashboard independently of wearable catch-up. Fetch first so a new account's
+    /// time zone is known, then let the sources work without holding the dashboard refresh open.
     public func refresh(syncHealth: Bool = false) async {
         guard !isLocked else { return }
+        if syncHealth && !isDemo { pendingWearableEpoch = sessionEpoch }
         if isRefreshing {
             refreshAgain = true
             return
         }
         isRefreshing = true
-        defer { isRefreshing = false }
-        var syncFirst = syncHealth
+        defer {
+            isRefreshing = false
+            startWearableCatchUp()
+        }
         while true {
             refreshAgain = false
             let epoch = sessionEpoch
-            if syncFirst, let sync = healthSync, !isDemo {
-                await sync(2)
-                guard epoch == sessionEpoch, !isLocked else { return }
-            }
-            syncFirst = false
             if isDemo { loadDemo(); return }
             guard let cred = await credential() else {
                 guard epoch == sessionEpoch else { return }
@@ -178,6 +178,33 @@ public final class LogStore {
             }
             guard refreshAgain, !isLocked, epoch == sessionEpoch else { return }
         }
+    }
+
+    private func startWearableCatchUp() {
+        guard let epoch = pendingWearableEpoch else { return }
+        pendingWearableEpoch = nil
+        guard epoch == sessionEpoch, !isLocked, let sync = healthSync else { return }
+        if let wearableCatchUp {
+            guard wearableCatchUp.epoch != epoch else { return }
+            wearableCatchUp.task.cancel()
+        }
+
+        wearableCatchUp = (epoch, Task { [weak self] in
+            guard let self else { return }
+            if !Task.isCancelled, self.sessionEpoch == epoch {
+                await sync(2)
+            }
+            guard self.wearableCatchUp?.epoch == epoch else { return }
+            self.wearableCatchUp = nil
+            guard !Task.isCancelled, self.sessionEpoch == epoch, !self.isLocked else { return }
+            await self.refresh()
+        })
+    }
+
+    public func cancelWearableCatchUp() {
+        pendingWearableEpoch = nil
+        wearableCatchUp?.task.cancel()
+        wearableCatchUp = nil
     }
 
     // MARK: Lock

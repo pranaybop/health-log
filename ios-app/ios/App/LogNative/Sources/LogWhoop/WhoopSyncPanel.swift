@@ -49,6 +49,16 @@ private struct WhoopSyncPanelBody: View {
                 }
             }
 
+            if client.isSyncing {
+                Label("Uploading readings…", systemImage: "arrow.up.circle")
+                    .font(.footnote)
+            }
+            Text(lastSyncLine)
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("whoop.lastSync")
+
             if client.isActive || client.summary.hasSyncableData {
                 metricsRow
             }
@@ -69,11 +79,11 @@ private struct WhoopSyncPanelBody: View {
                 .disabled(client.isOffloading)
                 .accessibilityIdentifier("whoop.connect")
 
-                if client.summary.hasSyncableData {
+                if client.hasReadingsToSync {
                     Button {
                         Task { _ = await client.syncNow(manual: true) }
                     } label: {
-                        Text(client.isSyncing ? "Syncing…" : "Sync")
+                        Text(client.isSyncing ? "Syncing…" : "Sync readings")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -85,7 +95,7 @@ private struct WhoopSyncPanelBody: View {
             Button {
                 client.offloadHistory()
             } label: {
-                Text(client.isOffloading ? "Offloading strap history…" : "Offload history (whoop-rs)")
+                Text(client.isOffloading ? "Reading strap history…" : "Sync strap history")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -193,11 +203,6 @@ private struct WhoopSyncPanelBody: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let synced = client.lastSyncedAt {
-                Text("Last synced \(LogTime.time(synced))")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
             }
 
             if let debug = client.lastSampleDebug, client.isActive {
@@ -228,6 +233,11 @@ private struct WhoopSyncPanelBody: View {
             .font(.footnote.weight(.medium))
             .foregroundStyle(.secondary)
         }
+    }
+
+    private var lastSyncLine: String {
+        guard let date = client.lastSyncedAt else { return "No successful sync yet" }
+        return "Last synced \(LogTime.shortDate(date)), \(LogTime.time(date))"
     }
 
     private var autoOffloadSubtitle: String {

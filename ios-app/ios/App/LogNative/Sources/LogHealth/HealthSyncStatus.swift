@@ -58,9 +58,18 @@ public final class HealthSyncStatus {
 
     /// Drop the saved sync and backfill cursor. UI tests call this before the panel is created.
     public static func resetSaved() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: lastKey)
-        defaults.removeObject(forKey: backfillKey)
+        let status = shared
+        status.stopSync()
+        status.activeAttempt = nil
+        status.isSyncing = false
+        status.phase = nil
+        status.cancelSync = nil
+        status.last = nil
+        status.message = nil
+        status.backfill = HealthBackfillState()
+        status.hasBackfillRecord = false
+        status.defaults.removeObject(forKey: lastKey)
+        status.defaults.removeObject(forKey: backfillKey)
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -98,6 +107,14 @@ public final class HealthSyncStatus {
         if let m = message { return m.text }
         if let l = last { return HealthText.lastSynced(l.at) }
         return "Not synced yet"
+    }
+
+    var lastSuccessLine: String {
+        last.map { HealthText.lastSynced($0.at) } ?? "No successful sync yet"
+    }
+
+    var currentLine: String {
+        phase?.text ?? message?.text ?? "Ready to sync"
     }
 
     public var isError: Bool { !isSyncing && (message.map { !$0.ok } ?? false) }
@@ -157,6 +174,10 @@ public final class HealthSyncStatus {
         }
         work.cancel()
         reply.finish()
+        guard activeAttempt == id else {
+            result.skipped = true
+            return result
+        }
         cancelSync = nil
         activeAttempt = nil
         phase = nil
