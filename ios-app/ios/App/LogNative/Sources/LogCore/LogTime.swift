@@ -216,62 +216,7 @@ public enum LogTime {
             let z = state.withLock { $0.zone }
             date -= Double(z.secondsFromGMT(for: date))
         }
-
-        guard bytes[4] == 45, bytes[7] == 45, (bytes[10] == 84 || bytes[10] == 32), bytes[13] == 58,
-              let year = digits(0, 4), let month = digits(5, 2), let day = digits(8, 2),
-              let hour = digits(11, 2), let minute = digits(14, 2) else { return nil }
-
-        var i = 16
-        var second = 0
-        var frac = 0.0
-        if i < n && bytes[i] == 58 { // ':'
-            i += 1
-            guard let sec = digits(i, 2) else { return nil }
-            second = sec
-            i += 2
-            if i < n && bytes[i] == 46 { // '.'
-                i += 1
-                let fStart = i
-                var scale = 0.1
-                while i < n && bytes[i] >= 48 && bytes[i] <= 57 {
-                    frac += Double(bytes[i] - 48) * scale
-                    scale *= 0.1
-                    i += 1
-                }
-                guard i > fStart else { return nil }
-            }
-        }
-        while i < n && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
-
-        let base = Double(daysFromCivil(year: year, month: month, day: day)) * 86400.0
-            + Double(hour * 3600 + minute * 60 + second)
-            + frac
-        var date = Date(timeIntervalSince1970: base)
-
-        if i == n {
-            date -= Double(zone.secondsFromGMT(for: date))
-            return date
-        }
-        if bytes[i] == 90 { // 'Z'
-            return i + 1 == n ? date : nil
-        }
-        if bytes[i] == 43 || bytes[i] == 45 { // '+' or '-'
-            let sign: Double = bytes[i] == 45 ? -1 : 1
-            i += 1
-            guard let tzH = digits(i, 2) else { return nil }
-            i += 2
-            var tzM = 0
-            if i < n {
-                if bytes[i] == 58 { i += 1 }
-                guard let m = digits(i, 2) else { return nil }
-                tzM = m
-                i += 2
-            }
-            guard i == n else { return nil }
-            date -= sign * Double(tzH * 3600 + tzM * 60)
-            return date
-        }
-        return nil
+        return date
     }
 
     // MARK: Formatting
