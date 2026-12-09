@@ -12,7 +12,7 @@ import LogCore
 struct TodayTargetCoach: View {
     let m: TodayModel
     let targets: TodayTargets
-    let use: (_ calories: Int?, _ protein: Int?) async -> Void
+    let use: (_ calories: Int?, _ protein: Int?) async -> Bool
     @AppStorage("log.weeklyCheckin.done") private var doneWeek = ""
     @State private var busy = false
 
@@ -43,10 +43,11 @@ struct TodayTargetCoach: View {
             HStack(spacing: 10) {
                 if calories != nil || protein != nil {
                     Button(busy ? "Saving…" : useTitle(calories, protein)) {
+                        guard !busy else { return }
                         busy = true
                         Task {
-                            await use(calories, protein)
-                            if let week { doneWeek = week }
+                            let ok = await use(calories, protein)
+                            if ok, let week { doneWeek = week }
                             busy = false
                         }
                     }
@@ -155,21 +156,23 @@ struct TodayHabitsCard: View {
     let m: TodayModel
 
     var body: some View {
-        let h = GoalCoach.habits(m.d, now: m.now)
-        LogCard("This week") {
-            HStack(alignment: .top, spacing: 10) {
-                StatTile(label: "Strength", value: "\(h.strength) of \(GoalCoach.Habits.strengthGoal)", detail: "sessions",
-                         detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
-                StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
-                         detail: h.waterOz == nil ? "not synced" : "from Health")
-                StatTile(label: "Fiber today", value: h.fiberG.map { "\(Fmt.num($0, 0)) g" } ?? "—",
-                         detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
-                         detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
+        if LogPreferences.shared.showTodayHabits {
+            let h = GoalCoach.habits(m.d, now: m.now)
+            LogCard("This week") {
+                HStack(alignment: .top, spacing: 10) {
+                    StatTile(label: "Strength", value: "\(h.strength) of \(GoalCoach.Habits.strengthGoal)", detail: "sessions",
+                             detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
+                    StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
+                             detail: h.waterOz == nil ? "not synced" : "from Health")
+                    StatTile(label: "Fiber today", value: h.fiberG.map { "\(Fmt.num($0, 0)) g" } ?? "—",
+                             detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
+                             detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("This week's habits")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("This week's habits")
     }
 }
 

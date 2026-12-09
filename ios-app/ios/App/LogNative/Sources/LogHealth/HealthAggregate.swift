@@ -232,7 +232,10 @@ public enum HealthAggregate {
     // MARK: The window
 
     /// `includeDays` adds the per-day totals for log.daily_health.
-    public static func collect(_ w: HealthWindowSamples, startKey: String, endKey: String, includeDays: Bool) -> HealthBatch {
+    /// `today` bounds the "no food left in Health" zero-fill to the last 7 days before today, so a
+    /// sync that walks back in chunks never zeroes the end of an older chunk.
+    public static func collect(_ w: HealthWindowSamples, startKey: String, endKey: String, includeDays: Bool,
+                               today: String = LogTime.today()) -> HealthBatch {
         let from = startKey
         let to = endKey
         func inWindow(_ key: String) -> Bool { key >= from && key <= to }
@@ -279,10 +282,10 @@ public enum HealthAggregate {
         for (k, v) in sortedDays(w.dietary) { if let s = v.sum, s > 0 { metrics.put(k, "dietary_kcal", jsRound(s), "kcal") } }
         // A recent day with no food left in Health (moved to another day or deleted in MyFitnessPal)
         // goes back to 0, so the old total isn't counted twice. Only in the regular sync (not a
-        // backfill), only the last 7 days, and only when Health has food in this window at all, so
+        // backfill), only the 7 days ending today, and only when Health has food in this window at all, so
         // someone who doesn't track food never gets zeros written.
         if includeDays, w.dietary.values.contains(where: { ($0.sum ?? 0) > 0 }) {
-            var day = Swift.max(from, LogTime.shift(to, -6))
+            var day = Swift.max(from, LogTime.shift(today, -6))
             while day <= to {
                 if (w.dietary[day]?.sum ?? 0) <= 0 { metrics.put(day, "dietary_kcal", 0, "kcal") }
                 day = LogTime.shift(day, 1)
@@ -335,10 +338,15 @@ public enum HealthAggregate {
         batch.metrics = metrics.list
 
         // ---- Weigh-ins and body fat: individual readings ----
-        for s in w.weights {
+        // Some apps re-write the same weigh-in to Health every time they sync, stamped with the
+        // time of that sync. Keep one reading per local day and weight (the earliest), so each
+        // real weigh-in is sent once.
+        var seenWeights = Set<String>()
+        for s in w.weights.sorted(by: { $0.start < $1.start }) {
             guard s.value.isFinite else { continue }
-            let lb = (s.unit == "kilogram" || s.unit == nil) ? s.value * kgToLb : s.value
-            batch.weights.append(HealthWeightRow(measuredAt: iso(s.start), weightLb: r1(lb), at: s.start))
+            let lb = r1((s.unit == "kilogram" || s.unit == nil) ? s.value * kgToLb : s.value)
+            guard seenWeights.insert("\(LogTime.dayKey(s.start))|\(lb)").inserted else { continue }
+            batch.weights.append(HealthWeightRow(measuredAt: iso(s.start), weightLb: lb, at: s.start))
         }
         for s in w.bodyFat {
             var p = s.value

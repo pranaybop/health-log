@@ -2,6 +2,7 @@ import Foundation
 
 public enum LogError: Error, Equatable, Sendable {
     case unauthorized
+    case forbidden
     case server(String)
     /// Transient server error (5xx or 429): safe to retry later instead of dropping queued writes.
     case transientServer(String)
@@ -11,6 +12,7 @@ public enum LogError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unauthorized: return "Sign in again."
+        case .forbidden: return "Access denied."
         case .server(let m), .transientServer(let m): return m
         case .network(let m): return m
         case .decoding(let m): return "Couldn’t read the log: \(m)"
@@ -70,13 +72,16 @@ public enum LogAPI {
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
-    /// The owner's office visits (read-only). Anyone else gets 401, which the store treats as
-    /// "no office card".
+    /// The owner's office visits (read-only). Anyone else gets 401/403, which the store treats as
+    /// "no office card". 403 is non-retryable (never calls `forceRefresh()`).
     public static func fetchOfficeReport(_ credential: LogCredential) async throws -> OfficeReport {
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: officeURL)
             authorize(&req, cred)
             let (data, response) = try await send(req)
+            if let http = response as? HTTPURLResponse, http.statusCode == 403 {
+                throw LogError.forbidden
+            }
             try check(response, data)
             return data
         }
@@ -86,16 +91,19 @@ public enum LogAPI {
 
     static func authorize(_ req: inout URLRequest, _ credential: LogCredential) {
         switch credential {
-        case .session(let token): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        case .session(let token, _): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case .passcode(let code): req.setValue(code, forHTTPHeaderField: "x-log-passcode")
         }
     }
 
     /// A session that comes back 401 gets one refresh and one more try.
     private static func withRetry<T>(_ credential: LogCredential, _ run: (LogCredential) async throws -> T) async throws -> T {
+        try Task.checkCancellation()
         do { return try await run(credential) }
         catch LogError.unauthorized {
-            guard case .session = credential, let fresh = await LogCredentials.shared.forceRefresh() else { throw LogError.unauthorized }
+            try Task.checkCancellation()
+            guard let fresh = await LogCredentials.shared.forceRefresh(for: credential) else { throw LogError.unauthorized }
+            try Task.checkCancellation()
             return try await run(fresh)
         }
     }
@@ -136,13 +144,13 @@ public enum LogAPI {
 
     static let healthMealsURL = URL(string: "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals")!
 
-    /// Replace the Apple Health meals (MyFitnessPal) for a window of days with `payload["meals"]`.
+    /// Merge visible Apple Health meals. PATCH requires a server that supports non-destructive sync.
     @discardableResult
     public static func syncHealthMeals(_ payload: [String: Any], credential: LogCredential) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: healthMealsURL)
-            req.httpMethod = "POST"
+            req.httpMethod = "PATCH"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             authorize(&req, cred)
             req.httpBody = body
@@ -154,7 +162,9 @@ public enum LogAPI {
     }
 
     private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
         do { return try await session.data(for: req) }
+        catch where Task.isCancelled { throw CancellationError() }
         catch { throw LogError.network("Couldn’t reach the log. Check your connection.") }
     }
 

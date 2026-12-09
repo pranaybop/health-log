@@ -78,6 +78,12 @@ public final class NativeHealthSync: @unchecked Sendable {
         task.expirationHandler = { work.cancel() }
     }
 
+    /// On-device chronological age from Apple Health DOB (nil in demo mode or when not authorized).
+    public func chronologicalAge(now: Date = Date()) -> Double? {
+        guard !Self.isDemoLaunch else { return nil }
+        return reader.chronologicalAge(now: now)
+    }
+
     // MARK: Syncing
 
     /// Sync the last `days` days. The app's catch-up: skipped if one
@@ -94,38 +100,38 @@ public final class NativeHealthSync: @unchecked Sendable {
     }
 
     func run(days: Int, mode: Mode) async -> HealthSyncResult {
-        guard let n = await MainActor.run(body: { HealthSyncStatus.shared.beginSync(mode, days: days) }) else {
-            var skipped = HealthSyncResult()
-            skipped.skipped = true
-            if mode != .background { startBackfillIfNeeded() }
-            return skipped
+        let result = await HealthSyncStatus.shared.runSync(mode, days: days, timeout: .seconds(mode == .manual ? 90 : 45)) {
+            days, report in
+            await self.performSync(days: days, mode: mode, report: report)
         }
-        let (result, record) = await performSync(days: n, mode: mode)
-        await MainActor.run { HealthSyncStatus.shared.endSync(mode, result, record: record) }
-        if mode != .background { startBackfillIfNeeded() }
+        if mode != .background, result.error == nil, !result.skipped { startBackfillIfNeeded() }
         return result
     }
 
-    private func performSync(days: Int, mode: Mode) async -> (HealthSyncResult, HealthSyncRecord?) {
+    private func performSync(days: Int, mode: Mode, report: HealthSyncStatus.Progress) async -> HealthSyncStatus.Outcome {
         var totals = HealthSyncResult()
         do {
-            let code = try await prepare(mode: mode)
+            let code = try await prepare(mode: mode, report: report)
             let now = Date()
             let today = LogTime.today(now)
             let firstKey = LogTime.shift(today, -(days - 1))
             let weightStart = min(LogTime.startOfDay(firstKey), now.addingTimeInterval(-60 * 86400))
             var endKey = today
-            var first = true
+            let windowCount = (days - 1) / 10 + 1
+            var window = 1
             while endKey >= firstKey {
                 try Task.checkCancellation()
                 let back = LogTime.shift(endKey, -9)
                 let startKey = back < firstKey ? firstKey : back
-                let batch = await collectSafe(startKey, endKey, includeDays: true,
-                                              weightStart: first ? weightStart : nil, skipWeights: !first)
+                await report(.reading(window, windowCount))
+                let batch = try await collectSafe(startKey, endKey, includeDays: true,
+                                                  weightStart: window == 1 ? weightStart : nil, skipWeights: window != 1)
+                await report(.saving(window, windowCount))
                 let got = try await send(batch, passcode: code)
                 totals.add(got)
-                try await sendMeals(startKey, endKey, passcode: code)
-                first = false
+                await report(.meals(window, windowCount))
+                totals.meals += try await sendMeals(startKey, endKey, passcode: code)
+                window += 1
                 endKey = LogTime.shift(startKey, -1)
             }
             return (totals, HealthSyncRecord(at: Date(), result: totals))
@@ -135,43 +141,55 @@ public final class NativeHealthSync: @unchecked Sendable {
         }
     }
 
-    /// Checks before reading: not demo, unlocked, Health on this device and readable, access asked.
-    /// The permission sheet is only shown in the foreground (never from the background task).
-    private func prepare(mode: Mode) async throws -> LogCredential {
+    /// Request access once in the foreground. Later reads use the access iOS currently allows.
+    private func prepare(mode: Mode, report: HealthSyncStatus.Progress = { _ in }) async throws -> LogCredential {
         let demo = await MainActor.run { LogStore.shared.isDemo }
         if demo { throw HealthSyncError.demo }
         guard let code = await LogCredentials.shared.current() else { throw HealthSyncError.locked }
+        try Task.checkCancellation()
         guard HealthKitReader.isAvailable else { throw HealthSyncError.unavailable }
         let readable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
         guard readable else { throw HealthSyncError.deviceLocked }
-        if mode != .background, await Self.waitUntilActive() {
-            try await reader.authorizeIfNeeded()
-        } else if await reader.needsAuthorization() {
-            throw HealthSyncError.notAllowedYet
+        if await HealthSyncStatus.shared.needsHealthAccessRequest {
+            await report(.authorizing)
+            guard mode != .background, try await Self.waitUntilActive() else {
+                throw HealthSyncError.notAllowedYet
+            }
+            try await reader.requestReadAccess()
+            try Task.checkCancellation()
+            await HealthSyncStatus.shared.healthAccessRequestCompleted()
         }
         return code
     }
 
-    func collectSafe(_ startKey: String, _ endKey: String, includeDays: Bool, weightStart: Date?, skipWeights: Bool) async -> HealthBatch {
-        let data = await reader.collect(startKey: startKey, endKey: endKey, includeDays: includeDays,
-                                        weightStart: weightStart, skipWeights: skipWeights)
+    func collectSafe(_ startKey: String, _ endKey: String, includeDays: Bool, weightStart: Date?, skipWeights: Bool) async throws -> HealthBatch {
+        try Task.checkCancellation()
+        let data = try await reader.collect(startKey: startKey, endKey: endKey, includeDays: includeDays,
+                                            weightStart: weightStart, skipWeights: skipWeights)
         guard data.truncated, let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return data }
-        let newer = await collectSafe(LogTime.shift(olderEnd, 1), endKey, includeDays: includeDays,
-                                      weightStart: weightStart, skipWeights: skipWeights)
-        let older = await collectSafe(startKey, olderEnd, includeDays: includeDays,
-                                      weightStart: weightStart, skipWeights: skipWeights)
+        let newer = try await collectSafe(LogTime.shift(olderEnd, 1), endKey, includeDays: includeDays,
+                                          weightStart: weightStart, skipWeights: skipWeights)
+        let older = try await collectSafe(startKey, olderEnd, includeDays: includeDays,
+                                          weightStart: weightStart, skipWeights: skipWeights)
         return HealthAggregate.merge(older: older, newer: newer)
     }
 
-    /// Meals from food apps (MyFitnessPal) for this window. Sent even when there are none, so a meal
-    /// deleted or moved in the food app is removed here too. Skipped when no food app has written
-    /// to Health in this window and nothing was imported before, to keep syncs light.
-    private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws {
-        let samples = await reader.foodSamples(startKey: startKey, endKey: endKey)
-        let meals = HealthMeals.group(samples)
-        let imported = await MainActor.run { LogStore.shared.dashboard?.meals.contains { $0.source == "apple_health" } ?? false }
-        guard !meals.isEmpty || imported else { return }
-        _ = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)
+    /// A missing sample can mean denied access or a source deletion. Merge only the rows we can
+    /// read. Split a capped read before merging so the visible totals for a meal aren't truncated.
+    private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws -> Int {
+        try Task.checkCancellation()
+        let read = try await reader.foodSamples(startKey: startKey, endKey: endKey)
+        let meals = HealthMeals.group(read.samples)
+        if !read.complete || meals.count > 400 {
+            guard let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return 0 }
+            let older = try await sendMeals(startKey, olderEnd, passcode: passcode)
+            let newer = try await sendMeals(LogTime.shift(olderEnd, 1), endKey, passcode: passcode)
+            return older + newer
+        }
+        guard !meals.isEmpty else { return 0 }
+        try Task.checkCancellation()
+        let response = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)
+        return response["meals"] as? Int ?? 0
     }
 
     private func send(_ batch: HealthBatch, passcode: LogCredential) async throws -> HealthSyncResult {
@@ -202,7 +220,7 @@ public final class NativeHealthSync: @unchecked Sendable {
                 try Task.checkCancellation()
                 if await Self.inBackground() { break }
                 let startKey = HealthBackfillState.windowStart(end: endKey, size: b.windowSize)
-                let batch = await collectSafe(startKey, endKey, includeDays: false, weightStart: nil, skipWeights: false)
+                let batch = try await collectSafe(startKey, endKey, includeDays: false, weightStart: nil, skipWeights: false)
                 let got = try await send(batch, passcode: code)
                 b.record(startKey: startKey, endKey: endKey, batch: batch, stored: got.values)
                 let progress = b
@@ -265,12 +283,12 @@ public final class NativeHealthSync: @unchecked Sendable {
 
     /// At launch the app can still be inactive for a moment: give it a few seconds to come up
     /// before showing the permission sheet. False if it never did.
-    private static func waitUntilActive() async -> Bool {
+    private static func waitUntilActive() async throws -> Bool {
         for _ in 0..<20 {
             let state = await MainActor.run { UIApplication.shared.applicationState }
             if state == .active { return true }
             if state == .background { return false }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(for: .milliseconds(250))
         }
         return false
     }

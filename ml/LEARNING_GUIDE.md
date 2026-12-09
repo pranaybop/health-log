@@ -21,7 +21,6 @@ This module folds the ML ideas from `pranaybop/health_agent` into `health-log`, 
 ## 2. How to Read Your First Real Results (365-Day Run: Dec 2025 – Dec 2026)
 
 ### Strongest raw correlations (`python3 -m ml.explore`)
-- **Late meetings (`late_meeting_minutes`) → Next-day HRV:** `r = -0.343 (p = 0.0055, n = 64)` — your single strongest signal for lower next-day recovery.
 - **DFW heat (`temp_mean_f`) → Next-day HRV:** `r = -0.217 (p = 0.0001, n = 336)` — hotter days measurably suppress next-day HRV.
 - **7-day training load (`training_load_ewm7`) → 7-day weight change:** `r = -0.457 (p = 0.0112, n = 30)` — higher rolling training load strongly tracks 7-day weight loss.
 
@@ -47,7 +46,7 @@ This module folds the ML ideas from `pranaybop/health_agent` into `health-log`, 
 
 1. **Fix `next_day_hrv` to beat the baseline:**
    - Try predicting `target_next_day_hrv - hrv_28d_mean` (deviation from your 28-day baseline) so long-term fitness improvement doesn't look like drift.
-   - Cut `HRV_FEATURES` down to the top 5 signals (`hrv_ms`, `resting_hr`, `late_meeting_minutes`, `temp_mean_f`, `training_load_ewm7`) and watch CV MAE drop.
+   - Cut `HRV_FEATURES` down to the top 5 signals (`hrv_ms`, `resting_hr`, `temp_mean_f`, `training_load_ewm7`) and watch CV MAE drop.
 2. **Add new features as they accumulate:**
    - Once the expanded HealthKit sync (PR 2) logs 30+ days of `sleep_bedtime_hour`, `daylight_min`, `hr_recovery_1min_bpm`, and `dietary_caffeine_mg`, add them to `SLEEP_CRASH_FEATURES` and re-run `python3 -m ml.train`.
    - Once `log.meals` and `log.checkins` pass ~45 days, add a 4th task: **predict high food-noise / overeating days (`meal_calories > 2500`)** using `est_serum_mg`, `sleep_hours`, and `dow_sin/dow_cos`.

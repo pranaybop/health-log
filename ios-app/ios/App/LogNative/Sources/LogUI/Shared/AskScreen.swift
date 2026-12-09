@@ -25,14 +25,17 @@ struct AskSectionView: View {
         }
     }
 
+    @Environment(LogStore.self) private var store
     @AppStorage("log.askMode") var modeID: String = ""
     @State var turns: [AskTurn] = []
+    @State private var renderedMarkdown: [UUID: AttributedString] = [:]
     @State var draft = ""
     @State var busy = false
     @State var error: String?
-    @State var config: MealAIConfig? = MealAIConfig.load()
+    @State var config: MealAIConfig?
     /// The on-device session (a LanguageModelSession on iOS 26), kept so follow-ups have context.
     @State var localSession: AnyObject?
+    @State private var askTask: Task<Void, Never>?
     @FocusState var inputFocused: Bool
 
     static let suggestions = [
@@ -63,6 +66,7 @@ struct AskSectionView: View {
                 ForEach(Mode.allCases) { m in Text(m.label).tag(m.rawValue) }
             }
             .pickerStyle(.segmented)
+            .disabled(busy)
 
             if let blocker { Caption(blocker) }
 
@@ -70,13 +74,25 @@ struct AskSectionView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Self.suggestions, id: \.self) { q in
                         Button { ask(q) } label: {
-                            Text(q)
-                                .font(.subheadline)
-                                .foregroundStyle(LogColor.ink)
-                                .multilineTextAlignment(.leading)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            HStack(spacing: 10) {
+                                Text(q)
+                                    .font(.subheadline)
+                                    .foregroundStyle(LogColor.ink)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(LogColor.ink2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(LogColor.cardBorder.opacity(0.5), lineWidth: 0.75)
+                            )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy || blocker != nil)
@@ -99,6 +115,10 @@ struct AskSectionView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(LogColor.cardBorder.opacity(0.55), lineWidth: 0.75)
+                    )
                     .focused($inputFocused)
                     .submitLabel(.send)
                     .onSubmit { ask(draft) }
@@ -118,6 +138,17 @@ struct AskSectionView: View {
         .onAppear {
             config = MealAIConfig.load()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .logAIConfigChanged)) { _ in
+            config = MealAIConfig.load()
+        }
+        .onDisappear {
+            askTask?.cancel()
+            askTask = nil
+            busy = false
+        }
+        .onChange(of: store.isLocked) { _, locked in
+            if locked { reset() }
+        }
     }
 
     var privacyNote: String {
@@ -132,7 +163,7 @@ struct AskSectionView: View {
 
     func bubble(_ t: AskTurn) -> some View {
         let mine = t.role == .user
-        let text = (try? AttributedString(markdown: t.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t.text)
+        let text = renderedMarkdown[t.id] ?? Self.parseMarkdown(t.text)
         return HStack {
             if mine { Spacer(minLength: 40) }
             Text(text)
@@ -145,6 +176,15 @@ struct AskSectionView: View {
                 .background(mine ? LogColor.accent : LogColor.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             if !mine { Spacer(minLength: 24) }
         }
+    }
+
+    private static func parseMarkdown(_ raw: String) -> AttributedString {
+        (try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(raw)
+    }
+
+    private func appendTurn(_ turn: AskTurn) {
+        renderedMarkdown[turn.id] = Self.parseMarkdown(turn.text)
+        turns.append(turn)
     }
 
     /// The prompt for models that can call AskTools: instructions, two weeks of overview, and
@@ -161,7 +201,11 @@ struct AskSectionView: View {
     }
 
     func reset() {
+        askTask?.cancel()
+        askTask = nil
+        busy = false
         turns = []
+        renderedMarkdown = [:]
         localSession = nil
         error = nil
     }
@@ -172,28 +216,38 @@ struct AskSectionView: View {
         draft = ""
         error = nil
         inputFocused = false
-        turns.append(AskTurn(role: .user, text: q))
+        appendTurn(AskTurn(role: .user, text: q))
         busy = true
         let m = mode
         let history = turns
         let cfg = config
         let d = dashboard
-        Task { @MainActor in
-            defer { busy = false }
+        askTask?.cancel()
+        askTask = Task { @MainActor in
+            defer {
+                busy = false
+                askTask = nil
+            }
             do {
                 let answer: String
                 if m == .onDevice {
                     let r = try await OnDevice.ask(q, dashboard: d, session: localSession)
+                    guard !Task.isCancelled, !store.isLocked else { return }
                     localSession = r.session
                     answer = r.answer
                 } else {
                     guard let cfg else { throw LogError.server("Add an AI key under Account first.") }
                     answer = try await AskCloud.send(cfg, system: Self.toolInstructions(d), turns: history, dashboard: d)
+                    guard !Task.isCancelled, !store.isLocked else { return }
                 }
-                turns.append(AskTurn(role: .assistant, text: answer))
+                appendTurn(AskTurn(role: .assistant, text: answer))
+            } catch is CancellationError {
+                return
             } catch let e as LogError {
+                guard !Task.isCancelled, !store.isLocked else { return }
                 error = e.message
             } catch {
+                guard !Task.isCancelled, !store.isLocked else { return }
                 self.error = OnDevice.describe(error)
             }
         }

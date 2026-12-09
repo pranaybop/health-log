@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 
@@ -7,11 +8,20 @@ struct TrSummarySectionView: View {
     var open: (String) -> Void
 
     var body: some View {
+        let pairCount = (m.tiles.count / 2) * 2
+        let paired = Array(m.tiles.prefix(pairCount))
+        let oddTile = m.tiles.count.isMultiple(of: 2) ? nil : m.tiles.last
         VStack(alignment: .leading, spacing: LogMetric.stack) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
-                ForEach(Array(m.tiles.enumerated()), id: \.element.id) { i, t in
-                    TrSummaryTileView(tile: t) { open(t.section) }
-                        .gridCellColumns(m.tiles.count.isMultiple(of: 2) || i < m.tiles.count - 1 ? 1 : 2)
+            VStack(alignment: .leading, spacing: 10) {
+                if !paired.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
+                        ForEach(paired) { t in
+                            TrSummaryTileView(tile: t) { open(t.section) }
+                        }
+                    }
+                }
+                if let oddTile {
+                    TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
                 }
             }
             .id("summary-tiles")
@@ -25,9 +35,18 @@ struct TrSummaryTileView: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(tile.label).font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                HStack(spacing: 4) {
+                    Text(tile.label).font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(LogColor.ink2.opacity(0.75))
+                }
                 Text(tile.value).font(.logNumber(26)).foregroundStyle(LogColor.ink).lineLimit(1).minimumScaleFactor(0.6)
                 Text(tile.sub).font(.caption).foregroundStyle(LogColor.ink2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -39,6 +58,10 @@ struct TrSummaryTileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(16)
             .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -54,7 +77,7 @@ struct TrWeightSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             TrWeightCard(m: m.weight).id("weight")
-            if let p = m.weight.progress { TrProgressCard(p: p).id("progress") }
+            if let p = m.weight.progress { TrProgressCard(p: p, now: m.weight.now).id("progress") }
             TrStallCard(s: m.stall).id("stall")
             TrBodyCompCard(b: m.body, now: m.weight.now).id("body-comp")
             ProgressPhotosCard(photos: photos).id("photos")
@@ -263,22 +286,24 @@ struct TrWeightCard: View {
 
 struct TrProgressCard: View {
     var p: WeightProgress.Summary
+    var now: Date = Date()
 
     /// "Mar 4", or "Mar 4, 2027" when it isn't this year.
     func date(_ d: Date) -> String {
+        let now = TodayDebug.now ?? Date()
         let y = LogTime.calendar.component(.year, from: d)
-        return y == LogTime.calendar.component(.year, from: Date()) ? LogTime.shortDate(d) : "\(LogTime.shortDate(d)), \(y)"
+        return y == LogTime.calendar.component(.year, from: now) ? LogTime.shortDate(d) : "\(LogTime.shortDate(d)), \(y)"
     }
 
     var body: some View {
         LogCard("Progress") {
             if let goal = p.goal, let fraction = p.fraction {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("\(TrendsCalc.num(fraction * 100))% of the way to \(TrendsCalc.num(goal))")
                         .font(.logNumber(24)).foregroundStyle(LogColor.ink)
-                    ProgressView(value: fraction)
-                        .tint(LogColor.good)
+                    ShareBar(share: fraction, color: LogColor.good, height: 10)
                         .accessibilityLabel("Progress to goal")
+                        .accessibilityValue("\(TrendsCalc.num(fraction * 100)) percent")
                     HStack {
                         Text("Start \(TrendsCalc.num(p.start, 1))")
                         Spacer()
@@ -325,7 +350,7 @@ struct TrProgressCard: View {
     }
 
     func weeksText(_ d: Date) -> String {
-        let w = max(0, d.timeIntervalSinceNow / (7 * 86400))
+        let w = max(0, d.timeIntervalSince(now) / (7 * 86400))
         return w < 1.5 ? "\(TrendsCalc.num(w * 7)) days" : "\(TrendsCalc.num(w)) weeks"
     }
 

@@ -311,6 +311,12 @@ final class ReminderModel {
         }
     }
 
+    func authorize() async -> Bool {
+        let ok = await ReminderScheduler.shared.authorize()
+        allowed = ok
+        return ok
+    }
+
     func setShot(_ on: Bool) async { await set(on) { $0.shot = on } }
     func setCheckin(_ on: Bool) async { await set(on) { $0.checkin = on } }
     func setWeigh(_ on: Bool) async { await set(on) { $0.weighIn = on } }
@@ -331,7 +337,6 @@ final class ReminderModel {
         update { $0.shotPromptDismissed = true }
     }
 
-    func setShotClock(_ date: Date) { setClock(date) { $0.shotHour = $1; $0.shotMinute = $2 } }
     func setCheckinClock(_ date: Date) { setClock(date) { $0.checkinHour = $1; $0.checkinMinute = $2 } }
     func setWeighClock(_ date: Date) { setClock(date) { $0.weighHour = $1; $0.weighMinute = $2 } }
 
@@ -364,9 +369,14 @@ struct ReminderSettingsCard: View {
     var body: some View {
         LogCard("Reminders") {
             Caption("Shot day, an evening check-in, a morning weigh-in, and progress alerts. They stay on this phone.")
-            row("Shot day", "The planned dose, including one you missed", id: "reminder.shot",
-                on: model.settings.shot, time: model.settings.shotHour, minute: model.settings.shotMinute,
-                toggle: { await model.setShot($0) }, clock: { model.setShotClock($0) })
+            Toggle(isOn: Binding(get: { model.settings.shot }, set: { value in Task { await model.setShot(value) } })) {
+                VStack(alignment: .leading) {
+                    Text("Planned shots")
+                    Caption("At the time listed for each scheduled entry.")
+                }
+            }
+            .tint(LogColor.accent)
+            .accessibilityIdentifier("reminder.shot")
             MLHairline()
             row("Evening check-in", "How the day went", id: "reminder.checkin",
                 on: model.settings.checkin, time: model.settings.checkinHour, minute: model.settings.checkinMinute,
@@ -418,10 +428,7 @@ struct ReminderSettingsCard: View {
     }
 
     private static func date(_ hour: Int, _ minute: Int) -> Date {
-        var parts = DateComponents()
-        parts.hour = hour
-        parts.minute = minute
-        return LogTime.calendar.date(from: parts) ?? Date()
+        LogTime.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
     }
 
     private func openSystemSettings() {
@@ -436,7 +443,15 @@ struct ProgressAlertsRow: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { value in
-            Task { @MainActor in on = await ProgressNotifier.setEnabled(value) }
+            Task { @MainActor in
+                if value {
+                    guard await ReminderModel.shared.authorize() else {
+                        on = false
+                        return
+                    }
+                }
+                on = await ProgressNotifier.setEnabled(value)
+            }
         })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Milestones and weekly recap").foregroundStyle(LogColor.ink)
@@ -453,14 +468,26 @@ struct CravingTipsRow: View {
     @State private var on = CravingNudge.enabled
 
     var body: some View {
-        Toggle(isOn: Binding(get: { on }, set: { on = $0; CravingNudge.enabled = $0 })) {
+        Toggle(isOn: Binding(get: { on }, set: { value in
+            Task { @MainActor in
+                if value {
+                    guard await ReminderModel.shared.authorize() else {
+                        on = false
+                        CravingNudge.enabled = false
+                        return
+                    }
+                }
+                on = value
+                CravingNudge.enabled = value
+            }
+        })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Craving tips").foregroundStyle(LogColor.ink)
                 Text("When you log a strong pull or craving: why you might be hungry, and one thing to try")
                     .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(LogColor.good)
+        .tint(LogColor.accent)
         .accessibilityIdentifier("reminder.cravingTips")
     }
 }
