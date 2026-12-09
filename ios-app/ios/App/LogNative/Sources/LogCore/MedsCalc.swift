@@ -278,14 +278,23 @@ extension Analytics {
 
     // MARK: Vials
 
+    private static func inventoryRate(_ d: Dashboard, compound: String?, now: Date) -> (mg: Double?, units: Double?) {
+        if let week = rateWeek(d, for: compound, now: now) { return (week.mg, week.units) }
+        let active = d.protocols.first { $0.status == "active" && compoundKey($0.compound) == compoundKey(compound) }
+        return (active?.typicalDoseMg, active?.units)
+    }
+
     public static func vialRunway(_ d: Dashboard, now: Date = Date()) -> VialRunway {
-        guard !d.vials.isEmpty else {
+        let today = LogTime.today(now)
+        let activeVials = d.vials.filter { vial in
+            guard let expiry = vial.expiredOn, expiry.count >= 10 else { return true }
+            return String(expiry.prefix(10)) >= today
+        }
+        guard !activeVials.isEmpty else {
             return VialRunway(ready: false, summary: "Add a vial to see inventory and supply runway.", items: [], soonest: nil)
         }
-        let items: [VialItem] = d.vials.map { (v: Vial) -> VialItem in
-            let week = rateWeek(d, for: v.compound, now: now)
-            let weeklyMg = week?.mg
-            let weeklyUnits = week?.units
+        let items: [VialItem] = activeVials.map { (v: Vial) -> VialItem in
+            let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: v.compound, now: now)
             var weeks: Double?
             if let w = weeklyMg, w != 0, let rem = v.remainingMg { weeks = rem / w }
             else if let w = weeklyUnits, w != 0, let rem = v.remainingUnits { weeks = rem / w }
@@ -300,11 +309,9 @@ extension Analytics {
         let r = vialRunway(d, now: now)
         let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil, weeklyMg: nil, weeklyUnits: nil)
         guard r.ready else { return none }
-        let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == compound }
+        let items = r.items.filter { compoundKey($0.vial.compound) == compoundKey(compound) }
         guard !items.isEmpty else { return none }
-        let week = rateWeek(d, for: compound, now: now)
-        let weeklyMg = week?.mg
-        let weeklyUnits = week?.units
+        let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: compound, now: now)
         var mg = 0.0, units = 0.0
         var hasMg = false, hasUnits = false
         for i in items {
