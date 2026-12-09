@@ -99,7 +99,7 @@ struct TodaySummaryModel: Equatable {
             if let rp = m.pace {
                 lines.append("Your 4-week trend is moving \(Fmt.signed(rp.weekly)) lb/week at \(Fmt.num(cur.lb, 1)) lb.")
             } else {
-                lines.append("Current weight is \(Fmt.num(cur.lb, 1)) lb.")
+                lines.append("Last weigh-in was \(Fmt.num(cur.lb, 1)) lb.")
             }
         } else {
             headline = m.isToday ? "Ready to log today" : "Summary for \(LogTime.shortDate(key: m.key))"

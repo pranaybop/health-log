@@ -144,7 +144,7 @@ final class TodayTests: XCTestCase {
     }
 
     @MainActor
-    func testHeroRingsIncludeCaloriesReadinessSleepAndDrugLevel() {
+    func testHeroRingsIncludeCaloriesReadinessSleepAndDrugLevel() throws {
         let m = TodayModel(d, offset: 0, now: clock)
         let readiness = ReadinessCache.day(m.key, in: d)
         let hero = TodayHeroMetrics.make(m, readiness: readiness)
@@ -154,7 +154,9 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(hero.sleep.label, "Sleep")
         XCTAssertEqual(hero.sleep.primary, "6.2")
         XCTAssertEqual(hero.sleep.unit, "h")
-        XCTAssertEqual(hero.drug.label, "Drug")
+        XCTAssertEqual(hero.drug.label, "Est. medication")
+        XCTAssertEqual(hero.calories.unit, "kcal")
+        XCTAssertEqual(hero.calories.primary, Fmt.num(try XCTUnwrap(m.totals?.calories), 0))
         XCTAssertEqual(hero.drug.unit, "mg")
         XCTAssertGreaterThan(hero.drug.fill, 0)
         XCTAssertLessThanOrEqual(hero.drug.fill, 1)

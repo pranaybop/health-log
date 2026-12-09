@@ -15,6 +15,7 @@ public struct TodayScreen: View {
     @State private var monthOpen = false
     @State private var showAccount = false
     @State private var showAsk = false
+    @State private var showWeighIn = false
     @State private var toast: ToastItem?
     @State private var busy = false
     @State private var saves = 0
@@ -59,6 +60,7 @@ public struct TodayScreen: View {
             }
         }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
+        .sheet(isPresented: $showWeighIn) { QuickWeighInSheet().environment(store) }
         .sheet(isPresented: $monthOpen) {
             if let model {
                 TodayMonthPicker(key: model.key, earliest: model.earliest, today: model.today) { k in
@@ -147,17 +149,16 @@ public struct TodayScreen: View {
     private func dayBody(_ m: TodayModel, scrollTo: @escaping (String) -> Void) -> some View {
         let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
+            if m.isToday {
+                LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
+                    checkinDay = CheckinDay(key: m.key, isToday: true)
+                })
+            }
             TodayHeroRings(
                 m: m,
                 readiness: readiness,
                 onTapCalories: { scrollTo("food") },
-                onTapReadiness: {
-                    if readiness != nil {
-                        TrendsRouter.open("body", card: "readiness")
-                    } else {
-                        scrollTo("readiness")
-                    }
-                },
+                onTapReadiness: { TrendsRouter.open("body", card: "readiness") },
                 onTapSleep: { scrollTo("sleep") },
                 onTapDrug: { TodayTabs.select(1) }
             )
