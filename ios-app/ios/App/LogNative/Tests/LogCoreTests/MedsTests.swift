@@ -1,14 +1,52 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
 
-    func testPlannedShot() {
-        let p = Analytics.plannedShots(d.doses, protocols: d.protocols)
-        XCTAssertEqual(p.next, LogTime.parse("2026-11-29T16:00:00Z"))
-        XCTAssertEqual(p.withNext.count, 5)
-        XCTAssertEqual(p.withNext.last?.mg, 3)
+    func testOverlappingDrugLevelsUseOnlyTheirOwnShotsAndHalfLife() throws {
+        var data = d
+        let start = "2026-11-01T12:00:00Z"
+        let later = "2026-11-06T12:00:00Z"
+        let now = try XCTUnwrap(LogTime.parse(later))
+        let future = now.addingTimeInterval(86400)
+        var tirz = try XCTUnwrap(data.doses.first)
+        tirz.takenAt = start
+        tirz.compound = "TIRZEPATIDE"
+        tirz.doseMg = 4
+        var reta = tirz
+        reta.compound = "retatrutide"
+        reta.doseMg = 3
+        var recent = reta
+        recent.takenAt = later
+        var skipped = recent
+        skipped.skipped = true
+        var unrecorded = recent
+        unrecorded.doseMg = nil
+        var laterLog = tirz
+        laterLog.takenAt = "2026-11-07T12:00:00Z"
+        data.doses = [recent, skipped, laterLog, reta, tirz, unrecorded]
+        var protocolRow = try XCTUnwrap(data.protocols.first)
+        protocolRow.compound = "retatrutide"
+        protocolRow.halfLifeHours = 240
+        data.protocols = [protocolRow]
+        let planned = Shot(at: future, mg: 2, compound: "retatrutide")
+        let levels = Analytics.compoundLevels(data, at: now, planned: [planned])
+        XCTAssertEqual(levels.map(\.id), ["retatrutide", "tirzepatide"])
+        let r = levels[0], t = levels[1]
+        XCTAssertEqual(t.amount(at: now), 2, accuracy: 1e-9)
+        XCTAssertEqual(r.amount(at: now), 3 + 3 * sqrt(0.5), accuracy: 1e-9)
+        XCTAssertEqual(t.amount(at: future, includingPlan: true), t.amount(at: future))
+        XCTAssertEqual(r.amount(at: future, includingPlan: true), r.amount(at: future) + 2)
+        XCTAssertEqual(r.samples(from: now, to: future, includingPlan: true).last?.v, r.amount(at: future) + 2)
+        XCTAssertEqual(t.samples(from: now, to: future).first?.v, 2)
+        data.doses = [skipped, unrecorded, laterLog]
+        XCTAssertTrue(Analytics.compoundLevels(data, at: now).isEmpty)
+        tirz.compound = nil
+        data.doses = [tirz, recent]
+        let legacy = Analytics.compoundLevels(data, at: now.addingTimeInterval(-1))
+        XCTAssertEqual(legacy.map(\.name), ["Unspecified GLP-1"])
     }
 
     func testLevelPoints() throws {
@@ -33,7 +71,7 @@ final class MedsTests: XCTestCase {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "Fixtures"))
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         json["dose_plan"] = plan.map { row -> [String: Any] in
-            ["planned_on": row.0, "dose_mg": row.1, "compound": row.2,
+            ["planned_on": row.0, "scheduled_at": row.0 + "T10:00:00-06:00", "dose_mg": row.1, "compound": row.2,
              "week": NSNull(), "units": NSNull(), "vial_draw": NSNull(), "notes": NSNull()]
         }
         return try Dashboard.decode(JSONSerialization.data(withJSONObject: json))
@@ -63,23 +101,29 @@ final class MedsTests: XCTestCase {
         }
     }
 
-    /// A plan day that has passed without a shot is due now, not drawn in the past.
-    func testMissedPlanRowIsDueNow() throws {
+    /// An unresolved past slot is never moved to the present.
+    func testMissingLogsDoNotProjectAnInjectionNow() throws {
         let now = LogTime.parse("2026-12-01T04:00:00-06:00")!
         let lp = try XCTUnwrap(Analytics.levelPoints(d, now: now))
-        XCTAssertEqual(lp.projected.first?.at, now)
-        XCTAssertEqual(lp.projected.count, 3)
+        XCTAssertEqual(lp.projected.first?.at, LogTime.parse("2026-12-06T16:00:00Z"))
+        XCTAssertEqual(lp.projected.count, 2)
         XCTAssertEqual(lp.projected.last?.at, LogTime.parse("2026-12-13T16:00:00Z"))
     }
 
-    /// With no plan, the next shot is the usual gap after the last (7 days here), repeated, and
-    /// not on or past the planned switch.
-    func testNoPlanUsesUsualGap() throws {
+    func testDateOnlyEntryStaysVisibleWithoutAReminder() throws {
+        let now = LogTime.noon("2026-12-07")
+        let next = try XCTUnwrap(Analytics.nextPlanned(d, compound: "retatrutide", now: now))
+        XCTAssertEqual(next.when, "Thu, Dec 10")
+        let requests = ReminderPlanner.requests(d, settings: ReminderSettings(shot: true), now: now)
+        XCTAssertFalse(requests.contains { $0.day == next.plannedOn })
+    }
+
+    func testNoPlanHasNoProjectedDose() throws {
         let bare = try dashboard(plan: [])
-        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
+        let now = LogTime.noon("2026-11-24")
         let lp = try XCTUnwrap(Analytics.levelPoints(bare, now: now))
-        XCTAssertEqual(lp.projected.map(\.at), [LogTime.parse("2026-11-29T16:00:00Z")!, LogTime.parse("2026-12-06T16:00:00Z")!])
-        XCTAssertEqual(lp.projected.map(\.mg), [3, 3])
+        XCTAssertTrue(lp.projected.isEmpty)
+        XCTAssertNil(lp.next)
     }
 
     /// No planned switch must not sample out to the far future.
@@ -102,16 +146,6 @@ final class MedsTests: XCTestCase {
         XCTAssertEqual(Analytics.titrationHistory(d.doses).map(\.changed), [true, false, false, true])
     }
 
-    func testPlanSteps() {
-        let rows = Analytics.planRows(d)
-        XCTAssertEqual(rows.count, 13)
-        let steps = Analytics.planSteps(rows)
-        XCTAssertEqual(steps.map(\.from), ["2026-11-29", "2026-12-06", "2027-01-03", "2027-01-31"])
-        XCTAssertEqual(steps.map(\.to), ["2026-11-29", "2026-12-27", "2027-01-24", "2027-02-21"])
-        XCTAssertEqual(steps.map(\.weeks), [1, 4, 4, 4])
-        XCTAssertEqual(steps.map(\.doseMg), [3, 2, 3, 4])
-    }
-
     func testVialsAndSwitch() {
         let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
         let r = Analytics.vialRunway(d, now: now)
@@ -124,7 +158,7 @@ final class MedsTests: XCTestCase {
         let reta = Analytics.compoundRunway(d, "retatrutide", now: now)
         XCTAssertEqual(reta.mg, 34)
         XCTAssertNil(reta.units)
-        XCTAssertNil(reta.weeks)
+        XCTAssertEqual(reta.weeks ?? 0, 34 / 3.75, accuracy: 1e-8)
         XCTAssertEqual(Analytics.retaSwitchAt(d), Optional(LogTime.noon("2026-12-06")))
         XCTAssertNil(Analytics.firstRetaDose(d))
         var dose = d.doses[0]
@@ -164,5 +198,35 @@ extension MedsTests {
         XCTAssertEqual(DoseStrength.mg(units: 100, concentrationMgPerMl: 20), 20)
         XCTAssertNil(DoseStrength.mg(units: 25, concentrationMgPerMl: nil))
         XCTAssertNil(DoseStrength.units(mg: 2.5, concentrationMgPerMl: 0))
+    }
+
+    func testVialVisualStateAndBiologySection() throws {
+        var active = try XCTUnwrap(d.vials.first)
+        active.compound = "tirzepatide"
+        active.startedOn = "2026-11-20"
+        active.openedAt = "2026-11-20T10:00:00Z"
+        active.totalMg = 10
+        active.remainingMg = 7.5
+        let activeState = VialVisualState.make(vial: active)
+        XCTAssertEqual(activeState.kind, .active)
+        XCTAssertEqual(activeState.fill, 0.75, accuracy: 1e-6)
+
+        var sealed = active
+        sealed.compound = "retatrutide"
+        sealed.startedOn = nil
+        sealed.openedAt = nil
+        sealed.totalMg = 12
+        sealed.remainingMg = 12
+        let sealedState = VialVisualState.make(vial: sealed)
+        XCTAssertEqual(sealedState.kind, .sealed)
+        XCTAssertEqual(sealedState.fill, 1.0, accuracy: 1e-6)
+
+        var empty = active
+        empty.remainingMg = 0
+        let emptyState = VialVisualState.make(vial: empty)
+        XCTAssertEqual(emptyState.kind, .empty)
+        XCTAssertTrue(MLVialsCard.isFinished(empty))
+
+        XCTAssertTrue(TrSection.all.contains { $0.id == "biology" && $0.label == "Biology" })
     }
 }

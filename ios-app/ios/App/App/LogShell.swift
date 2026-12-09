@@ -7,16 +7,17 @@ import LogHealth
 import LogWhoop
 
 enum LogTab: Int, CaseIterable {
-    case today, meds, trends, log
+    case today, meds, trends, log, sleep
 
-    var id: String { ["today", "meds", "trends", "log"][rawValue] }
-    var title: String { ["Today", "Meds", "Trends", "Log"][rawValue] }
+    var id: String { ["today", "meds", "trends", "log", "sleep"][rawValue] }
+    var title: String { ["Today", "Meds", "Trends", "Log", "Sleep"][rawValue] }
     var symbol: String {
         switch self {
         case .today: return "calendar"
         case .meds: return "syringe"
         case .trends: return "chart.xyaxis.line"
         case .log: return "plus.circle"
+        case .sleep: return "bed.double.fill"
         }
     }
 }
@@ -51,8 +52,9 @@ final class ShellTabBarController: UITabBarController {
         #endif
 
         store.healthSync = { days in
-            _ = await NativeHealthSync.shared.sync(days: days)
-            _ = await WhoopClient.shared.catchUpOffloadIfNeeded()
+            async let apple = NativeHealthSync.shared.sync(days: days)
+            async let whoop = WhoopClient.shared.catchUpOffloadIfNeeded()
+            _ = await (apple, whoop)
         }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
         store.onDataChange = { [weak self] in self?.gateChanged() }
@@ -158,6 +160,7 @@ final class ShellTabBarController: UITabBarController {
         if locked {
             appUnlockedOnce = false
             removePrivacyCover()
+            store.cancelWearableCatchUp()
             BGTaskScheduler.shared.cancelAllTaskRequests()
             HomeWidgets.clear()
             WhoopClient.shared.signOut()

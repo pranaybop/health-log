@@ -3,6 +3,7 @@ import LogCore
 
 
 struct TrBodySectionView: View {
+    @State private var showMore = false
     var m: TrBodyModel
     var canSync: Bool
 
@@ -10,9 +11,19 @@ struct TrBodySectionView: View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if let latest = m.readiness.last { TrReadinessCard(latest: latest, days: m.readiness).id("readiness") }
             if let off = m.off { TrOffNormalCard(o: off, now: m.now).id("off-normal") }
-            if !m.heart.isEmpty { TrHeartCard(panels: m.heart, now: m.now).id("heart") }
-            if !m.health.isEmpty || canSync { TrMoreHealthCard(groups: m.health, now: m.now).id("more-health") }
-            TrMeasurementsCard(series: m.measurements, now: m.now).id("measurements")
+            DisclosureGroup(isExpanded: $showMore) {
+                VStack(alignment: .leading, spacing: LogMetric.stack) {
+                    if !m.heart.isEmpty { TrHeartCard(panels: m.heart, now: m.now).id("heart") }
+                    if !m.health.isEmpty || canSync { TrMoreHealthCard(groups: m.health, now: m.now).id("more-health") }
+                    TrMeasurementsCard(series: m.measurements, now: m.now).id("measurements")
+                }
+                .padding(.top, 8)
+            } label: {
+                Text("More body & heart charts")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LogColor.link)
+            }
+            .padding(.horizontal, 4)
         }
     }
 }
