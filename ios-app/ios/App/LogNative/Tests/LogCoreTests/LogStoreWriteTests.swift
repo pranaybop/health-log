@@ -19,6 +19,7 @@ final class LogStoreWriteTests: XCTestCase {
         LogAPI.session = URLSession(configuration: config)
         ScriptedURL.reset()
         clearLogFiles()
+        store.cancelWearableCatchUp()
         store.healthSync = nil
         store.isRefreshing = false
         store.refreshAgain = false
@@ -28,6 +29,7 @@ final class LogStoreWriteTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        store.cancelWearableCatchUp()
         store.healthSync = nil
         store.credentialOverride = nil
         store.refreshAgain = false
@@ -69,17 +71,33 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(pendingFileCount(), limit)
     }
 
-    /// A save while launch is still in the Apple Health sync has to show up on that refresh.
-    func testSaveDuringHealthSyncRefreshShowsUp() async throws {
+    func testDashboardLoadsBeforeWearableSyncCompletes() async throws {
         let gate = Gate()
         store.healthSync = { _ in await gate.wait() }
         let refreshTask = Task { await self.store.refresh(syncHealth: true) }
         defer { gate.release() }
-        guard await waitUntil({ self.store.isRefreshing }) else {
-            XCTFail("refresh did not start")
-            return
-        }
+
+        let dashboardRequest = try await nextJob()
+        XCTAssertEqual(dashboardRequest.url.lastPathComponent, "log-dashboard")
+        dashboardRequest.finish(.success((200, dashboard("2026-11-28T00:00:00Z"))))
+        await refreshTask.value
         await gate.started()
+        XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T00:00:00Z")
+        XCTAssertFalse(store.isRefreshing)
+
+        gate.release()
+        let afterSync = try await nextJob()
+        XCTAssertEqual(afterSync.url.lastPathComponent, "log-dashboard")
+        afterSync.finish(.success((200, dashboard("2026-11-28T01:00:00Z"))))
+        let updated = await waitUntil { self.store.dashboard?.asOf == "2026-11-28T01:00:00Z" && !self.store.isRefreshing }
+        XCTAssertTrue(updated)
+    }
+
+    /// A save that finishes while a dashboard request is running should cause another fetch.
+    func testSaveDuringRefreshShowsUp() async throws {
+        let refreshTask = Task { await self.store.refresh() }
+        let first = try await nextJob()
+        XCTAssertEqual(first.url.lastPathComponent, "log-dashboard")
 
         let writeTask = Task { try await self.store.write("measurement", ["kind": "waist", "value": 32]) }
         let writeReq = try await nextJob()
@@ -87,16 +105,8 @@ final class LogStoreWriteTests: XCTestCase {
         writeReq.finish(.success((200, Data("{\"ok\":true}".utf8))))
         let saved = try await writeTask.value
         XCTAssertEqual(saved["ok"] as? Bool, true)
-        // The save's refresh is its own task. It has to run while this one is still in the sync,
-        // which is the moment the old code threw that refresh away.
-        let deadline = Date().addingTimeInterval(2)
-        while !store.refreshAgain && Date() < deadline { await Task.yield() }
-        XCTAssertTrue(store.refreshAgain)
-        XCTAssertTrue(store.isRefreshing)
-
-        gate.release()
-        let first = try await nextJob()
-        XCTAssertEqual(first.url.lastPathComponent, "log-dashboard")
+        let wantsRefresh = await waitUntil { self.store.refreshAgain }
+        XCTAssertTrue(wantsRefresh)
         first.finish(.success((200, dashboard("2026-11-28T00:00:00Z"))))
 
         guard let second = await ScriptedURL.next(timeout: 3) else {
