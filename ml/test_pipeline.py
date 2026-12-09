@@ -62,6 +62,7 @@ class MLPipelineTests(unittest.TestCase):
     def test_postgres_visit_flags(self) -> None:
         csv = "day,office_day,gym_day\n2026-01-01,t,f\n2026-01-02,,t\n"
         with patch("ml.data_loader.subprocess.run") as run:
+            run.return_value.returncode = 0
             run.return_value.stdout = csv
             days = load_from_postgres("postgresql://localhost/test_database")
 
