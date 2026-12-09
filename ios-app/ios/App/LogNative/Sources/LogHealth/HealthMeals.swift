@@ -28,6 +28,7 @@ public struct HealthMealRow: Equatable, Sendable {
     public var eatenAt: Date
     public var meal: String?
     public var sourceApp: String
+    public var sourceBundle: String
     public var calories: Double
     public var proteinG: Double?
     public var carbsG: Double?
@@ -40,15 +41,15 @@ public enum HealthMeals {
     /// group by their exact time and app. Meals with no calories are left out, and so is anything
     /// this app wrote itself.
     public static func group(_ samples: [HealthFoodSample], ownBundle: String? = Bundle.main.bundleIdentifier) -> [HealthMealRow] {
-        struct Acc { var first: Date; var meal: String?; var app: String; var v: [HealthFoodSample.Kind: Double] = [:] }
+        struct Acc { var first: Date; var meal: String?; var app: String; var bundle: String; var v: [HealthFoodSample.Kind: Double] = [:] }
         var groups: [String: Acc] = [:]
         var order: [String] = []
-        for s in samples where s.sourceBundle != ownBundle && s.value.isFinite && s.value > 0 {
+        for s in samples where s.sourceBundle != ownBundle && s.value.isFinite && s.value >= 0 {
             let meal = s.meal?.trimmingCharacters(in: .whitespaces).nilIfEmpty
             let key = meal.map { "\(LogTime.dayKey(s.start))|\($0.lowercased())|\(s.sourceBundle)" }
                 ?? "\(Int(s.start.timeIntervalSince1970))|\(s.sourceBundle)"
             if groups[key] == nil {
-                groups[key] = Acc(first: s.start, meal: meal, app: s.sourceName)
+                groups[key] = Acc(first: s.start, meal: meal, app: s.sourceName, bundle: s.sourceBundle)
                 order.append(key)
             }
             groups[key]!.first = min(groups[key]!.first, s.start)
@@ -57,7 +58,8 @@ public enum HealthMeals {
         return order.compactMap { k in
             guard let g = groups[k], let kcal = g.v[.kcal], kcal > 0 else { return nil }
             func r(_ x: Double?) -> Double? { x.map { HealthAggregate.r1($0) } }
-            return HealthMealRow(eatenAt: g.first, meal: g.meal, sourceApp: g.app, calories: HealthAggregate.jsRound(kcal),
+            return HealthMealRow(eatenAt: g.first, meal: g.meal, sourceApp: g.app, sourceBundle: g.bundle,
+                                 calories: HealthAggregate.jsRound(kcal),
                                  proteinG: r(g.v[.protein]), carbsG: r(g.v[.carbs]), fatG: r(g.v[.fat]), fiberG: r(g.v[.fiber]))
         }
         .sorted { $0.eatenAt < $1.eatenAt }
@@ -70,6 +72,7 @@ public enum HealthMeals {
             "from": from, "to": to,
             "meals": meals.map { m -> [String: Any] in
                 var o: [String: Any] = ["eaten_at": iso.string(from: m.eatenAt), "source_app": m.sourceApp,
+                                        "source_bundle": m.sourceBundle,
                                         "calories": HealthPayload.number(m.calories)]
                 if let x = m.meal { o["meal"] = x }
                 if let x = m.proteinG { o["protein_g"] = HealthPayload.number(x) }

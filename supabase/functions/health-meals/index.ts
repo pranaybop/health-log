@@ -10,17 +10,13 @@ import {
 } from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
-// POST {from, to, meals: [{eaten_at, meal, source_app, calories, protein_g, carbs_g, fat_g, fiber_g}]}
-// from the phone's Apple Health sync: every meal a food app (MyFitnessPal) wrote to Health for those
-// days. public.log_health_meals_sync_for replaces the Apple Health meals for exactly those days, so
-// edits and deletions in the food app carry over and nothing is counted twice. Meals logged in Log
-// or by the bot are never touched. Same callers as log-write; anyone else gets 401.
-
+// PATCH {from, to, meals: [...]} merges meals visible to the phone. POST remains available
+// to existing app versions. An absent row or macro can mean HealthKit read access was denied.
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_BODY_BYTES = 131_072;
 
 Deno.serve(async (req: Request) => {
-  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
+  if (req.method !== "PATCH" && req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   const admin = adminClient();
   if (!admin) return json(500, { error: "server_misconfigured" });
@@ -59,12 +55,12 @@ Deno.serve(async (req: Request) => {
     if (!DAY_RE.test(from) || !DAY_RE.test(to) || !Array.isArray(body.meals) || body.meals.length > 400) {
       return json(400, { ok: false, error: "invalid_payload" });
     }
-    const { data, error } = await admin.rpc("log_health_meals_sync_for", {
+    const { data, error } = await admin.rpc("log_health_meals_merge_for", {
       p_user: userParam(caller),
       p_payload: { from, to, meals: body.meals },
     });
     if (error) {
-      console.error("log_health_meals_sync_for", error.message);
+      console.error("log_health_meals_merge_for", error.message);
       return json(500, { ok: false, error: "query_failed" });
     }
     const ok = !!(data && typeof data === "object" && (data as { ok?: boolean }).ok);
