@@ -67,7 +67,7 @@ struct TodayHero: View {
         let good = losing(j) ? lost > 0 : lost < 0
         let tone = abs(lost) < 0.05 ? LogColor.ink2 : good ? LogColor.goodInk : LogColor.critInk
         return VStack(spacing: 4) {
-            Text("Current weight").font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink2)
+            Text("Last weigh-in").font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink2)
             HeroNumber(value: Fmt.num(cur.lb, 1), muted: false)
             HStack(spacing: 4) {
                 if abs(lost) >= 0.05 {
