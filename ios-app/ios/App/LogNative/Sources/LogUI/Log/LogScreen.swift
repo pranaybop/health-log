@@ -6,6 +6,7 @@ import LogWhoop
 public struct LogScreen: View {
     @Environment(LogStore.self) private var store
     @State private var open: [String: Bool] = LogScreen.initialOpen
+    @State private var checkInOpen = TodayDebug.value("-checkinDay") != nil || TodayDebug.scrollTo == "checkin"
 
     public init() {}
 
@@ -23,12 +24,17 @@ public struct LogScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Log") {
-                LogCard("Today’s check-in") {
-                    Caption("How the day went. Everything is optional, and saving again updates today’s answers.")
+                LogQuickActions(weigh: {
+                    withAnimation { proxy.scrollTo("weigh", anchor: .top) }
+                }, checkIn: {
+                    checkInOpen = true
+                    withAnimation { proxy.scrollTo("checkin", anchor: .top) }
+                })
+                MLWeighInCard().id("weigh")
+                MLFold("Today’s check-in", hint: "Mood, appetite, energy and sleep", open: $checkInOpen) {
                     CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
                 }
                 .id("checkin")
-                MLWeighInCard().id("weigh")
                 MLEarnItCard().id("earn")
                 TodaySectionHeader("More to log")
                     .id("more")

@@ -223,19 +223,28 @@ struct LogMealButton: View {
     @Environment(LogStore.self) private var store
     @State private var unavailable = false
     @State private var showSheet = false
+    var compact = false
 
     var body: some View {
         let mode = store.mealLoggingMode
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: logMeal) {
-                Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+            Group {
+                if compact {
+                    Button(action: logMeal) { LogActionLabel(title: "Log meal", icon: "fork.knife") }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("quick.meal")
+                } else {
+                    Button(action: logMeal) {
+                        Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(LogColor.accent)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(LogColor.accent)
             .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             if unavailable {

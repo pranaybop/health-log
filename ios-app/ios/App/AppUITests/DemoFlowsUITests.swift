@@ -18,6 +18,16 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["To goal"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testTodayQuickActionsOpenLoggingForms() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
+        XCTAssertTrue(app.buttons["quick.meal"].isHittable)
+        waitHittable(app.buttons["quick.checkin"]).tap()
+        XCTAssertTrue(app.navigationBars["Today’s check-in"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["Cancel"]).tap()
+        waitHittable(app.buttons["quick.weigh"]).tap()
+        XCTAssertTrue(app.textFields["weigh.weight"].waitForExistence(timeout: 8))
+    }
+
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log", ["-scrollTo", "health"])
         waitHittable(app.buttons["Apple Health"]).tap()
