@@ -34,7 +34,14 @@ enum MLWrite {
                 let field = (r["field"] as? String).map { " (\($0))" } ?? ""
                 outcome = MLWriteOutcome(message: MLMessage(ok: false, text: "Could not save: \(err)\(field)"), body: r)
             } else {
-                outcome = MLWriteOutcome(message: MLMessage(ok: true, text: success), body: r)
+                let detail: String
+                switch r["vial_inventory"] as? String {
+                case "updated": detail = " Vial inventory updated."
+                case "unassigned": detail = " Inventory unchanged. Check the available vials in Meds."
+                default: detail = action == "dose_log" && r["queued"] as? Bool == true
+                    ? " Saved offline. Inventory will be checked after sync." : ""
+                }
+                outcome = MLWriteOutcome(message: MLMessage(ok: true, text: success + detail), body: r)
             }
         } catch let e as LogError {
             let text = e == .unauthorized
