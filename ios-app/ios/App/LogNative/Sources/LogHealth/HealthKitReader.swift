@@ -56,7 +56,8 @@ final class HealthKitReader: @unchecked Sendable {
             types.insert(HKQuantityType(.timeInDaylight))
         }
         types.insert(HKCategoryType(.mindfulSession))
-        types.insert(HKCorrelationType(.bloodPressure))
+        // Do not request HKCorrelationType(.bloodPressure): HealthKit rejects correlation types in
+        // requestAuthorization/statusForAuthorizationRequest. Systolic and diastolic cover the read.
         if #available(iOS 18.0, *) {
             types.insert(HKObjectType.stateOfMindType())
         }

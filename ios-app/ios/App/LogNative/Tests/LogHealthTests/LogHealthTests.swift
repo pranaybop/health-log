@@ -172,9 +172,9 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(hiit.indoor)
     }
 
-    func testBloodPressureReadIncludesCorrelation() {
+    func testBloodPressureReadOmitsDisallowedCorrelation() {
         let types = HealthKitReader.readTypes(core: false)
-        XCTAssertTrue(types.contains(HKCorrelationType(.bloodPressure)))
+        XCTAssertFalse(types.contains(HKCorrelationType(.bloodPressure)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureSystolic)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureDiastolic)))
         XCTAssertFalse(HealthKitReader.readTypes(core: true).contains(HKCorrelationType(.bloodPressure)))
