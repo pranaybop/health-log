@@ -1,19 +1,85 @@
 import Foundation
+import os
 
 public enum LogTime {
-    nonisolated(unsafe) public private(set) static var zone = TimeZone(identifier: "America/Chicago")!
-    nonisolated(unsafe) public private(set) static var calendar: Calendar = makeCalendar(zone)
-    /// The zone's standard-time offset (its smaller offset across the year), in seconds.
-    nonisolated(unsafe) private static var standardOffset: Int = computeStandardOffset(zone)
+    private static let defaultZone = TimeZone(identifier: "America/Chicago")!
+    private static let defaultTirzStart = Date(timeIntervalSince1970: 1793642400) // 2026-11-02T12:00:00-06:00
+    private static let defaultSwitchStart: Date? = Date(timeIntervalSince1970: 1796580000) // 2026-12-06T12:00:00-06:00
+    private static let defaultJourneyName = "Tirzepatide"
+    private static let defaultSwitchName = "Retatrutide"
 
-    /// Use the person's time zone for days, weeks and times. Call on the main thread, before
-    /// computing anything for the screen.
+    private static let parseRegex: NSRegularExpression = {
+        let pattern = #"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private struct State: @unchecked Sendable {
+        var zone: TimeZone
+        var calendar: Calendar
+        var standardOffset: Int
+        var fShort: DateFormatter
+        var fWeekdayShort: DateFormatter
+        var fLong: DateFormatter
+        var fLongYear: DateFormatter
+        var fTime: DateFormatter
+        var fMonthYear: DateFormatter
+        var fFullMonthYear: DateFormatter
+        var fWeekday: DateFormatter
+        var tirzStart: Date
+        var switchStart: Date?
+        var journeyName: String
+        var switchName: String
+
+        static func make(zone: TimeZone, tirzStart: Date = LogTime.defaultTirzStart,
+                         switchStart: Date? = LogTime.defaultSwitchStart,
+                         journeyName: String = LogTime.defaultJourneyName,
+                         switchName: String = LogTime.defaultSwitchName) -> State {
+            func fmt(_ format: String) -> DateFormatter {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US")
+                f.timeZone = zone
+                f.dateFormat = format
+                return f
+            }
+            return State(
+                zone: zone,
+                calendar: LogTime.makeCalendar(zone),
+                standardOffset: LogTime.computeStandardOffset(zone),
+                fShort: fmt("MMM d"),
+                fWeekdayShort: fmt("EEE, MMM d"),
+                fLong: fmt("EEEE, MMMM d"),
+                fLongYear: fmt("EEEE, MMMM d, yyyy"),
+                fTime: fmt("h:mm a"),
+                fMonthYear: fmt("MMM yyyy"),
+                fFullMonthYear: fmt("MMMM yyyy"),
+                fWeekday: fmt("EEEE"),
+                tirzStart: tirzStart,
+                switchStart: switchStart,
+                journeyName: journeyName,
+                switchName: switchName
+            )
+        }
+    }
+
+    private static let state = OSAllocatedUnfairLock<State>(initialState: State.make(zone: defaultZone))
+
+    public static var zone: TimeZone { state.withLock { $0.zone } }
+    public static var calendar: Calendar { state.withLock { $0.calendar } }
+
+    /// Use the person's time zone for days, weeks and times. Thread-safe.
     public static func use(zone newZone: TimeZone) {
-        guard newZone.identifier != zone.identifier else { return }
-        zone = newZone
-        calendar = makeCalendar(newZone)
-        standardOffset = computeStandardOffset(newZone)
-        rebuildFormatters()
+        state.withLock { s in
+            guard newZone.identifier != s.zone.identifier else { return }
+            s = State.make(zone: newZone, tirzStart: s.tirzStart, switchStart: s.switchStart,
+                           journeyName: s.journeyName, switchName: s.switchName)
+        }
+    }
+
+    /// Restore default time zone and plan dates (called on sign-out / lock).
+    public static func resetDefaults() {
+        state.withLock { s in
+            s = State.make(zone: defaultZone)
+        }
     }
 
     private static func makeCalendar(_ z: TimeZone) -> Calendar {
@@ -42,7 +108,13 @@ public enum LogTime {
     // MARK: Day keys
 
     public static func dayKey(_ date: Date) -> String {
-        let p = calendar.dateComponents([.year, .month, .day], from: date)
+        let p = state.withLock { $0.calendar.dateComponents([.year, .month, .day], from: date) }
+        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+    }
+
+    public static func dayKey(_ date: Date, in zone: TimeZone) -> String {
+        let cal = makeCalendar(zone)
+        let p = cal.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
     }
 
@@ -50,7 +122,8 @@ public enum LogTime {
 
     /// Noon standard time on the key's date in the person's zone (18:00 UTC for Central).
     public static func noon(_ key: String) -> Date {
-        utcNoon(key).addingTimeInterval(Double(-standardOffset))
+        let off = state.withLock { $0.standardOffset }
+        return utcNoon(key).addingTimeInterval(Double(-off))
     }
 
     /// 12:00 UTC on the key's date: an anchor for pure calendar math, whatever the zone.
@@ -64,7 +137,18 @@ public enum LogTime {
 
     /// Local midnight at the start of the key's day.
     public static func startOfDay(_ key: String) -> Date {
-        calendar.startOfDay(for: noon(key))
+        let base = utcNoon(key)
+        return state.withLock { s in
+            let n = base.addingTimeInterval(Double(-s.standardOffset))
+            return s.calendar.startOfDay(for: n)
+        }
+    }
+
+    /// Midnight at the start of the key's day in a specific time zone.
+    public static func startOfDay(_ key: String, in zone: TimeZone) -> Date {
+        let cal = makeCalendar(zone)
+        let off = computeStandardOffset(zone)
+        return cal.startOfDay(for: utcNoon(key).addingTimeInterval(Double(-off)))
     }
 
     public static func shift(_ key: String, _ days: Int) -> String {
@@ -97,9 +181,7 @@ public enum LogTime {
     public static func parse(_ text: String?) -> Date? {
         guard let s = text?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
         if s.count == 10, s.dropFirst(4).first == "-" { return noon(s) }
-        let pattern = #"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$"#
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        guard let m = parseRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
         func group(_ i: Int) -> String? {
             let r = m.range(at: i)
             guard r.location != NSNotFound, let range = Range(r, in: s) else { return nil }
@@ -121,76 +203,63 @@ public enum LogTime {
                 date -= sign * (hours * 3600 + minutes * 60)
             }
         } else {
-            date -= Double(zone.secondsFromGMT(for: date))
+            let z = state.withLock { $0.zone }
+            date -= Double(z.secondsFromGMT(for: date))
         }
         return date
     }
 
     // MARK: Formatting
 
-    private static func formatter(_ format: String) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.timeZone = zone
-        f.dateFormat = format
-        return f
-    }
-
-    nonisolated(unsafe) private static var fShort = formatter("MMM d")
-    nonisolated(unsafe) private static var fWeekdayShort = formatter("EEE, MMM d")
-    nonisolated(unsafe) private static var fLong = formatter("EEEE, MMMM d")
-    nonisolated(unsafe) private static var fLongYear = formatter("EEEE, MMMM d, yyyy")
-    nonisolated(unsafe) private static var fTime = formatter("h:mm a")
-    nonisolated(unsafe) private static var fMonthYear = formatter("MMM yyyy")
-    nonisolated(unsafe) private static var fWeekday = formatter("EEEE")
-
-    private static func rebuildFormatters() {
-        fShort = formatter("MMM d")
-        fWeekdayShort = formatter("EEE, MMM d")
-        fLong = formatter("EEEE, MMMM d")
-        fLongYear = formatter("EEEE, MMMM d, yyyy")
-        fTime = formatter("h:mm a")
-        fMonthYear = formatter("MMM yyyy")
-        fWeekday = formatter("EEEE")
-    }
-
     /// "Nov 24"
-    public static func shortDate(_ date: Date) -> String { fShort.string(from: date) }
+    public static func shortDate(_ date: Date) -> String { state.withLock { $0.fShort.string(from: date) } }
     /// "Nov 24" for a day key.
-    public static func shortDate(key: String) -> String { fShort.string(from: noon(key)) }
+    public static func shortDate(key: String) -> String {
+        let base = utcNoon(key)
+        return state.withLock { s in s.fShort.string(from: base.addingTimeInterval(Double(-s.standardOffset))) }
+    }
     /// "Tue, Nov 24"
-    public static func weekdayDate(_ date: Date) -> String { fWeekdayShort.string(from: date) }
+    public static func weekdayDate(_ date: Date) -> String { state.withLock { $0.fWeekdayShort.string(from: date) } }
     /// "Tuesday, November 24" (adds the year when it isn't this year)
     public static func longDate(_ date: Date, now: Date = Date()) -> String {
-        calendar.component(.year, from: date) == calendar.component(.year, from: now) ? fLong.string(from: date) : fLongYear.string(from: date)
+        state.withLock { s in
+            s.calendar.component(.year, from: date) == s.calendar.component(.year, from: now)
+                ? s.fLong.string(from: date)
+                : s.fLongYear.string(from: date)
+        }
     }
     /// "11:30 AM"
-    public static func time(_ date: Date) -> String { fTime.string(from: date) }
+    public static func time(_ date: Date) -> String { state.withLock { $0.fTime.string(from: date) } }
 
     /// "11:30 AM CT". The short name is the person's zone, so a Pacific clock says PT, not CT.
     /// Short generic stays "CT" through daylight saving; the standard abbreviation would flip to CDT.
     public static func timeWithZone(_ date: Date) -> String {
-        let clock = time(date)
-        let abbr = zone.localizedName(for: .shortGeneric, locale: Locale(identifier: "en_US"))
-            ?? zone.abbreviation(for: date)
-            ?? ""
-        guard !abbr.isEmpty else { return clock }
-        return "\(clock) \(abbr)"
+        state.withLock { s in
+            let clock = s.fTime.string(from: date)
+            let abbr = s.zone.localizedName(for: .shortGeneric, locale: Locale(identifier: "en_US"))
+                ?? s.zone.abbreviation(for: date)
+                ?? ""
+            guard !abbr.isEmpty else { return clock }
+            return "\(clock) \(abbr)"
+        }
     }
 
     /// "Central" from "Central Time", for the sentence "Times are …".
     public static var zoneName: String {
-        let name = zone.localizedName(for: .generic, locale: Locale(identifier: "en_US")) ?? zone.identifier
+        let z = state.withLock { $0.zone }
+        let name = z.localizedName(for: .generic, locale: Locale(identifier: "en_US")) ?? z.identifier
         if name.hasSuffix(" Time") { return String(name.dropLast(" Time".count)) }
         return name
     }
 
     /// "Nov 2026"
-    public static func monthYear(_ date: Date) -> String { fMonthYear.string(from: date) }
+    public static func monthYear(_ date: Date) -> String { state.withLock { $0.fMonthYear.string(from: date) } }
+    /// "November 2026" (thread-safe helper using the current time zone).
+    public static func fullMonthYear(_ date: Date) -> String { state.withLock { $0.fFullMonthYear.string(from: date) } }
     /// "Tuesday"
-    public static func weekday(_ date: Date) -> String { fWeekday.string(from: date) }
+    public static func weekday(_ date: Date) -> String { state.withLock { $0.fWeekday.string(from: date) } }
 
-    public static func hour(_ date: Date) -> Int { calendar.component(.hour, from: date) }
+    public static func hour(_ date: Date) -> Int { state.withLock { $0.calendar.component(.hour, from: date) } }
 
     public static func daysUntil(_ date: Date, now: Date = Date()) -> Int {
         dayDiff(dayKey(date), dayKey(now))
@@ -200,12 +269,24 @@ public enum LogTime {
 
     /// When the GLP-1 journey started (the first shot). The defaults are the original log's; the
     /// store sets them from the profile settings (journey_start) or the first logged shot.
-    nonisolated(unsafe) public static var tirzStart = parse("2026-11-02T12:00:00-06:00")!
+    public static var tirzStart: Date {
+        get { state.withLock { $0.tirzStart } }
+        set { state.withLock { $0.tirzStart = newValue } }
+    }
     /// A planned switch to another GLP-1 (settings switch_on), or nil when there isn't one.
-    nonisolated(unsafe) public static var switchStart: Date? = parse("2026-12-06T12:00:00-06:00")!
+    public static var switchStart: Date? {
+        get { state.withLock { $0.switchStart } }
+        set { state.withLock { $0.switchStart = newValue } }
+    }
     /// Names for the journey's markers ("Tirzepatide", "Retatrutide").
-    nonisolated(unsafe) public static var journeyName = "Tirzepatide"
-    nonisolated(unsafe) public static var switchName = "Retatrutide"
+    public static var journeyName: String {
+        get { state.withLock { $0.journeyName } }
+        set { state.withLock { $0.journeyName = newValue } }
+    }
+    public static var switchName: String {
+        get { state.withLock { $0.switchName } }
+        set { state.withLock { $0.switchName = newValue } }
+    }
     /// True when there's a planned switch.
-    public static var hasSwitch: Bool { switchStart != nil }
+    public static var hasSwitch: Bool { state.withLock { $0.switchStart != nil } }
 }

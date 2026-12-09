@@ -16,7 +16,7 @@ struct TodayFoodCard: View {
     let m: TodayModel
     @Binding var editing: Bool
     @Binding var message: MLMessage?
-    let save: (_ calories: Int?, _ protein: Int?) async -> Void
+    let save: (_ calories: Int?, _ protein: Int?) async -> Bool
 
     var body: some View {
         let t = m.targets
@@ -28,8 +28,10 @@ struct TodayFoodCard: View {
             LogCard(m.isToday ? "Food today" : "Food") {
                 if m.isToday {
                     TodayLink(editing ? "Close" : (t.isEmpty ? "Set targets" : "Edit targets")) {
-                        editing.toggle()
-                        message = nil
+                        withAnimation(.snappy(duration: 0.25)) {
+                            editing.toggle()
+                            message = nil
+                        }
                     }
                 }
             } content: {
@@ -43,10 +45,18 @@ struct TodayFoodCard: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let totals = m.totals, (totals.proteinG ?? 0) > 0 || (totals.carbsG ?? 0) > 0 || (totals.fatG ?? 0) > 0 {
+                    MacroDotRow(
+                        proteinG: totals.proteinG ?? 0,
+                        carbsG: totals.carbsG ?? 0,
+                        fatG: totals.fatG ?? 0,
+                        proteinTarget: t.protein
+                    )
+                }
                 if m.isToday {
                     TodayTargetCoach(m: m, targets: t) { c, p in
                         message = nil
-                        await save(c, p)
+                        return await save(c, p)
                     }
                 }
                 if editing && m.isToday {
@@ -172,7 +182,7 @@ private struct ProteinLine: View {
 
 private struct TargetsEditor: View {
     let targets: TodayTargets
-    let save: (_ calories: Int?, _ protein: Int?) async -> Void
+    let save: (_ calories: Int?, _ protein: Int?) async -> Bool
     let cancel: () -> Void
 
     @State private var calories = ""
@@ -181,7 +191,7 @@ private struct TargetsEditor: View {
     @State private var busy = false
     @FocusState private var focus: Int?
 
-    init(targets: TodayTargets, save: @escaping (_ calories: Int?, _ protein: Int?) async -> Void, cancel: @escaping () -> Void) {
+    init(targets: TodayTargets, save: @escaping (_ calories: Int?, _ protein: Int?) async -> Bool, cancel: @escaping () -> Void) {
         self.targets = targets
         self.save = save
         self.cancel = cancel
@@ -199,16 +209,29 @@ private struct TargetsEditor: View {
                 Text(error).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.critInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 12) {
-                Button(busy ? "Saving…" : "Save targets") { submit() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(LogColor.accent)
-                    .disabled(busy)
-                Button("Cancel", action: cancel)
-                    .buttonStyle(.bordered)
-                    .tint(LogColor.ink2)
+            HStack(spacing: 10) {
+                Button { submit() } label: {
+                    Text(busy ? "Saving…" : "Save targets")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(LogColor.accent)
+                .disabled(busy)
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { cancel() }
+                } label: {
+                    Text("Cancel")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(LogColor.ink2)
             }
-            .font(.body.weight(.semibold))
         }
         .padding(.top, 4)
         .onAppear {
@@ -238,6 +261,7 @@ private struct TargetsEditor: View {
     }
 
     private func submit() {
+        guard !busy else { return }
         let c = calories.trimmingCharacters(in: .whitespaces)
         let p = protein.trimmingCharacters(in: .whitespaces)
         if c.isEmpty && p.isEmpty { error = "Enter a calorie or protein target."; return }
@@ -255,7 +279,7 @@ private struct TargetsEditor: View {
         focus = nil
         busy = true
         Task {
-            await save(cal, pro)
+            _ = await save(cal, pro)
             busy = false
         }
     }

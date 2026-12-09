@@ -92,13 +92,53 @@ struct TodayBodyCard: View {
 
     var body: some View {
         if let h = row {
-            LogCard("Body") {
-                TileGrid(tiles: [
-                    TileData(label: "Steps", value: h.steps.map { Fmt.num($0, 0) } ?? "—", detail: h.distanceMi.map { "\(Fmt.num($0, 1)) mi" }),
-                    TileData(label: "Active energy", value: h.activeKcal.map { Fmt.num($0, 0) } ?? "—", detail: "kcal"),
-                    TileData(label: "Resting HR", value: h.restingHr.map { Fmt.num($0, 0) } ?? "—", detail: "bpm"),
-                    TileData(label: "HRV", value: h.hrvMs.map { Fmt.num($0, 0) } ?? "—", detail: "ms"),
-                ])
+            let checks = Dictionary(uniqueKeysWithValues: Analytics.offNormal(m.d, on: h.day).map { ($0.spec.id, $0) })
+            LogCard("Vitals & Activity") {
+                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                    GridRow {
+                        VitalTile(
+                            icon: "figure.walk",
+                            color: LogColor.ringCalories,
+                            label: "Steps",
+                            value: h.steps.map { Fmt.num($0, 0) } ?? "—",
+                            unit: nil,
+                            badge: h.distanceMi.map { "\(Fmt.num($0, 1)) mi" },
+                            badgeOff: false,
+                            showDot: false
+                        )
+                        VitalTile(
+                            icon: "flame.fill",
+                            color: LogColor.s2,
+                            label: "Active energy",
+                            value: h.activeKcal.map { Fmt.num($0, 0) } ?? "—",
+                            unit: "kcal",
+                            badge: nil,
+                            badgeOff: false,
+                            showDot: false
+                        )
+                    }
+                    GridRow {
+                        VitalTile(
+                            icon: "heart.fill",
+                            color: LogColor.macroFat,
+                            label: "Resting HR",
+                            value: h.restingHr.map { Fmt.num($0, 0) } ?? "—",
+                            unit: "bpm",
+                            badge: checks["resting_hr"].map { $0.off ? "Off normal" : "Normal" },
+                            badgeOff: checks["resting_hr"]?.off ?? false
+                        )
+                        VitalTile(
+                            icon: "waveform.path.ecg",
+                            color: LogColor.ringReadiness,
+                            label: "HRV",
+                            value: h.hrvMs.map { Fmt.num($0, 0) } ?? "—",
+                            unit: "ms",
+                            badge: checks["hrv_ms"].map { $0.off ? "Off normal" : "Normal" },
+                            badgeOff: checks["hrv_ms"]?.off ?? false
+                        )
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 if let note = caption(h) {
                     TodayCaption(note)
                 }
@@ -119,6 +159,59 @@ struct TodayBodyCard: View {
     }
 }
 
+private struct VitalTile: View {
+    let icon: String
+    let color: Color
+    let label: String
+    let value: String
+    let unit: String?
+    let badge: String?
+    let badgeOff: Bool
+    var showDot: Bool = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(color)
+                Text(label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(LogColor.ink2)
+                    .lineLimit(1)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.logNumber(22, weight: .bold))
+                    .foregroundStyle(LogColor.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if let unit {
+                    Text(unit)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+            if let badge {
+                HStack(spacing: 4) {
+                    if showDot {
+                        Circle()
+                            .fill(badgeOff ? LogColor.warn : LogColor.ringReadiness)
+                            .frame(width: 6, height: 6)
+                    }
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(showDot ? (badgeOff ? LogColor.warnInk : LogColor.goodInk) : LogColor.ink2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(12)
+        .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: Macros and meals
 
 /// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
@@ -130,19 +223,28 @@ struct LogMealButton: View {
     @Environment(LogStore.self) private var store
     @State private var unavailable = false
     @State private var showSheet = false
+    var compact = false
 
     var body: some View {
         let mode = store.mealLoggingMode
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: logMeal) {
-                Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+            Group {
+                if compact {
+                    Button(action: logMeal) { LogActionLabel(title: "Log meal", icon: "fork.knife") }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("quick.meal")
+                } else {
+                    Button(action: logMeal) {
+                        Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(LogColor.accent)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(LogColor.accent)
             .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             if unavailable {

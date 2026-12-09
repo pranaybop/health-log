@@ -6,11 +6,6 @@ public enum WhoopAnalytics {
     // MARK: - Today: Strain vs. Fueling
 
     public struct FuelCue: Equatable, Sendable {
-        public var strain: Double
-        public var calories: Double
-        public var calorieTarget: Double?
-        public var protein: Double
-        public var proteinTarget: Double?
         public var isUnderFueled: Bool
         public var message: String
     }
@@ -60,15 +55,7 @@ public enum WhoopAnalytics {
             message = parts.joined(separator: " · ")
         }
 
-        return FuelCue(
-            strain: strain,
-            calories: kcal,
-            calorieTarget: kcalTarget,
-            protein: protein,
-            proteinTarget: protTarget,
-            isUnderFueled: underFueled,
-            message: message
-        )
+        return FuelCue(isUnderFueled: underFueled, message: message)
     }
 
     // MARK: - Trends: Shot-day RHR / HRV Recovery Correlation
@@ -89,7 +76,7 @@ public enum WhoopAnalytics {
     /// Correlate enriched Resting HR and HRV (Apple Watch + WHOOP) in the 48h after a dose
     /// (`D0–D2`) versus later in the dosing week (`D3–D6`).
     public static func doseRecovery(dashboard: Dashboard) -> DoseRecovery? {
-        let shotDays = Set(dashboard.doses.compactMap { $0.takenDate.map { LogTime.dayKey($0) } })
+        let shotDays = Set(dashboard.doses.filter { $0.skipped != true }.compactMap { $0.takenDate.map { LogTime.dayKey($0) } })
         guard !shotDays.isEmpty else { return nil }
 
         // Build enriched RHR & HRV series (same logic as Readiness / TodayCalc).

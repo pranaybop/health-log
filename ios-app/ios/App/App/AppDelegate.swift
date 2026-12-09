@@ -50,12 +50,16 @@ struct LogWeightIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard (50...600).contains(pounds) else { return .result(dialog: "That weight looks off. Say it in pounds.") }
-        guard let credential = await LogCredentials.shared.current() else {
+        let r: [String: Any]
+        do {
+            r = try await LogStore.shared.write("weigh_in", ["weight_lb": pounds])
+        } catch LogError.unauthorized {
             return .result(dialog: "Open Log and sign in first.")
         }
-        let r = try await LogAPI.write("weigh_in", payload: ["weight_lb": pounds], credential: credential)
         if (r["ok"] as? Bool) == false { return .result(dialog: "Log didn't take that weight.") }
-        await MainActor.run { Task { await LogStore.shared.refresh() } }
+        if (r["queued"] as? Bool) == true {
+            return .result(dialog: "Saved \(Fmt.num(pounds, 1)) pounds offline. It will sync when you're back online.")
+        }
         return .result(dialog: "Logged \(Fmt.num(pounds, 1)) pounds.")
     }
 }
@@ -69,16 +73,21 @@ struct LogHungerIntent: AppIntent {
     var strength: HungerStrength
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let credential = await LogCredentials.shared.current() else {
+        let r: [String: Any]
+        do {
+            r = try await LogStore.shared.write("food_thought", ["strength": strength.rawValue])
+        } catch LogError.unauthorized {
             return .result(dialog: "Open Log and sign in first.")
         }
-        _ = try await LogAPI.write("food_thought", payload: ["strength": strength.rawValue], credential: credential)
+        if (r["ok"] as? Bool) == false { return .result(dialog: "Log didn't save that food thought.") }
         await HungerActivity.appendNow(strength: strength.rawValue)
-        // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
-        await LogStore.shared.refresh()
+        if (r["queued"] as? Bool) != true {
+            // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
+            await LogStore.shared.refresh()
+        }
         let d = await MainActor.run { LogStore.shared.dashboard }
         await CravingNudge.post(strength: strength.rawValue, dashboard: d)
-        return .result(dialog: "Noted.")
+        return .result(dialog: (r["queued"] as? Bool) == true ? "Saved offline." : "Noted.")
     }
 }
 

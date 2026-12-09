@@ -45,7 +45,7 @@ jobs:
     # No concurrency group: the mini is one runner, so it already runs one job at a time,
     # and a group would cancel a waiting build whenever another job queued behind it.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2
 
@@ -191,6 +191,8 @@ jobs:
         id: shots
         if: steps.build.outcome == 'success'
         continue-on-error: true
+        env:
+          SHOTS: ${{ inputs.shots }}
         run: |
           set -e
           APP="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
@@ -220,7 +222,7 @@ jobs:
           # Warm up once: the first launch on a fresh simulator is slow.
           xcrun simctl launch "$UDID" com.pranaybop.log -demo today >/dev/null < /dev/null; sleep 25; xcrun simctl terminate "$UDID" com.pranaybop.log || true
           LISTS="ios-app/ios/screenshots/*.txt"
-          if [ "${{ inputs.shots }}" = "quick" ]; then LISTS="ios-app/ios/screenshots/base.txt"; fi
+          if [ "$SHOTS" = "quick" ]; then LISTS="ios-app/ios/screenshots/base.txt"; fi
           # shellcheck disable=SC2086
           for f in $LISTS; do
             while read -r name tab look rest <&3; do
@@ -250,6 +252,10 @@ jobs:
         if: always() && runner.environment == 'self-hosted'
         run: |
           xcrun simctl shutdown booted || true
+          if [ -n "$GITHUB_WORKSPACE" ]; then
+            rm -f "$GITHUB_WORKSPACE"/*.ipa
+          fi
           if [ -n "$RUNNER_TEMP" ]; then
             rm -rf "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/sim" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/ipa"
+            rm -f "$RUNNER_TEMP"/*.log "$RUNNER_TEMP"/*.png "$RUNNER_TEMP"/*.jpg
           fi
