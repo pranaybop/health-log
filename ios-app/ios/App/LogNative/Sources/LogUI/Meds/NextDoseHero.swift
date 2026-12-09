@@ -15,16 +15,17 @@ struct MLNextDoseHero: View {
         let today = Analytics.dosesToday(data, now: now)
         let next = Analytics.nextPlanned(data, now: now)
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(today, id: \.self) { dose in receipt(dose) }
             if let next, let compound = next.compound {
                 upcoming(next, compound: compound, now: now)
-            } else if let last = today.first(where: { $0.skipped != true }),
-                      let compound = last.compound, let site = Analytics.nextSite(data, compound: compound) {
+            } else if today.isEmpty {
+                LogCard { Label("No upcoming dose in your plan", systemImage: "calendar").font(.headline) }
+            }
+            ForEach(today, id: \.self) { dose in receipt(dose) }
+            if next == nil, let last = today.first(where: { $0.skipped != true }),
+               let compound = last.compound, let site = Analytics.nextSite(data, compound: compound) {
                 Label("Next site · \(MLFmt.site(site))", systemImage: "scope")
                     .font(.subheadline).foregroundStyle(LogColor.ink2)
                     .accessibilityIdentifier("meds.nextSite")
-            } else if today.isEmpty {
-                LogCard { Label("No upcoming dose in your plan", systemImage: "calendar").font(.headline) }
             }
             if let message {
                 Text(message.text).font(.footnote).foregroundStyle(message.ok ? LogColor.goodInk : LogColor.critInk)
@@ -51,7 +52,7 @@ struct MLNextDoseHero: View {
                     HStack(spacing: 8) { receiptHeading(skipped); Spacer(); receiptTime(time) }
                     VStack(alignment: .leading, spacing: 3) { receiptHeading(skipped); receiptTime(time) }
                 }
-                Text(amount(dose.compound, mg: dose.doseMg))
+                Text(amount(dose.compound, mg: skipped ? nil : dose.doseMg))
                     .font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
                 if !skipped && site != "—" {
                     Text(site).font(.footnote).foregroundStyle(LogColor.ink2)
