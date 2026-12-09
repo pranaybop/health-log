@@ -386,7 +386,7 @@ private struct SignalRow: View {
 struct TodayMedSummary: View {
     let m: TodayModel
     @Environment(LogStore.self) private var store
-    @State private var editing = false
+    @State private var editingDose: Dose?
 
     var body: some View {
         let d = store.medicationDashboard ?? m.d
@@ -407,7 +407,7 @@ struct TodayMedSummary: View {
             }
             VStack(spacing: 0) {
                 if let last, last.id != nil {
-                    Button { editing = true } label: {
+                    Button { editingDose = last } label: {
                         HStack(spacing: 6) {
                             PropRow("Last dose", lastText(last))
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
@@ -425,8 +425,8 @@ struct TodayMedSummary: View {
                 PropRow("Next site", Sites.label(Analytics.siteRotation(d).next))
             }
         }
-        .sheet(isPresented: $editing) {
-            if let last { DoseEditSheet(dose: last).environment(store) }
+        .sheet(item: $editingDose) { dose in
+            DoseEditSheet(dose: dose).environment(store)
         }
     }
 

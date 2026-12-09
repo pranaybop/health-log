@@ -48,11 +48,13 @@ public enum DataDigest {
             "\(p.compound ?? "?") \(p.status ?? "") \(f(p.typicalDoseMg, 2)) mg \(p.frequency ?? ""), started \(p.startedOn ?? "?"), half-life \(f(p.halfLifeHours)) h"
         }
         if !protos.isEmpty { out.append("Medication protocol: " + protos.joined(separator: "; ") + ".") }
-        let doses = d.doses.filter { ($0.takenAt ?? "") >= from }.sorted { ($0.takenAt ?? "") > ($1.takenAt ?? "") }
+        let doses = d.doses.filter { $0.takenDate.map { LogTime.dayKey($0) >= from } ?? false }
+            .sorted { ($0.takenDate ?? .distantPast) > ($1.takenDate ?? .distantPast) }
         if !doses.isEmpty {
             out.append("Doses (date|compound|mg|site|skipped):")
             for x in doses.prefix(full ? 30 : 4) {
-                out.append("\(String((x.takenAt ?? "").prefix(10)))|\(x.compound ?? "")|\(f(x.doseMg, 2))|\(x.site ?? "")|\(x.skipped == true ? "yes" : "")")
+                let day = x.takenDate.map(LogTime.dayKey) ?? String((x.takenAt ?? "").prefix(10))
+                out.append("\(day)|\(x.compound ?? "")|\(f(x.doseMg, 2))|\(x.site ?? "")|\(x.skipped == true ? "yes" : "")")
             }
         }
         if full {
@@ -86,11 +88,13 @@ public enum DataDigest {
             out.append("Check-in notes: " + notes.prefix(20).map { "\($0.day): \($0.notes ?? "")" }.joined(separator: " | "))
         }
 
-        let workouts = d.workouts.filter { ($0.startedAt ?? "") >= from }.sorted { ($0.startedAt ?? "") > ($1.startedAt ?? "") }
+        let workouts = d.workouts.filter { $0.startedDate.map { LogTime.dayKey($0) >= from } ?? false }
+            .sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }
         if !workouts.isEmpty {
             out.append("Workouts (day|activity|min|mi|avg_hr):")
             for w in workouts.prefix(full ? 40 : 5) {
-                out.append("\(String((w.startedAt ?? "").prefix(10)))|\(w.activity ?? "")|\(f(w.durationMin))|\(f(w.distanceMi, 2))|\(f(w.avgHr))")
+                let day = w.startedDate.map(LogTime.dayKey) ?? String((w.startedAt ?? "").prefix(10))
+                out.append("\(day)|\(w.activity ?? "")|\(f(w.durationMin))|\(f(w.distanceMi, 2))|\(f(w.avgHr))")
             }
         }
 
@@ -110,9 +114,13 @@ public enum DataDigest {
                     out.append("\(m.eatenAt ?? "")|\(m.item ?? "")|\(f(m.calories))|\(f(m.proteinG))")
                 }
             }
-            let body = d.measurements.filter { ($0.measuredAt ?? "") >= from }.sorted { ($0.measuredAt ?? "") > ($1.measuredAt ?? "") }
+            let body = d.measurements.filter { $0.measuredDate.map { LogTime.dayKey($0) >= from } ?? false }
+                .sorted { ($0.measuredDate ?? .distantPast) > ($1.measuredDate ?? .distantPast) }
             if !body.isEmpty {
-                out.append("Measurements: " + body.prefix(20).map { "\(String(($0.measuredAt ?? "").prefix(10))) \($0.metric ?? "") \(f($0.value, 1)) \($0.unit ?? "")" }.joined(separator: "; ") + ".")
+                out.append("Measurements: " + body.prefix(20).map {
+                    let day = $0.measuredDate.map(LogTime.dayKey) ?? String(($0.measuredAt ?? "").prefix(10))
+                    return "\(day) \($0.metric ?? "") \(f($0.value, 1)) \($0.unit ?? "")"
+                }.joined(separator: "; ") + ".")
             }
         }
         return out.joined(separator: "\n")

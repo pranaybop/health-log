@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UserNotifications)
+import UserNotifications
+#endif
 
 /// The app's shared state: the dashboard payload, whether you're signed in, and refresh/write.
 /// Screens read `LogStore.shared` (it's also put in the SwiftUI environment).
@@ -26,6 +29,8 @@ public final class LogStore {
     public private(set) var refreshFailed = false
     public private(set) var errorMessage: String?
     public internal(set) var isLocked: Bool
+    /// Signed in with an account (not only the passcode). Stored so SwiftUI never hits Keychain on every render.
+    public private(set) var hasAccount: Bool
     /// The signed-in account's email (nil when using the passcode).
     public private(set) var accountEmail: String?
     /// This account holds the original (passcode) log, so the OpenBot Log bot logs meals for it.
@@ -34,6 +39,9 @@ public final class LogStore {
     /// `-demo <tab>` and `-section <id>` launch arguments (debug builds only).
     public let demoTab: String?
     public let demoSection: String?
+
+    /// Monotonic session generation; bumped on lock/signIn/unlock so in-flight refreshes & queue flushes discard stale results.
+    @ObservationIgnored private var sessionEpoch: Int = 0
 
     /// Set by the app: run the native Apple Health sync for the last `days` days, then return.
     @ObservationIgnored public var healthSync: ((_ days: Int) async -> Void)?
@@ -61,6 +69,7 @@ public final class LogStore {
         demoSection = section
         let session = demo ? nil : SessionStore.read()
         isLocked = demo ? false : (session == nil && PasscodeStore.read() == nil)
+        hasAccount = !demo && session != nil
         accountEmail = session?.email
         isOwner = demo || session == nil || UserDefaults.standard.bool(forKey: Self.ownerKey)
         if !isLocked {
@@ -77,9 +86,6 @@ public final class LogStore {
         if let credentialOverride { return credentialOverride }
         return await LogCredentials.shared.current()
     }
-
-    /// Signed in with an account (not only the passcode).
-    public var hasAccount: Bool { !isDemo && SessionStore.read() != nil }
 
     /// A new account that hasn't finished first-run setup.
     public var needsOnboarding: Bool {
@@ -122,14 +128,26 @@ public final class LogStore {
         var syncFirst = syncHealth
         while true {
             refreshAgain = false
-            if syncFirst, let sync = healthSync, !isDemo { await sync(2) }
+            let epoch = sessionEpoch
+            if syncFirst, let sync = healthSync, !isDemo {
+                await sync(2)
+                guard epoch == sessionEpoch, !isLocked else { return }
+            }
             syncFirst = false
             if isDemo { loadDemo(); return }
-            guard let cred = await credential() else { lock(); return }
+            guard let cred = await credential() else {
+                guard epoch == sessionEpoch else { return }
+                lock()
+                return
+            }
+            guard epoch == sessionEpoch, !isLocked else { return }
             let receiptsBeforeFetch = doseReceipts
-            await flushQueue(cred)
+            await flushQueue(cred, epoch: epoch)
+            guard epoch == sessionEpoch, !isLocked else { return }
             do {
-                switch try await LogAPI.fetchDashboard(cred, ifNoneMatch: dashboard != nil ? lastETag : nil) {
+                let result = try await LogAPI.fetchDashboard(cred, ifNoneMatch: dashboard != nil ? lastETag : nil)
+                guard epoch == sessionEpoch, !isLocked else { return }
+                switch result {
                 case .updated(let d, let data, let etag):
                     lastETag = etag
                     apply(d)
@@ -144,10 +162,11 @@ public final class LogStore {
                 }
                 doseReceipts.removeAll { receiptsBeforeFetch.contains($0) }
             } catch LogError.unauthorized {
+                guard epoch == sessionEpoch else { return }
                 if case .session = cred {
                     SessionStore.clear()
+                    hasAccount = false
                     accountEmail = nil
-                    if PasscodeStore.read() != nil { Task { await self.refresh() }; return }
                     errorMessage = "You were signed out. Sign in again."
                 } else {
                     errorMessage = "That passcode didn’t work. Enter it again."
@@ -155,10 +174,11 @@ public final class LogStore {
                 lock()
                 return
             } catch {
+                guard epoch == sessionEpoch else { return }
                 refreshFailed = true
                 errorMessage = (error as? LogError)?.message ?? "Couldn’t refresh."
             }
-            guard refreshAgain, !isLocked else { return }
+            guard refreshAgain, !isLocked, epoch == sessionEpoch else { return }
         }
     }
 
@@ -168,8 +188,14 @@ public final class LogStore {
     public func unlock(_ code: String) async -> Bool {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { errorMessage = "Enter your passcode."; return false }
+        sessionEpoch += 1
+        let epoch = sessionEpoch
         do {
             let (d, data) = try await LogAPI.fetchDashboard(passcode: trimmed)
+            guard epoch == sessionEpoch else { return false }
+            SessionStore.clear()
+            hasAccount = false
+            accountEmail = nil
             PasscodeStore.write(trimmed)
             isOwner = true
             apply(d)
@@ -193,19 +219,27 @@ public final class LogStore {
     /// has the passcode and the account is new, then load. Returns an error sentence, or nil.
     @discardableResult
     public func signIn(_ result: LogAuth.Result) async -> String? {
+        sessionEpoch += 1
+        let epoch = sessionEpoch
         SessionStore.write(result.session)
+        hasAccount = true
         accountEmail = result.session.email
         var owner = result.owner
         if !owner, let code = PasscodeStore.read() {
             // The owner moving from the passcode to an account: bring the log along.
             if (try? await LogAuth.claim(accessToken: result.session.accessToken, passcode: code)) != nil { owner = true }
         }
+        // Clear any leftover passcode once the session is saved so it can never silently fall back.
+        PasscodeStore.clear()
+        guard epoch == sessionEpoch else { return nil }
         isOwner = owner
         UserDefaults.standard.set(owner, forKey: Self.ownerKey)
         clearCache()
         dashboard = nil
+        office = nil
         do {
             let (d, data) = try await LogAPI.fetchDashboard(.session(result.session.accessToken))
+            guard epoch == sessionEpoch else { return nil }
             apply(d)
             fromCache = false
             refreshFailed = false
@@ -216,6 +250,7 @@ public final class LogStore {
             if changed { onLockChange?(false) }
             return nil
         } catch {
+            guard epoch == sessionEpoch else { return nil }
             let msg = (error as? LogError)?.message ?? "Couldn’t load your log."
             errorMessage = msg
             return msg
@@ -224,11 +259,11 @@ public final class LogStore {
 
     /// Link the passcode log to the signed-in account (from Account). Throws LogError.
     public func linkPasscodeLog(_ code: String) async throws {
-        guard SessionStore.read() != nil else { throw LogError.server("Sign in first.") }
+        guard hasAccount else { throw LogError.server("Sign in first.") }
         guard case .session(let token)? = await LogCredentials.shared.current() else { throw LogError.unauthorized }
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         try await LogAuth.claim(accessToken: token, passcode: trimmed)
-        PasscodeStore.write(trimmed)
+        PasscodeStore.clear()
         isOwner = true
         UserDefaults.standard.set(true, forKey: Self.ownerKey)
         await refresh()
@@ -240,21 +275,64 @@ public final class LogStore {
         lock()
     }
 
-    /// Forget the sign-in, the passcode and the saved data on this phone.
+    private static let accountScopedDefaultsKeys = [
+        ownerKey,
+        "log.appLock.on",
+        "log.progressAlerts",
+        "log.progressAlerts.enabled",
+        "log.progressAlerts.milestones",
+        "log.weeklyCheckin.done",
+        "log.remindersPrompt.dismissed",
+        "log.photoPrompt.seen",
+        ReminderSettings.storageKey,
+    ]
+
+    /// Forget the sign-in, the passcode and all saved account data on this phone.
     public func lock() {
         guard !isDemo else { return }
+        sessionEpoch += 1
         SessionStore.clear()
-        writeQueue([])
-        accountEmail = nil
-        UserDefaults.standard.removeObject(forKey: Self.ownerKey)
-        isOwner = true
         PasscodeStore.clear()
+        MealAIConfig.clear()
+        writeQueue([])
+        hasAccount = false
+        accountEmail = nil
+        office = nil
         dashboard = nil
         dataTime = nil
+        fromCache = false
+        refreshFailed = false
+        isOwner = true
         clearCache()
+        LogTime.resetDefaults()
+        URLCache.shared.removeAllCachedResponses()
+        let defaults = UserDefaults.standard
+        for key in Self.accountScopedDefaultsKeys {
+            defaults.removeObject(forKey: key)
+        }
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["log.progress.recap"])
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix("log.progress.") }
+            if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+        }
+        #endif
+        clearExportTempFiles()
         let changed = !isLocked
         isLocked = true
         if changed { onLockChange?(true) }
+    }
+
+    private func clearExportTempFiles() {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil) else { return }
+        for url in items {
+            let name = url.lastPathComponent
+            if name.hasPrefix("log-") || url.pathExtension == "csv" || url.pathExtension == "json" {
+                try? fm.removeItem(at: url)
+            }
+        }
     }
 
     // MARK: Writes
@@ -417,24 +495,38 @@ public final class LogStore {
 
     /// Send what's waiting. Stops on network, auth, or transient 5xx/429 failures so nothing is lost;
     /// drops an item only when the log permanently rejects it (4xx validation error).
-    private func flushQueue(_ cred: LogCredential) async {
+    /// Re-reads and removes the head item after each await so concurrent `write()` enqueues are never
+    /// overwritten and `lock()` mid-flush never resurrects logged-out writes.
+    private func flushQueue(_ cred: LogCredential, epoch: Int) async {
         var list = readQueue()
-        pendingCount = list.count
+        updatePending(list)
         guard !list.isEmpty else { return }
         while let first = list.first {
+            guard epoch == sessionEpoch, !isLocked else { return }
             guard let action = first["action"] as? String, let payload = first["payload"] as? [String: Any] else {
-                list.removeFirst(); continue
+                var current = readQueue()
+                if !current.isEmpty { current.removeFirst() }
+                writeQueue(current)
+                list = current
+                continue
             }
             do {
                 _ = try await LogAPI.write(action, payload: payload, credential: cred)
-                list.removeFirst()
+                guard epoch == sessionEpoch, !isLocked else { return }
+                var current = readQueue()
+                if !current.isEmpty { current.removeFirst() }
+                writeQueue(current)
+                list = current
             } catch LogError.network, LogError.unauthorized, LogError.transientServer {
                 break
             } catch {
-                list.removeFirst()
+                guard epoch == sessionEpoch, !isLocked else { return }
+                var current = readQueue()
+                if !current.isEmpty { current.removeFirst() }
+                writeQueue(current)
+                list = current
             }
         }
-        writeQueue(list)
     }
 
     // MARK: Cache (the last payload, so the app opens with data)
@@ -520,11 +612,22 @@ public final class LogStore {
     }
 
     /// Today's Office card asks for this after each refresh. Best effort: a failure keeps the
-    /// last report; a 401 (not the owner) hides the card. Demo data loads with the dashboard.
+    /// last report; a 401/403 (not the owner) hides the card. Demo data loads with the dashboard.
     public func refreshOffice() async {
-        guard !isDemo, !isLocked, let cred = await credential() else { return }
-        do { office = try await LogAPI.fetchOfficeReport(cred) }
-        catch LogError.unauthorized { office = nil }
-        catch {}
+        guard !isDemo else { return }
+        guard !isLocked, isOwner else {
+            office = nil
+            return
+        }
+        let epoch = sessionEpoch
+        guard let cred = await credential(), epoch == sessionEpoch, !isLocked else { return }
+        do {
+            let report = try await LogAPI.fetchOfficeReport(cred)
+            guard epoch == sessionEpoch, !isLocked else { return }
+            office = report
+        } catch LogError.unauthorized, LogError.forbidden {
+            guard epoch == sessionEpoch else { return }
+            office = nil
+        } catch {}
     }
 }

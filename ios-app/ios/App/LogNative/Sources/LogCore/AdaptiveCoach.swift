@@ -87,7 +87,8 @@ public enum AdaptiveCoach {
         let daysRemaining = max(1, 7 - dayIndex) // includes today (Mon=7 .. Sun=1)
         let remainingWeek = max(0, target * 7 - eatenWeek)
         let remainingFromPast = max(0, target * 7 - pastEaten)
-        let rebalanced = max(1400, ((remainingFromPast / Double(daysRemaining)) / 10).rounded() * 10)
+        let floor = min(CaloriePlan.floorKcal, target)
+        let rebalanced = max(floor, ((remainingFromPast / Double(daysRemaining)) / 10).rounded() * 10)
         // Banked kcal uses completed past days only so an early breakfast never inflates the bank.
         let banked = (Double(pastDays) * target) - pastEaten
         let denomDays = daysRemaining
@@ -95,16 +96,30 @@ public enum AdaptiveCoach {
         // GLP-1 cycle context (Days 0..6 since last non-skipped shot)
         let shots = d.doses.filter(\.counts).sorted { ($0.takenDate ?? .distantPast) < ($1.takenDate ?? .distantPast) }
         var doseDay: Int?
+        var lastShotKey: String?
         if let lastShotDate = shots.last?.takenDate {
-            let diff = LogTime.dayDiff(dayKey, LogTime.dayKey(lastShotDate))
-            if diff >= 0 && diff <= 14 { doseDay = diff }
+            let shotKey = LogTime.dayKey(lastShotDate)
+            let diff = LogTime.dayDiff(dayKey, shotKey)
+            if diff >= 0 && diff <= 14 {
+                doseDay = diff
+                lastShotKey = shotKey
+            }
         }
 
         let cycleNote: String
         if let dd = doseDay {
             if dd <= 3 {
                 let pfText = proteinFloor.map { "protect your \(Int($0.rounded())) g protein floor" } ?? "prioritize lean protein"
-                cycleNote = "GLP-1 Day \(dd) peak — bank any low-appetite room for Thu–Sat and \(pfText)."
+                let reboundSpan: String
+                if let shotKey = lastShotKey {
+                    let shortDay = { (offset: Int) -> String in
+                        String(LogTime.weekday(LogTime.noon(LogTime.shift(shotKey, offset))).prefix(3))
+                    }
+                    reboundSpan = "\(shortDay(4))–\(shortDay(6))"
+                } else {
+                    reboundSpan = "later in the week"
+                }
+                cycleNote = "GLP-1 Day \(dd) peak — bank any low-appetite room for \(reboundSpan) and \(pfText)."
             } else {
                 if banked >= 150 {
                     cycleNote = "GLP-1 Day \(dd) rebound — you banked +\(Int(banked.rounded())) kcal earlier this week."

@@ -67,9 +67,10 @@ extension Analytics.Trends {
         public var changed: [String]
     }
 
-    /// stallCheck: is the last 3 weeks of daily weigh-ins roughly flat, and what changed.
+    /// stallCheck: is the last 3 weeks of daily smoothed weigh-ins roughly flat, and what changed.
     public static func stallCheck(_ d: Dashboard, now: Date) -> Stall {
-        let r = Analytics.stallCheck(Analytics.smoothWeights(d), now: now)
+        let smoothed = Analytics.smoothWeights(d).map { WeightPoint(at: $0.at, lb: $0.trend, trend: $0.trend) }
+        let r = Analytics.stallCheck(smoothed, now: now)
         if r.weighIns40 < 6 {
             let n = 6 - r.weighIns40
             return Stall(ready: false, stalled: false, summary: "Needs \(n) more weigh-in\(s(n)) in this window for a stall check.", changed: [])

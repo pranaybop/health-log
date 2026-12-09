@@ -268,7 +268,8 @@ extension Analytics {
     // MARK: Switch
 
     public static func protocolRow(_ d: Dashboard, _ compound: String) -> ProtocolRow? {
-        d.protocols.first { ($0.compound ?? "").lowercased() == compound }
+        let target = compound.lowercased()
+        return d.protocols.first { ($0.compound ?? "").lowercased() == target }
     }
 
     public static func firstRetaDose(_ d: Dashboard) -> Dose? {
@@ -296,8 +297,8 @@ extension Analytics {
         let items: [VialItem] = activeVials.map { (v: Vial) -> VialItem in
             let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: v.compound, now: now)
             var weeks: Double?
-            if let w = weeklyMg, w != 0, let rem = v.remainingMg { weeks = rem / w }
-            else if let w = weeklyUnits, w != 0, let rem = v.remainingUnits { weeks = rem / w }
+            if let w = weeklyMg, w > 0, let rem = v.remainingMg { weeks = rem / w }
+            else if let w = weeklyUnits, w > 0, let rem = v.remainingUnits { weeks = rem / w }
             let until = weeks.map { now.addingTimeInterval($0 * 7 * 86400) }
             return VialItem(vial: v, weeks: weeks, until: until)
         }
@@ -319,8 +320,8 @@ extension Analytics {
             if let u = i.vial.remainingUnits ?? i.vial.totalUnits { units += u; hasUnits = true }
         }
         var weeks: Double?
-        if let w = weeklyMg, w != 0, hasMg { weeks = mg / w }
-        else if let w = weeklyUnits, w != 0, hasUnits { weeks = units / w }
+        if let w = weeklyMg, w > 0, hasMg { weeks = mg / w }
+        else if let w = weeklyUnits, w > 0, hasUnits { weeks = units / w }
         return CompoundRunway(ready: true, items: items, mg: hasMg ? mg : nil, units: hasUnits ? units : nil,
                               weeks: weeks, weeklyMg: weeklyMg, weeklyUnits: weeklyUnits)
     }

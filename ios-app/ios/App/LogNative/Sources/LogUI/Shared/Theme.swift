@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import os
 
 public enum LogColor {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -67,7 +68,7 @@ extension Font {
         .system(size: size, weight: weight, design: .rounded).monospacedDigit()
     }
     /// Card titles.
-    public static let logCardTitle = Font.system(size: 20, weight: .bold)
+    public static let logCardTitle = Font.title3.weight(.bold)
 }
 
 public enum Fmt {
@@ -79,12 +80,13 @@ public enum Fmt {
         f.maximumFractionDigits = digits
         return f
     }
-    private static let cache: [NumberFormatter] = (0...3).map(formatter)
+    private static let cache = OSAllocatedUnfairLock(initialState: (0...3).map(formatter))
 
     /// 2,200 · 257.2 · "—" for nil
     public static func num(_ v: Double?, _ digits: Int = 0) -> String {
         guard let v, v.isFinite else { return "—" }
-        return cache[max(0, min(3, digits))].string(from: NSNumber(value: v)) ?? "—"
+        let idx = max(0, min(3, digits))
+        return cache.withLock { $0[idx].string(from: NSNumber(value: v)) ?? "—" }
     }
     /// +1.2 · −0.4 (true minus sign) · 0.0
     public static func signed(_ v: Double?, _ digits: Int = 1) -> String {

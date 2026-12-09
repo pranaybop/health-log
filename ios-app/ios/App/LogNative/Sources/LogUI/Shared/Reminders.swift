@@ -311,6 +311,12 @@ final class ReminderModel {
         }
     }
 
+    func authorize() async -> Bool {
+        let ok = await ReminderScheduler.shared.authorize()
+        allowed = ok
+        return ok
+    }
+
     func setShot(_ on: Bool) async { await set(on) { $0.shot = on } }
     func setCheckin(_ on: Bool) async { await set(on) { $0.checkin = on } }
     func setWeigh(_ on: Bool) async { await set(on) { $0.weighIn = on } }
@@ -422,10 +428,7 @@ struct ReminderSettingsCard: View {
     }
 
     private static func date(_ hour: Int, _ minute: Int) -> Date {
-        var parts = DateComponents()
-        parts.hour = hour
-        parts.minute = minute
-        return LogTime.calendar.date(from: parts) ?? Date()
+        LogTime.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
     }
 
     private func openSystemSettings() {
@@ -440,7 +443,15 @@ struct ProgressAlertsRow: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { value in
-            Task { @MainActor in on = await ProgressNotifier.setEnabled(value) }
+            Task { @MainActor in
+                if value {
+                    guard await ReminderModel.shared.authorize() else {
+                        on = false
+                        return
+                    }
+                }
+                on = await ProgressNotifier.setEnabled(value)
+            }
         })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Milestones and weekly recap").foregroundStyle(LogColor.ink)
@@ -457,7 +468,19 @@ struct CravingTipsRow: View {
     @State private var on = CravingNudge.enabled
 
     var body: some View {
-        Toggle(isOn: Binding(get: { on }, set: { on = $0; CravingNudge.enabled = $0 })) {
+        Toggle(isOn: Binding(get: { on }, set: { value in
+            Task { @MainActor in
+                if value {
+                    guard await ReminderModel.shared.authorize() else {
+                        on = false
+                        CravingNudge.enabled = false
+                        return
+                    }
+                }
+                on = value
+                CravingNudge.enabled = value
+            }
+        })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Craving tips").foregroundStyle(LogColor.ink)
                 Text("When you log a strong pull or craving: why you might be hungry, and one thing to try")

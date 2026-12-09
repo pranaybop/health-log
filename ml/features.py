@@ -67,9 +67,19 @@ def build_features(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["weight_ffill_7d"] = df["weight_lb"].ffill(limit=7)
     df["weight_trend_28d"] = compute_weight_trend_28d(df, window=28)
 
-    # Training load (from health_agent, strictly causal EWM)
-    wk_min = df["workout_minutes"].fillna(df["exercise_min"]).fillna(0.0)
-    act_kcal = df["active_kcal"].fillna(0.0)
+    # Training load (strictly causal EWM; only zero-fill workout/activity on tracker-wear days
+    # so true non-wear gap days stay NaN and EWMA does not decay artificially toward 0)
+    wore_tracker = (
+        df["steps"].notna()
+        | df["active_kcal"].notna()
+        | df["resting_hr"].notna()
+        | df["sleep_hours"].notna()
+        | df["workout_minutes"].notna()
+        | df["exercise_min"].notna()
+    )
+    wk_min = df["workout_minutes"].fillna(df["exercise_min"])
+    wk_min = wk_min.where(~wore_tracker, wk_min.fillna(0.0))
+    act_kcal = df["active_kcal"].where(~wore_tracker, df["active_kcal"].fillna(0.0))
     raw_load = wk_min + act_kcal / 10.0
     df["training_load_ewm7"] = raw_load.ewm(span=7, min_periods=1).mean()
     df["training_load_ewm28"] = raw_load.ewm(span=28, min_periods=1).mean()
@@ -97,17 +107,24 @@ def build_features(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["rhr_28d_mean"] = df["resting_hr"].rolling(window=28, min_periods=5).mean()
     df["rhr_delta_vs_28d"] = df["resting_hr"] - df["rhr_28d_mean"]
 
-    # Causal rolling recovery z-score (fixes health_agent's future min-max leakage!)
+    # Causal rolling recovery z-score (preserves NaN when all component z-scores are missing)
     z_sleep = _rolling_zscore(df["sleep_hours"])
     z_hrv = _rolling_zscore(df["hrv_ms"])
     z_rhr = -_rolling_zscore(df["resting_hr"])
     z_load = -_rolling_zscore(df["training_load_ewm7"])
-    df["recovery_zscore"] = (
-        0.35 * z_sleep.fillna(0)
-        + 0.25 * z_hrv.fillna(0)
-        + 0.20 * z_rhr.fillna(0)
-        + 0.20 * z_load.fillna(0)
+    weight_sum = (
+        0.35 * z_sleep.notna().astype(float)
+        + 0.25 * z_hrv.notna().astype(float)
+        + 0.20 * z_rhr.notna().astype(float)
+        + 0.20 * z_load.notna().astype(float)
     )
+    weighted_sum = (
+        0.35 * z_sleep.fillna(0.0)
+        + 0.25 * z_hrv.fillna(0.0)
+        + 0.20 * z_rhr.fillna(0.0)
+        + 0.20 * z_load.fillna(0.0)
+    )
+    df["recovery_zscore"] = weighted_sum / weight_sum.replace(0.0, np.nan)
 
     # 1-day lag features (yesterday's state)
     for col in ("sleep_hours", "hrv_ms", "resting_hr", "steps", "active_kcal", "training_load_ewm7"):
@@ -125,3 +142,11 @@ def build_features(raw_df: pd.DataFrame) -> pd.DataFrame:
     df["target_weight_delta_7d"] = df["weight_lb"].shift(-7) - df["weight_lb"]
 
     return df
+
+
+def slice_recent_days(feat_df: pd.DataFrame, days: int | None) -> pd.DataFrame:
+    """Slice a feature DataFrame to the most recent `days` calendar days after warmup."""
+    if feat_df.empty or not days or days <= 0:
+        return feat_df
+    cutoff = feat_df["day"].max() - pd.Timedelta(days=days - 1)
+    return feat_df.loc[feat_df["day"] >= cutoff].reset_index(drop=True)
