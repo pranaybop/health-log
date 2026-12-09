@@ -753,11 +753,15 @@ struct MLDoseHistoryCard: View {
                 Text(d.takenDate.map(MLFmt.day) ?? "—")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(d.skipped == true ? "Skipped" : "\(DosePlanRow.amount(d.doseMg)) mg")
+                    Text(d.skipped == true ? "Skipped" : "Taken")
+                        .fontWeight(.semibold)
+                    if d.skipped != true, let amount = d.doseMg {
+                        Text("\(DosePlanRow.amount(amount)) mg").font(.footnote)
+                    }
                     Text(MLFmt.compound(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Analytics.siteLabel(d))
+                Text(d.skipped == true ? "—" : Analytics.siteLabel(d))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if d.id != nil {
                     Image(systemName: "chevron.right")

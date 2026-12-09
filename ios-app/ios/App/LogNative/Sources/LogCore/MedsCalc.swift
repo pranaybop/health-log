@@ -287,9 +287,9 @@ extension Analytics {
 
     public static func vialRunway(_ d: Dashboard, now: Date = Date()) -> VialRunway {
         let today = LogTime.today(now)
-        let activeVials = d.vials.filter { v in
-            if let exp = v.expiredOn, exp.count >= 10, String(exp.prefix(10)) < today { return false }
-            return true
+        let activeVials = d.vials.filter { vial in
+            guard let expiry = vial.expiredOn, expiry.count >= 10 else { return true }
+            return String(expiry.prefix(10)) >= today
         }
         guard !activeVials.isEmpty else {
             return VialRunway(ready: false, summary: "Add a vial to see inventory and supply runway.", items: [], soonest: nil)
@@ -310,8 +310,7 @@ extension Analytics {
         let r = vialRunway(d, now: now)
         let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil, weeklyMg: nil, weeklyUnits: nil)
         guard r.ready else { return none }
-        let target = compound.lowercased()
-        let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == target }
+        let items = r.items.filter { compoundKey($0.vial.compound) == compoundKey(compound) }
         guard !items.isEmpty else { return none }
         let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: compound, now: now)
         var mg = 0.0, units = 0.0
