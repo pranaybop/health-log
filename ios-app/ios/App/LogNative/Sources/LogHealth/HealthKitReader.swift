@@ -203,6 +203,24 @@ final class HealthKitReader: @unchecked Sendable {
         try await samples(type, start, end, limit: limit, requireComplete: true)
     }
 
+    /// Samples overlapping [start, end], oldest first, at most `limit`. Throws on a HealthKit error.
+    func checkedSamples(_ type: HKSampleType, _ start: Date, _ end: Date, limit: Int) async throws -> [HKSample] {
+        guard end > start else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let store = self.store
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[HKSample], Error>) in
+            let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: [sort]) { _, results, error in
+                if let error, (error as? HKError)?.code != .errorNoData {
+                    cont.resume(throwing: HealthSyncError.readFailed)
+                } else {
+                    cont.resume(returning: results ?? [])
+                }
+            }
+            store.execute(query)
+        }
+    }
+
     /// Samples overlapping [start, end], oldest first, at most `limit`.
     func samples(_ type: HKSampleType, _ start: Date, _ end: Date,
                  limit: Int = HealthAggregate.sampleLimit, requireComplete: Bool = false) async throws -> [HKSample] {

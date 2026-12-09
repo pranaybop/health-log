@@ -19,6 +19,7 @@ extension CompoundLevels {
 }
 struct MLLevelCard: View {
     let data: Dashboard
+    var now: Date? = nil
 
     @State private var range: LevelRange = .month
     @State private var showWeight = true

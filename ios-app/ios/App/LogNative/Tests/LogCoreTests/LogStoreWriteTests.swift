@@ -282,6 +282,27 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(pendingFileCount(), 0)
     }
 
+    /// A save queued while the flush is waiting on the server must not be overwritten when the
+    /// flush finishes (the flush used to write back its stale copy of the queue).
+    func testSaveDuringFlushIsNotClobbered() async throws {
+        ScriptedURL.failImmediately = true
+        _ = try await store.write("weigh_in", ["weight_lb": "240.0"])
+        XCTAssertEqual(pendingFileCount(), 1)
+
+        ScriptedURL.failImmediately = false
+        let r = Task { await self.store.refresh() }
+        let first = try await nextJob()
+        XCTAssertEqual(first.url.lastPathComponent, "log-write")
+
+        ScriptedURL.failImmediately = true
+        _ = try await store.write("food_thought", ["strength": 2])
+        XCTAssertEqual(pendingFileCount(), 2)
+
+        first.finish(.success((200, Data("{\"ok\":true}".utf8))))
+        await r.value
+        XCTAssertEqual(pendingFileCount(), 1, "the save made during the flush was lost")
+    }
+
     /// `XCTUnwrap` takes an autoclosure, which cannot await.
     private func nextJob(timeout: TimeInterval = 3) async throws -> ScriptedURL.Job {
         let job = await ScriptedURL.next(timeout: timeout)

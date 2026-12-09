@@ -147,7 +147,7 @@ public struct TodayScreen: View {
     }
 
     private func dayBody(_ m: TodayModel, scrollTo: @escaping (String) -> Void) -> some View {
-        let readiness = ReadinessCache.day(m.key, in: m.d)
+        let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
             if m.isToday {
                 LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
@@ -177,7 +177,7 @@ public struct TodayScreen: View {
 
             if let r = readiness {
                 TodaySectionHeader("Recovery & Readiness")
-                TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d), isToday: m.isToday)
+                TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d, now: m.now), isToday: m.isToday)
                     .id("readiness")
             } else {
                 // Readiness already lists these signals against your normal.
@@ -276,6 +276,7 @@ public struct TodayScreen: View {
     // MARK: Writes
 
     private func send(_ action: String, _ payload: [String: Any], _ success: String) async -> Bool {
+        guard !busy else { return false }
         busy = true
         defer { busy = false }
         do {
@@ -290,7 +291,7 @@ public struct TodayScreen: View {
         }
     }
 
-    private func saveTargets(_ calories: Int?, _ protein: Int?) async {
+    private func saveTargets(_ calories: Int?, _ protein: Int?) async -> Bool {
         targetsMessage = nil
         var jobs: [(String, Int)] = []
         if let calories { jobs.append(("calories", calories)) }
@@ -307,10 +308,12 @@ public struct TodayScreen: View {
         }
         if let failed {
             targetsMessage = MLMessage(ok: false, text: failed)
+            return false
         } else {
             editTargets = false
             targetsMessage = MLMessage(ok: true, text: "Targets saved to your log.")
             saves += 1
+            return true
         }
     }
 

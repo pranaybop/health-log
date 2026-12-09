@@ -77,7 +77,7 @@ struct TrWeightSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             TrWeightCard(m: m.weight).id("weight")
-            if let p = m.weight.progress { TrProgressCard(p: p).id("progress") }
+            if let p = m.weight.progress { TrProgressCard(p: p, now: m.weight.now).id("progress") }
             TrStallCard(s: m.stall).id("stall")
             TrBodyCompCard(b: m.body, now: m.weight.now).id("body-comp")
             ProgressPhotosCard(photos: photos).id("photos")
@@ -286,6 +286,7 @@ struct TrWeightCard: View {
 
 struct TrProgressCard: View {
     var p: WeightProgress.Summary
+    var now: Date = Date()
 
     /// "Mar 4", or "Mar 4, 2027" when it isn't this year.
     func date(_ d: Date) -> String {
@@ -349,7 +350,6 @@ struct TrProgressCard: View {
     }
 
     func weeksText(_ d: Date) -> String {
-        let now = TodayDebug.now ?? Date()
         let w = max(0, d.timeIntervalSince(now) / (7 * 86400))
         return w < 1.5 ? "\(TrendsCalc.num(w * 7)) days" : "\(TrendsCalc.num(w)) weeks"
     }
