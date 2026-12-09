@@ -7,8 +7,11 @@ import LogCore
 /// The sign-in screen: Google, an email and password (a free account), or the passcode (the
 /// original log).
 public struct LockScreen: View {
+    private let allowPasscode: Bool
+    private let showsClose: Bool
     @Environment(LogStore.self) private var store
     @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(\.dismiss) private var dismiss
     @State private var mode: Mode = .choose
     @State private var email = ""
     @State private var password = ""
@@ -22,9 +25,27 @@ public struct LockScreen: View {
     enum Mode { case choose, signIn, create, passcode }
     enum Field { case email, password, code }
 
-    public init() {}
+    public init(allowPasscode: Bool = true, showsClose: Bool = false) {
+        self.allowPasscode = allowPasscode
+        self.showsClose = showsClose
+    }
 
     public var body: some View {
+        if showsClose {
+            NavigationStack {
+                content
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { dismiss() }
+                        }
+                    }
+            }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(spacing: 18) {
                 Spacer(minLength: 48)
@@ -105,11 +126,13 @@ public struct LockScreen: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.top, 4)
 
-            Divider().padding(.vertical, 8)
+            if allowPasscode {
+                Divider().padding(.vertical, 8)
 
-            Button("Use a passcode instead") { switchTo(.passcode) }
-                .font(.subheadline)
-                .foregroundStyle(LogColor.ink2)
+                Button("Use a passcode instead") { switchTo(.passcode) }
+                    .font(.subheadline)
+                    .foregroundStyle(LogColor.ink2)
+            }
         }
     }
 
@@ -209,8 +232,13 @@ public struct LockScreen: View {
     private func submitEmail() {
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = password
-        guard !e.isEmpty, !p.isEmpty else { return }
         let creating = mode == .create
+        guard !e.isEmpty else { return }
+        if creating && p.count < 8 {
+            message = "Password must be at least 8 characters."
+            return
+        }
+        guard !p.isEmpty else { return }
         run { creating ? try await LogAuth.signUp(email: e, password: p) : try await LogAuth.signIn(email: e, password: p) }
     }
 
