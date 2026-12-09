@@ -144,6 +144,8 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public var maxHeartRate: Int?
     public var heartRateSum: Int
     public var batteryPercent: Int?
+    public var isCharging: Bool
+    public var packBatteryPercent: Int?
     public var peakMotionG: Double?
     public var spo2Percent: Double?
     public var skinTempC: Double?
@@ -171,6 +173,7 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public init(day: String) {
         self.day = day
         self.heartRateSum = 0
+        self.isCharging = false
         self.offloadRecordCount = 0
         self.sampleCount = 0
         self.rrWindow = []
@@ -214,6 +217,17 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
     public mutating func recordBattery(_ percent: Int, at now: Date = Date()) {
         guard (0...100).contains(percent) else { return }
         batteryPercent = percent
+        updatedAt = now
+    }
+
+    public mutating func recordPackBattery(_ percent: Int, at now: Date = Date()) {
+        guard (0...100).contains(percent) else { return }
+        packBatteryPercent = percent
+        updatedAt = now
+    }
+
+    public mutating func recordCharging(_ charging: Bool, at now: Date = Date()) {
+        isCharging = charging
         updatedAt = now
     }
 
@@ -427,6 +441,7 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         if let hrv = hrvRmssdMs { add("whoop_hrv_rmssd_ms", hrv, unit: "ms") }
         if let sdnn = hrvSdnnMs { add("whoop_hrv_sdnn_ms", sdnn, unit: "ms") }
         if let bat = batteryPercent { add("whoop_battery_pct", Double(bat), unit: "%") }
+        if let packBat = packBatteryPercent { add("whoop_pack_battery_pct", Double(packBat), unit: "%") }
         if let motion = peakMotionG { add("whoop_motion_g", motion, unit: "g") }
         if let spo2 = spo2Percent { add("whoop_spo2_pct", spo2, unit: "%") }
         if let temp = skinTempC { add("whoop_skin_temp_c", temp, unit: "C") }

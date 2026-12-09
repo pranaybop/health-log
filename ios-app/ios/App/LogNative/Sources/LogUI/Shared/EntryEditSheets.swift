@@ -64,9 +64,7 @@ struct WeightEditSheet: View {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .confirmationDialog("Delete this weigh-in?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -204,9 +202,7 @@ struct MealEditSheet: View {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .confirmationDialog("Delete this meal?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -277,7 +273,8 @@ struct RemovableEntryRow: View {
                 Image(systemName: "trash")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(LogColor.critInk)
-                    .padding(6)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(busy)

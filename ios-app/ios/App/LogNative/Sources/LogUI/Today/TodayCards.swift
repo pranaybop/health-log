@@ -104,7 +104,9 @@ struct TodayFeelNow: View {
             }
         } else {
             LogCard("Thinking about food?") {
-                TodayLink(effectOpen ? "Close" : "Side effect?") { effectOpen.toggle() }
+                TodayLink(effectOpen ? "Close" : "Side effect?") {
+                    withAnimation(.snappy(duration: 0.25)) { effectOpen.toggle() }
+                }
             } content: {
                 TodayCaption("Tap when it happens. It shows when food noise peaks in your week.")
                 HStack(spacing: 8) {
@@ -124,6 +126,11 @@ struct TodayFeelNow: View {
                                 .padding(.horizontal, 6)
                                 .background(s.v == 3 ? AnyShapeStyle(LogColor.s2.opacity(0.18)) : AnyShapeStyle(LogColor.surface2),
                                             in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous)
+                                        .strokeBorder(s.v == 3 ? LogColor.s2.opacity(0.35) : LogColor.cardBorder.opacity(0.45), lineWidth: 0.75)
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy)
@@ -234,11 +241,13 @@ private struct QuickEffect: View {
                             .foregroundStyle(picked == e ? LogColor.surface : LogColor.ink)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(picked == e ? LogColor.ink : LogColor.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(picked == e ? .isSelected : [])
                 }
             }
+            .sensoryFeedback(.selection, trigger: picked)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Something else").font(.subheadline.weight(.medium)).foregroundStyle(LogColor.ink2)
                 TextField("Or type one", text: $typed)
@@ -266,11 +275,16 @@ private struct QuickEffect: View {
             if let error {
                 Text(error).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.critInk)
             }
-            Button("Save side effect") { submit() }
-                .buttonStyle(.borderedProminent)
-                .tint(LogColor.accent)
-                .font(.body.weight(.semibold))
-                .disabled(busy)
+            Button { submit() } label: {
+                Text("Save side effect")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(LogColor.accent)
+            .disabled(busy)
         }
         .onAppear {
             if TodayDebug.open == "effect" { picked = "Nausea" }
@@ -381,7 +395,16 @@ struct TodayMedSummary: View {
         LogCard("Medication") {
             TodayLink("Details") { TodayTabs.select(1) }
         } content: {
+            let peak = TodayHeroMetrics.drugPeakReference(d: d, current: level, refTime: m.now)
             MedLevel(level: level, detail: "Estimated in your system now, from a half-life model")
+            if level > 0.04, peak > 0 {
+                let share = min(1, level / peak)
+                SegmentedMeterBar(
+                    share: share,
+                    color: LogColor.ringDrug,
+                    valueLabel: "\(Int((share * 100).rounded()))%"
+                )
+            }
             VStack(spacing: 0) {
                 if let last, last.id != nil {
                     Button { editingDose = last } label: {
@@ -409,13 +432,13 @@ struct TodayMedSummary: View {
 
     private func lastText(_ dose: Dose?) -> String {
         guard let dose, let at = dose.takenDate else { return "—" }
-        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.cap(dose.compound ?? "")), \(LogTime.weekdayDate(at))"
+        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.compound(dose.compound ?? "")), \(LogTime.weekdayDate(at))"
     }
 
     private var nextText: String {
         if let plan = Analytics.nextPlanned(m.d) {
             let day = LogTime.noon(plan.plannedOn)
-            let text = "\(MLFmt.cap(plan.compound ?? "")) \(Fmt.num(plan.doseMg, 1)) mg\(plan.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "")"
+            let text = "\(MLFmt.compound(plan.compound ?? "")) \(Fmt.num(plan.doseMg, 1)) mg\(plan.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "")"
             let when = "\(text), \(LogTime.weekdayDate(day)) (\(TodayText.daysWord(LogTime.daysUntil(day, now: m.now))))"
             return Analytics.planIsOverdue(plan, now: m.now) ? "Overdue: \(when)" : when
         }
@@ -447,7 +470,7 @@ struct TodayDayMeds: View {
     private static func doseText(_ dose: Dose) -> String {
         if dose.skipped == true { return "Skipped" }
         let site = dose.site.map { ", \(Sites.label($0))" } ?? ""
-        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.cap(dose.compound ?? ""))\(site)"
+        return "\(Fmt.num(dose.doseMg, 1)) mg \(MLFmt.compound(dose.compound ?? ""))\(site)"
     }
 }
 

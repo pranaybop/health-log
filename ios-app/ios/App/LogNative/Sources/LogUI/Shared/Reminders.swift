@@ -483,7 +483,7 @@ struct CravingTipsRow: View {
                     .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(LogColor.good)
+        .tint(LogColor.accent)
         .accessibilityIdentifier("reminder.cravingTips")
     }
 }

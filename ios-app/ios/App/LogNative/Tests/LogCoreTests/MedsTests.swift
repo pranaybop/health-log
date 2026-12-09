@@ -1,5 +1,6 @@
 import XCTest
 @testable import LogCore
+@testable import LogUI
 
 final class MedsTests: XCTestCase {
     var d: Dashboard { LogCoreTests.dashboard }
@@ -164,5 +165,35 @@ extension MedsTests {
         XCTAssertEqual(DoseStrength.mg(units: 100, concentrationMgPerMl: 20), 20)
         XCTAssertNil(DoseStrength.mg(units: 25, concentrationMgPerMl: nil))
         XCTAssertNil(DoseStrength.units(mg: 2.5, concentrationMgPerMl: 0))
+    }
+
+    func testVialVisualStateAndBiologySection() throws {
+        var active = try XCTUnwrap(d.vials.first)
+        active.compound = "tirzepatide"
+        active.startedOn = "2026-11-20"
+        active.openedAt = "2026-11-20T10:00:00Z"
+        active.totalMg = 10
+        active.remainingMg = 7.5
+        let activeState = VialVisualState.make(vial: active)
+        XCTAssertEqual(activeState.kind, .active)
+        XCTAssertEqual(activeState.fill, 0.75, accuracy: 1e-6)
+
+        var sealed = active
+        sealed.compound = "retatrutide"
+        sealed.startedOn = nil
+        sealed.openedAt = nil
+        sealed.totalMg = 12
+        sealed.remainingMg = 12
+        let sealedState = VialVisualState.make(vial: sealed)
+        XCTAssertEqual(sealedState.kind, .sealed)
+        XCTAssertEqual(sealedState.fill, 1.0, accuracy: 1e-6)
+
+        var empty = active
+        empty.remainingMg = 0
+        let emptyState = VialVisualState.make(vial: empty)
+        XCTAssertEqual(emptyState.kind, .empty)
+        XCTAssertTrue(MLVialsCard.isFinished(empty))
+
+        XCTAssertTrue(TrSection.all.contains { $0.id == "biology" && $0.label == "Biology" })
     }
 }

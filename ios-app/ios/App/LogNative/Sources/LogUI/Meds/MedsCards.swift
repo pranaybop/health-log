@@ -56,7 +56,7 @@ struct MLTitrationCard: View {
 
     private func row(_ s: TitrationStep, prev: Double?, first: Bool) -> some View {
         let d = s.dose
-        let what = d.skipped == true ? "Skipped \(MLFmt.cap(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.cap(d.compound))"
+        let what = d.skipped == true ? "Skipped \(MLFmt.compound(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.compound(d.compound))"
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(d.takenDate.map(MLFmt.day) ?? "—").font(.footnote).foregroundStyle(LogColor.ink2)
@@ -105,7 +105,7 @@ struct MLProtocolCard: View {
         let active = p.status == "active"
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(p.displayName ?? MLFmt.cap(p.compound)).font(.headline).foregroundStyle(LogColor.ink)
+                Text(p.displayName ?? MLFmt.compound(p.compound)).font(.headline).foregroundStyle(LogColor.ink)
                 if let st = p.status, !st.isEmpty { MLBadge(MLFmt.cap(st), active ? .good : .steady) }
             }
             VStack(spacing: 0) {
@@ -124,8 +124,17 @@ struct MLVialsCard: View {
     let data: Dashboard
 
     @Environment(LogStore.self) private var store
-    @State private var adding = false
+    @State private var adding: VialAddRequest?
     @State private var editing: EditingVial?
+    @State private var showAllSealed = false
+    @State private var showFinished = false
+    @State private var selectingSealed = false
+    @State private var selectedSealed: Set<String> = []
+    @State private var pendingBulkDelete: [String] = []
+    @State private var pendingBulkTitle = ""
+    @State private var confirmingBulkDelete = false
+    @State private var deletingBulk = false
+    @State private var bulkMessage: MLMessage?
 
     private struct EditingVial: Identifiable {
         let id: String
@@ -184,66 +193,465 @@ struct MLVialsCard: View {
 
     var body: some View {
         let r = Analytics.vialRunway(data)
+        let allVials = data.vials
+        let activeVials = allVials.filter { !Self.isUnopened($0) && !Self.isFinished($0) }
+        let sealedVials = allVials.filter { Self.isUnopened($0) }
+        let finishedVials = allVials.filter { !Self.isUnopened($0) && Self.isFinished($0) }
+
         Group {
-            if !r.ready {
+            if allVials.isEmpty {
                 LogCard("Vials", accessory: { addButton }) {
-                    EmptyNote("\(r.summary) Add a vial here, or use Start a vial on the Log tab.")
+                    EmptyNote("\(r.summary) Tap Add to log a vial or sealed stock.")
                 }
             } else {
                 let totals = Self.totals(r.items)
-                let groups = Self.groups(r.items)
                 LogCard("Vials", accessory: { addButton }) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
-                        ForEach(Array(totals.enumerated()), id: \.offset) { _, t in
-                            MLTile(label: MLFmt.cap(t.compound), value: "\(MLFmt.auto(t.mg)) mg", detail: Self.totalDetail(t))
-                        }
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(groups.enumerated()), id: \.offset) { i, g in
-                            if i > 0 { MLHairline() }
-                            let title = "\(g.name.isEmpty ? MLFmt.cap(g.compound) : g.name)\(g.vials.count > 1 ? ", \(g.vials.count) vials" : "")"
-                            let editableVials = g.vials.filter { $0.id != nil }
-                            if editableVials.count > 1 {
-                                Menu {
-                                    ForEach(Array(editableVials.enumerated()), id: \.offset) { idx, v in
-                                        let label = (v.label?.isEmpty == false ? v.label! : "\(MLFmt.cap(v.compound)) #\(idx + 1)")
-                                        let exp = v.expiredOn.flatMap { $0.isEmpty ? nil : " · exp \(MLFmt.shortKey($0))" } ?? ""
-                                        Button("\(label)\(exp)") {
-                                            if let id = v.id { editing = EditingVial(id: id, vial: v) }
-                                        }
-                                    }
-                                } label: {
-                                    PropRow(title, Self.groupDetail(g))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Choose a vial in this group to edit")
-                            } else if let first = editableVials.first, let id = first.id {
-                                Button { editing = EditingVial(id: id, vial: first) } label: {
-                                    PropRow(title, Self.groupDetail(g))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Opens this vial to edit it")
-                            } else {
-                                PropRow(title, Self.groupDetail(g))
+                    if !totals.isEmpty {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
+                            ForEach(Array(totals.enumerated()), id: \.offset) { _, t in
+                                compoundSummaryTile(t)
                             }
                         }
                     }
+
+                    // Active / opened vials — full visual cards with liquid fill graphic
+                    if !activeVials.isEmpty {
+                        VStack(spacing: 10) {
+                            ForEach(Array(activeVials.enumerated()), id: \.offset) { _, vial in
+                                activeVialCard(vial)
+                            }
+                        }
+                    }
+
+                    // Sealed stock shelf — horizontal visual vial shelf + expandable individual list
+                    if !sealedVials.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Sealed stock (\(sealedVials.count))")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(LogColor.ink2)
+                                Spacer()
+                                if sealedVials.count > 1 {
+                                    Button(showAllSealed ? "Hide list" : "Manage") {
+                                        withAnimation(.snappy(duration: 0.25)) {
+                                            showAllSealed.toggle()
+                                            if !showAllSealed {
+                                                selectingSealed = false
+                                                selectedSealed.removeAll()
+                                            }
+                                        }
+                                    }
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(LogColor.link)
+                                    .contentShape(Rectangle())
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("meds.vials.manage")
+                                }
+                            }
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(Array(sealedVials.enumerated()), id: \.offset) { _, vial in
+                                        sealedMiniCard(vial)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+
+                            if showAllSealed {
+                                let sealedIds = sealedVials.compactMap(\.id)
+                                let selectedLive = selectedSealed.intersection(sealedIds)
+                                let allSelected = !sealedIds.isEmpty && selectedLive.count == sealedIds.count
+                                VStack(spacing: 0) {
+                                    HStack(spacing: 12) {
+                                        if selectingSealed {
+                                            Button(allSelected ? "Deselect all" : "Select all") {
+                                                if allSelected { selectedSealed.removeAll() }
+                                                else { selectedSealed = Set(sealedIds) }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.link)
+                                            .buttonStyle(.plain)
+                                            .accessibilityIdentifier("meds.vials.selectAll")
+
+                                            Spacer()
+
+                                            Button("Cancel") {
+                                                withAnimation(.snappy(duration: 0.2)) {
+                                                    selectingSealed = false
+                                                    selectedSealed.removeAll()
+                                                }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(LogColor.ink2)
+                                            .buttonStyle(.plain)
+
+                                            Button(role: .destructive) {
+                                                let ids = Array(selectedLive)
+                                                guard !ids.isEmpty else { return }
+                                                pendingBulkDelete = ids
+                                                pendingBulkTitle = ids.count == 1 ? "Delete 1 sealed vial?" : "Delete \(ids.count) sealed vials?"
+                                                confirmingBulkDelete = true
+                                            } label: {
+                                                Text(selectedLive.isEmpty ? "Delete" : "Delete (\(selectedLive.count))")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(selectedLive.isEmpty ? LogColor.ink2 : Color.white)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 5)
+                                                    .background(selectedLive.isEmpty ? LogColor.surface : LogColor.crit, in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(selectedLive.isEmpty || deletingBulk)
+                                            .accessibilityIdentifier("meds.vials.deleteSelected")
+                                        } else {
+                                            Text("Tap a vial to edit or delete")
+                                                .font(.caption)
+                                                .foregroundStyle(LogColor.ink2)
+                                            Spacer()
+                                            if !sealedIds.isEmpty {
+                                                Button("Select") {
+                                                    withAnimation(.snappy(duration: 0.2)) {
+                                                        selectingSealed = true
+                                                        selectedSealed.removeAll()
+                                                    }
+                                                }
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(LogColor.link)
+                                                .buttonStyle(.plain)
+                                                .accessibilityIdentifier("meds.vials.select")
+                                            }
+                                        }
+                                    }
+                                    .padding(.vertical, 8)
+                                    MLHairline()
+                                    ForEach(Array(sealedVials.enumerated()), id: \.offset) { i, vial in
+                                        if i > 0 { MLHairline() }
+                                        individualVialRow(vial, badge: "Sealed", selectable: selectingSealed)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .background(LogColor.surface2.opacity(0.6), in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+                            }
+                        }
+                    }
+
+                    // Finished / empty vials (remaining == 0) — still reachable & editable
+                    if !finishedVials.isEmpty {
+                        let finishedIds = finishedVials.compactMap(\.id)
+                        DisclosureGroup(isExpanded: $showFinished) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(finishedVials.enumerated()), id: \.offset) { i, vial in
+                                    if i > 0 { MLHairline() }
+                                    individualVialRow(vial, badge: "Empty")
+                                }
+                                if finishedIds.count > 1 {
+                                    MLHairline()
+                                    Button(role: .destructive) {
+                                        pendingBulkDelete = finishedIds
+                                        pendingBulkTitle = "Delete all \(finishedIds.count) finished vials?"
+                                        confirmingBulkDelete = true
+                                    } label: {
+                                        Label("Delete all finished", systemImage: "trash")
+                                            .font(.footnote.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 8)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(LogColor.crit)
+                                    .disabled(deletingBulk)
+                                    .accessibilityIdentifier("meds.vials.deleteFinished")
+                                }
+                            }
+                            .padding(.top, 4)
+                        } label: {
+                            Text("Finished vials (\(finishedVials.count))")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(LogColor.ink2)
+                        }
+                        .tint(LogColor.ink2)
+                    }
+
+                    MLMessageView(message: bulkMessage)
+
                     if let until = r.soonest?.until {
                         Caption("At the planned weekly dose, supply lasts until about \(MLFmt.day(until)).")
                     }
                     if let note = Self.runwayNote(data) { Caption(note) }
+                    Caption("Tap any vial to edit, start, or delete it.")
                 }
             }
         }
-        .sheet(isPresented: $adding) { VialEditSheet(vial: nil).environment(store) }
+        .sheet(item: $adding) { VialEditSheet(vial: nil, request: $0).environment(store) }
         .sheet(item: $editing) { VialEditSheet(vial: $0.vial).environment(store) }
+        .confirmationDialog(pendingBulkTitle, isPresented: $confirmingBulkDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { deleteBulk(pendingBulkDelete) }
+        } message: {
+            Text("They are removed from your stock. This cannot be undone.")
+        }
+        .sensoryFeedback(.selection, trigger: showAllSealed)
+    }
+
+    static func isFinished(_ v: Vial) -> Bool {
+        if let rem = v.remainingMg { return rem <= 0.001 }
+        if let remU = v.remainingUnits { return remU <= 0.001 }
+        return false
+    }
+
+    private func compoundSummaryTile(_ t: Total) -> some View {
+        let accent = VialVisualState.color(for: t.compound)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(accent).frame(width: 7, height: 7)
+                Text(MLFmt.compound(t.compound))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(LogColor.ink2)
+                    .lineLimit(1)
+            }
+            Text("\(MLFmt.auto(t.mg)) mg")
+                .font(.logNumber(20, weight: .bold))
+                .foregroundStyle(LogColor.ink)
+            Text(Self.totalDetail(t))
+                .font(.caption)
+                .foregroundStyle(LogColor.ink2)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+    }
+
+    private func activeVialCard(_ vial: Vial) -> some View {
+        let visual = VialVisualState.make(vial: vial)
+        let accent = VialVisualState.color(for: vial.compound)
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
+        let pct = Int((visual.fill * 100).rounded())
+        return Button { openEditor(for: vial) } label: {
+            HStack(spacing: 14) {
+                VialGraphic(state: visual, width: 44, height: 72)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(MLFmt.compound(vial.compound))
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(accent.opacity(0.16), in: Capsule())
+                        Text("\(pct)%")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(LogColor.ink2)
+                    }
+                    Text(title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(LogColor.ink)
+                        .lineLimit(1)
+                    Text(vialSubline(vial))
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(LogColor.surface)
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(4, g.size.width * CGFloat(visual.fill)))
+                        }
+                    }
+                    .frame(height: 5)
+                    .padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(LogColor.ink2)
+            }
+            .padding(12)
+            .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.6), lineWidth: 0.75)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(vial.id == nil)
+        .accessibilityIdentifier("meds.vial.\(vial.id ?? "")")
+        .accessibilityHint("Opens this vial to edit or delete it")
+    }
+
+    private func sealedMiniCard(_ vial: Vial) -> some View {
+        let visual = VialVisualState.make(vial: vial)
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
+        let amt = (vial.remainingMg ?? vial.totalMg).map { "\(MLFmt.auto($0)) mg" } ?? "Sealed"
+        return Button { openEditor(for: vial) } label: {
+            VStack(spacing: 6) {
+                VialGraphic(state: visual, width: 34, height: 56)
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(LogColor.ink)
+                    .lineLimit(1)
+                Text(amt)
+                    .font(.caption2.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(LogColor.ink2)
+            }
+            .frame(width: 84)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 6)
+            .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.55), lineWidth: 0.75)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(vial.id == nil)
+        .accessibilityIdentifier("meds.vial.\(vial.id ?? "")")
+        .accessibilityLabel("\(title), \(amt), sealed")
+        .accessibilityHint("Opens this vial to edit, start, or delete it")
+    }
+
+    private func individualVialRow(_ vial: Vial, badge: String, selectable: Bool = false) -> some View {
+        let visual = VialVisualState.make(vial: vial)
+        let title = (vial.label ?? "").isEmpty ? MLFmt.compound(vial.compound) : vial.label!
+        let isPicked = vial.id.map { selectedSealed.contains($0) } ?? false
+        return Button {
+            if selectable, let id = vial.id {
+                if isPicked { selectedSealed.remove(id) } else { selectedSealed.insert(id) }
+            } else {
+                openEditor(for: vial)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                if selectable {
+                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(isPicked ? LogColor.crit : LogColor.ink2)
+                }
+                VialGraphic(state: visual, width: 22, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LogColor.ink)
+                        .lineLimit(1)
+                    Text(vialSubline(vial))
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(badge)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(LogColor.ink2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(LogColor.surface, in: Capsule())
+                if !selectable {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(vial.id == nil)
+        .accessibilityIdentifier("meds.vial.row.\(vial.id ?? "")")
+        .accessibilityHint(selectable ? "Toggles selection for deletion" : "Opens this vial to edit or delete it")
+    }
+
+    private func deleteBulk(_ ids: [String]) {
+        guard !deletingBulk, !ids.isEmpty else { return }
+        deletingBulk = true
+        bulkMessage = nil
+        Task {
+            var last: MLMessage = MLMessage(ok: true, text: ids.count == 1 ? "Vial deleted." : "\(ids.count) vials deleted.")
+            for start in stride(from: 0, to: ids.count, by: 50) {
+                let chunk = Array(ids[start..<min(start + 50, ids.count)])
+                let m = await MLWrite.send(
+                    store,
+                    "vial_delete",
+                    ["ids": chunk],
+                    success: ids.count == 1 ? "Vial deleted." : "\(ids.count) vials deleted."
+                )
+                last = m
+                if !m.ok { break }
+            }
+            deletingBulk = false
+            withAnimation {
+                if last.ok {
+                    selectingSealed = false
+                    selectedSealed.removeAll()
+                }
+                bulkMessage = last
+            }
+        }
+    }
+
+    private func vialSubline(_ v: Vial) -> String {
+        var bits: [String] = []
+        if Self.isUnopened(v) {
+            if let tot = v.remainingMg ?? v.totalMg { bits.append("\(MLFmt.auto(tot)) mg sealed") }
+        } else if let rem = v.remainingMg {
+            bits.append("\(Fmt.num(rem, 1)) of \(Fmt.num(v.totalMg, 1)) mg left")
+        }
+        if let u = v.remainingUnits, !Self.isUnopened(v) { bits.append("\(Fmt.num(u, 0)) u left") }
+        if let c = v.concentrationMgPerMl, c > 0 { bits.append("\(Fmt.num(c, 1)) mg/mL") }
+        if let e = v.expiredOn, !e.isEmpty { bits.append("exp \(MLFmt.shortKey(e))") }
+        return bits.isEmpty ? MLFmt.compound(v.compound) : bits.joined(separator: " · ")
+    }
+
+    private func openEditor(for vial: Vial) {
+        guard let id = vial.id else { return }
+        editing = EditingVial(id: id, vial: vial)
+    }
+
+    /// The vial to copy for a one-tap restock: the newest sealed one, else the newest of any.
+    private var restockTemplate: Vial? {
+        let withSize = data.vials.filter { $0.totalMg != nil || $0.totalUnits != nil }
+        return withSize.last(where: { Self.isUnopened($0) }) ?? withSize.last
     }
 
     private var addButton: some View {
-        Button { adding = true } label: {
-            Label("Add", systemImage: "plus").font(.footnote.weight(.semibold))
+        Menu {
+            Button {
+                adding = VialAddRequest(mode: .stock)
+            } label: {
+                Label("Sealed stock (one or many)", systemImage: "shippingbox")
+            }
+            Button {
+                adding = VialAddRequest(mode: .live)
+            } label: {
+                Label("Vial already in use", systemImage: "drop.fill")
+            }
+            if let t = restockTemplate {
+                let size = t.totalMg.map { " \(MLFmt.auto($0)) mg" } ?? ""
+                Section("Restock") {
+                    ForEach([10, 5], id: \.self) { n in
+                        Button {
+                            adding = VialAddRequest(mode: .stock, template: t, count: n)
+                        } label: {
+                            Label("\(n) × \(MLFmt.compound(t.compound))\(size)", systemImage: "plus.square.on.square")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label("Add", systemImage: "plus")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LogColor.link)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(LogColor.accentSoft, in: Capsule())
+                .contentShape(Capsule())
         }
-        .accessibilityLabel("Add a vial")
+        .accessibilityLabel("Add vials")
+        .accessibilityIdentifier("meds.vials.add")
     }
 
     static func totalDetail(_ t: Total) -> String {
@@ -316,13 +724,16 @@ struct MLDoseHistoryCard: View {
                             row(d)
                         }
                     }
-                    if all.count > shown.count {
+                    if all.count > Self.firstRows {
                         MLHairline()
-                        Button("Show all \(all.count)") { withAnimation { showAll = true } }
-                            .font(.subheadline.weight(.semibold))
-                            .tint(LogColor.link)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 10)
+                        Button(showAll ? "Show fewer" : "Show all \(all.count)") {
+                            withAnimation(.snappy(duration: 0.25)) { showAll.toggle() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .tint(LogColor.link)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 10)
+                        .contentShape(Rectangle())
                     }
                 }
                 Caption("Tap a dose to change anything about it, or delete it.")
@@ -339,15 +750,21 @@ struct MLDoseHistoryCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(d.skipped == true ? "Skipped" : "\(Fmt.num(d.doseMg, 1)) mg")
-                    Text(MLFmt.cap(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
+                    Text(MLFmt.compound(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(Analytics.siteLabel(d))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if d.id != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LogColor.ink2)
+                }
             }
             .font(.subheadline)
             .foregroundStyle(LogColor.ink)
             .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
         .accessibilityElement(children: .combine)
     }

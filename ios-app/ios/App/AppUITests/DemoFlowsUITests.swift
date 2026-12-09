@@ -159,6 +159,104 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
     }
 
+    func testSwitchingToLogTabFromTodayDoesNotFreeze() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
+        let logTab = app.tabBars.buttons["Log"]
+        waitHittable(logTab)
+        logTab.tap()
+        let field = app.textFields["weigh.weight"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "Log tab did not render after tapping from Today")
+        let medsTab = app.tabBars.buttons["Meds"]
+        waitHittable(medsTab)
+        medsTab.tap()
+        XCTAssertTrue(app.navigationBars["Meds"].waitForExistence(timeout: 8))
+        let trendsTab = app.tabBars.buttons["Trends"]
+        waitHittable(trendsTab)
+        trendsTab.tap()
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 8))
+        logTab.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+    }
+
+    func testAddTenSealedVialsAndAnInUseVialFromMeds() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        let add = app.buttons["meds.vials.add"]
+        for _ in 0..<10 where !(add.exists && add.isHittable) { app.swipeUp() }
+        waitHittable(add).tap()
+        waitHittable(app.buttons["Sealed stock (one or many)"]).tap()
+
+        waitHittable(app.buttons["vial.count.10"]).tap()
+        let save = app.buttons["vial.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Add 10 vials")
+        waitHittable(app.buttons["One more vial"]).tap()
+        XCTAssertEqual(save.label, "Add 11 vials")
+        shot(app, "vials-bulk")
+
+        // Switch to a vial already in use: the batch count goes away and mg left appears.
+        waitHittable(app.segmentedControls["vial.mode"].buttons["In use"]).tap()
+        XCTAssertTrue(app.textFields["vial.remainingMg"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["vial.count.10"].exists)
+        XCTAssertEqual(save.label, "Add in-use vial")
+        shot(app, "vials-live")
+
+        // More peptides are in the compound menu.
+        waitHittable(app.buttons["vial.compound"]).tap()
+        shot(app, "vials-peptides")
+        waitHittable(app.buttons["Cagrilintide"]).tap()
+        XCTAssertTrue(app.staticTexts["Cagrilintide"].waitForExistence(timeout: 5))
+    }
+
+    func testDeleteSingleAndMultipleVialsFromMeds() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        // Open the active vial and confirm the delete action is available with confirmation.
+        let active = app.buttons["meds.vial.v1"]
+        for _ in 0..<10 where !(active.exists && active.isHittable) { app.swipeUp() }
+        waitHittable(active).tap()
+        XCTAssertTrue(app.navigationBars["Edit vial"].waitForExistence(timeout: 8))
+
+        let deleteButton = app.buttons["vial.delete"]
+        for _ in 0..<6 where !(deleteButton.exists && deleteButton.isHittable) { app.swipeUp() }
+        waitHittable(deleteButton)
+        shot(app, "vial-edit-delete")
+        deleteButton.tap()
+        let confirm = app.buttons["Delete"]
+        waitHittable(confirm).tap()
+        let sheetGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == 0"), object: app.navigationBars["Edit vial"])
+        XCTAssertEqual(XCTWaiter().wait(for: [sheetGone], timeout: 8), .completed)
+
+        // Expand sealed stock, select multiple vials, and delete them together.
+        let manage = app.buttons["meds.vials.manage"]
+        for _ in 0..<6 where !(manage.exists && manage.isHittable) { app.swipeUp() }
+        waitHittable(manage).tap()
+        let select = app.buttons["meds.vials.select"]
+        for _ in 0..<4 where !(select.exists && select.isHittable) { app.swipeUp() }
+        waitHittable(select).tap()
+        let rowB = app.buttons["meds.vial.row.v2"]
+        let rowC = app.buttons["meds.vial.row.v3"]
+        for _ in 0..<4 where !(rowB.exists && rowB.isHittable) { app.swipeUp() }
+        waitHittable(rowB).tap()
+        for _ in 0..<2 where !(rowC.exists && rowC.isHittable) { app.swipeUp() }
+        waitHittable(rowC).tap()
+        let bulkDelete = app.buttons["meds.vials.deleteSelected"]
+        for _ in 0..<3 where !(bulkDelete.exists && bulkDelete.isHittable) { app.swipeDown() }
+        waitHittable(bulkDelete)
+        XCTAssertEqual(bulkDelete.label, "Delete (2)")
+        shot(app, "vials-bulk-delete")
+        bulkDelete.tap()
+        waitHittable(app.buttons["Delete"]).tap()
+        let message = app.staticTexts["form.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        XCTAssertEqual(message.label, "2 vials deleted.")
+    }
+
+    /// Saves a screenshot when SHOT_DIR is set (TEST_RUNNER_SHOT_DIR=... on xcodebuild); otherwise does nothing.
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        sleep(1)
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
     private func launch(_ tab: String, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", tab, "-uiTest"] + extra

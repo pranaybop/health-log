@@ -6,12 +6,15 @@ public struct TodayScreen: View {
     @Environment(LogStore.self) private var store
 
     @State private var dayOffset = TodayDebug.dayOffset
-    @State private var forward = true
+    @State private var scrolledOffset: Int? = TodayDebug.dayOffset
+    @State private var windowCenter = TodayDebug.dayOffset
     @State private var editTargets = TodayDebug.open == "targets"
     @State private var targetsMessage: MLMessage?
     @State private var effectOpen = TodayDebug.open == "effect"
     @State private var checkinDay: CheckinDay?
     @State private var monthOpen = false
+    @State private var showAccount = false
+    @State private var showAsk = false
     @State private var toast: ToastItem?
     @State private var busy = false
     @State private var saves = 0
@@ -23,18 +26,37 @@ public struct TodayScreen: View {
 
     public var body: some View {
         let model: TodayModel? = store.dashboard.map { TodayModelCache.model(for: $0, offset: dayOffset, now: now) }
-        ScrollViewReader { proxy in
-            ScreenScaffold(model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today",
-                           subtitle: model.map { LogTime.longDate(LogTime.noon($0.key), now: $0.now) }) {
-                if let model {
-                    content(model)
-                } else {
+        VStack(spacing: 0) {
+            TodayPinnedHeader(
+                dayLabel: model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today",
+                dateText: model.map { LogTime.shortDate(key: $0.key) } ?? LogTime.shortDate(now),
+                isToday: model?.isToday ?? true,
+                statusBadge: headerStatusBadge,
+                displayName: store.dashboard?.profile?.displayName,
+                openMonth: { if model != nil { monthOpen = true } },
+                jumpToday: { if let model { go(to: 0, model) } },
+                openAccount: { showAccount = true }
+            )
+            if let dashboard = store.dashboard, let model {
+                dayPager(dashboard: dashboard, current: model)
+            } else {
+                ScrollView {
                     loading
+                        .padding(.horizontal, LogMetric.gutter)
+                        .padding(.bottom, 24)
                 }
+                .refreshable { await store.refresh(syncHealth: true) }
             }
-            .overlay(alignment: .top) { toastView }
-            .task(id: model != nil) { await debugStart(proxy, model) }
-            .task(id: store.dataTime) { await store.refreshOffice() }
+        }
+        .background(LogColor.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) { toastView.padding(.top, 52) }
+        .task(id: store.dataTime) { await store.refreshOffice() }
+        .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
+        .sheet(isPresented: $showAsk) {
+            if let dashboard = store.dashboard {
+                TodayAskSheet(dashboard: dashboard).environment(store)
+            }
         }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
         .sheet(isPresented: $monthOpen) {
@@ -50,6 +72,13 @@ public struct TodayScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openCheckinReminder() }
     }
 
+    private var headerStatusBadge: TodayPinnedHeader.StatusBadge? {
+        if store.refreshFailed { return .init(text: "Offline", isError: true) }
+        if store.pendingCount > 0 { return .init(text: "\(store.pendingCount) queued", isError: false) }
+        if store.isRefreshing { return .init(text: "Syncing", isError: false) }
+        return nil
+    }
+
     private func openCheckinReminder() {
         guard ReminderRouter.pending == "checkin" else { return }
         ReminderRouter.pending = nil
@@ -59,45 +88,118 @@ public struct TodayScreen: View {
 
     // MARK: Layout
 
-    @ViewBuilder private func content(_ m: TodayModel) -> some View {
-        TodayWeekStrip(key: m.key, today: m.today, earliest: m.earliest, logged: m.loggedDays, now: m.now,
-                       select: { k in go(to: LogTime.dayDiff(k, m.today), m) },
-                       openMonth: { monthOpen = true })
-            .id("week")
-        ZStack(alignment: .top) {
-            dayBody(m)
-                .id(m.key)
-                .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity), removal: .opacity))
+    private func dayPager(dashboard: Dashboard, current: TodayModel) -> some View {
+        let range = TodayPagerWindow.range(minOffset: current.minOffset, selected: windowCenter)
+        let offsets = Array(range)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 16) {
+                ForEach(offsets, id: \.self) { offset in
+                    let pageModel = TodayModelCache.model(for: dashboard, offset: offset, now: now)
+                    dayPage(pageModel)
+                        .containerRelativeFrame(.horizontal)
+                        .id(offset)
+                }
+            }
+            .scrollTargetLayout()
         }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(swipe(m), including: editTargets || effectOpen ? .subviews : .all)
-        .accessibilityAction(named: "Previous day") { go(to: m.offset - 1, m) }
-        .accessibilityAction(named: "Next day") { go(to: m.offset + 1, m) }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $scrolledOffset)
+        .defaultScrollAnchor(TodayDebug.dayOffset == 0 ? .trailing : .center)
+        .background(LogColor.bg)
+        .onChange(of: scrolledOffset) { _, newValue in
+            guard let newOffset = newValue else { return }
+            let clamped = max(current.minOffset, min(0, newOffset))
+            if clamped != dayOffset {
+                dayOffset = clamped
+                editTargets = false
+                targetsMessage = nil
+                toast = nil
+            }
+            if TodayPagerWindow.needsShift(current: range, minOffset: current.minOffset, selected: clamped) {
+                windowCenter = clamped
+            }
+        }
+        .accessibilityAction(named: "Previous day") { go(to: current.offset - 1, current) }
+        .accessibilityAction(named: "Next day") { go(to: current.offset + 1, current) }
     }
 
-    private func dayBody(_ m: TodayModel) -> some View {
-        VStack(alignment: .leading, spacing: LogMetric.stack) {
+    private func dayPage(_ m: TodayModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: LogMetric.stack) {
+                    dayBody(m, scrollTo: { id in
+                        withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
+                    })
+                }
+                .padding(.horizontal, LogMetric.gutter)
+                .padding(.top, 4)
+                .padding(.bottom, 16)
+            }
+            .refreshable { await store.refresh(syncHealth: true) }
+            .task(id: m.offset == dayOffset) {
+                if m.offset == dayOffset {
+                    await debugStart(proxy, m)
+                }
+            }
+        }
+    }
+
+    private func dayBody(_ m: TodayModel, scrollTo: @escaping (String) -> Void) -> some View {
+        let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
+        return VStack(alignment: .leading, spacing: LogMetric.stack) {
+            TodayHeroRings(
+                m: m,
+                readiness: readiness,
+                onTapCalories: { scrollTo("food") },
+                onTapReadiness: {
+                    if readiness != nil {
+                        TrendsRouter.open("body", card: "readiness")
+                    } else {
+                        scrollTo("readiness")
+                    }
+                },
+                onTapSleep: { scrollTo("sleep") },
+                onTapDrug: { TodayTabs.select(1) }
+            )
+            .id("rings")
+
+            TodayDailySummary(m: m, readiness: readiness, updatedAt: store.dataTime) {
+                showAsk = true
+            }
+            .id("summary")
+
+            TodaySectionHeader("Weight")
             TodayHero(m: m).id("hero")
             if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
                 TodayMaintenanceCard(hold: hold).id("maintenance")
             }
-            if let r = ReadinessCache.day(m.key, in: m.d, now: m.now) {
+
+            if let r = readiness {
+                TodaySectionHeader("Recovery & Readiness")
                 TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d, now: m.now), isToday: m.isToday)
                     .id("readiness")
             } else {
                 // Readiness already lists these signals against your normal.
                 let checks = Analytics.offNormal(m.d, on: m.key)
                 if TodayOffNormal.shows(checks) {
+                    TodaySectionHeader("Recovery & Readiness")
                     TodayOffNormal(checks: checks).id("offnormal")
                 }
             }
+
             if m.isToday {
                 TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
             }
+
+            TodaySectionHeader("Nutrition")
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
+            if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
+                UnderEatingCard(low: low).id("undereating")
+            }
+
             if m.isToday {
+                TodaySectionHeader("Office & Habits")
                 TodayHabitsCard(m: m).id("habits")
             }
             if m.isToday, TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key) {
@@ -106,30 +208,34 @@ public struct TodayScreen: View {
             if m.isToday, let office = store.office {
                 TodayOfficeCard(report: office, now: m.now).id("office")
             }
-            if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
-                UnderEatingCard(low: low).id("undereating")
-            }
-            if m.isToday {
-                ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
-                    RegimenCard(status: s, compact: true).id("regimen-\(s.regimen.compound ?? "")")
-                }
-            }
-            if TodayCheckinNudge.shows(m) {
-                TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
-            }
-            if TodayFeelNow.shows(m) {
-                TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
-            }
-            if m.isToday {
-                TodayRemindersPrompt().id("reminders")
-                TodayMedSummary(m: m).id("meds")
-                if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
-                    TodaySwitchReview(r: r).id("switchReview")
-                }
-            } else if TodayDayMeds.shows(m) {
-                TodayDayMeds(m: m).id("meds")
-            }
+
             Group {
+                if m.isToday {
+                    ForEach(Analytics.regimenStatuses(m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
+                        RegimenCard(status: s, compact: true).id("regimen")
+                    }
+                }
+                if TodayCheckinNudge.shows(m) {
+                    TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
+                }
+                if TodayFeelNow.shows(m) {
+                    TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
+                }
+                if m.isToday {
+                    TodayRemindersPrompt().id("reminders")
+                    TodaySectionHeader("Medication")
+                    TodayMedSummary(m: m).id("meds")
+                    if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
+                        TodaySwitchReview(r: r).id("switchReview")
+                    }
+                } else if TodayDayMeds.shows(m) {
+                    TodaySectionHeader("Medication")
+                    TodayDayMeds(m: m).id("meds")
+                }
+            }
+
+            Group {
+                TodaySectionHeader("Health Monitor")
                 TodaySleepCard(m: m).id("sleep")
                 TodayBodyCard(m: m).id("body")
             }
@@ -149,22 +255,21 @@ public struct TodayScreen: View {
     /// Go to a day by its offset from today, kept between the first logged day and today.
     private func go(to offset: Int, _ m: TodayModel) {
         let next = max(m.minOffset, min(0, offset))
-        guard next != m.offset else { return }
-        forward = next > m.offset
+        guard next != dayOffset else { return }
+        let currentRange = TodayPagerWindow.range(minOffset: m.minOffset, selected: windowCenter)
+        let animate = currentRange.contains(next) && abs(next - dayOffset) <= 7
         editTargets = false
         targetsMessage = nil
         toast = nil
-        withAnimation(.snappy(duration: 0.3)) { dayOffset = next }
-    }
-
-    private func swipe(_ m: TodayModel) -> some Gesture {
-        DragGesture(minimumDistance: 30)
-            .onEnded { v in
-                let dx = v.translation.width
-                let dy = v.translation.height
-                guard abs(dx) >= 60, abs(dx) >= abs(dy) * 1.8 else { return }
-                go(to: m.offset + (dx < 0 ? 1 : -1), m)
-            }
+        if TodayPagerWindow.needsShift(current: currentRange, minOffset: m.minOffset, selected: next) {
+            windowCenter = next
+        }
+        dayOffset = next
+        if animate {
+            withAnimation(.snappy(duration: 0.3)) { scrolledOffset = next }
+        } else {
+            scrolledOffset = next
+        }
     }
 
     // MARK: Writes
@@ -268,6 +373,7 @@ public struct TodayScreen: View {
                 }
                 .padding(LogMetric.gutter)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle(day.isToday ? "Today’s check-in" : "Check-in for \(LogTime.shortDate(key: day.key))")
             .navigationBarTitleDisplayMode(.inline)
@@ -294,20 +400,60 @@ public struct TodayScreen: View {
     }
 }
 
-/// Caches TodayModel by payload + dayOffset + minute so UI state changes (toasts, sheets,
-/// toggles) don't re-run smoothing, calorie plan, and logged-day scans on every render.
+/// Caches payload-wide calculations once per dashboard snapshot and caches per-day TodayModels
+/// by offset so adjacent day pages render side-by-side at 120 fps during horizontal swiping.
 @MainActor
 enum TodayModelCache {
     private static var stamp = ""
-    private static var cached: TodayModel?
+    private static var shared: TodayShared?
+    private static var byOffset: [Int: TodayModel] = [:]
 
     static func model(for d: Dashboard, offset: Int, now: Date) -> TodayModel {
-        let key = "\(d.asOf ?? "")|\(d.weights.count)|\(d.meals.count)|\(d.doses.count)|\(d.foodThoughts.count)|\(d.sideEffects.count)|\(d.checkins.count)|\(d.dailyTotals.count)|\(d.goals.count)|\(offset)|\(LogTime.today(now))|\(Int(now.timeIntervalSince1970 / 60))"
-        if key == stamp, let cached { return cached }
-        let m = TodayModel(d, offset: offset, now: now)
-        stamp = key
-        cached = m
+        let key = "\(d.asOf ?? "")|\(d.weights.count)|\(d.meals.count)|\(d.doses.count)|\(d.foodThoughts.count)|\(d.sideEffects.count)|\(d.checkins.count)|\(d.dailyTotals.count)|\(d.goals.count)|\(LogTime.today(now))|\(Int(now.timeIntervalSince1970 / 60))"
+        if key != stamp {
+            stamp = key
+            shared = TodayShared(d, now: now)
+            byOffset.removeAll(keepingCapacity: true)
+        }
+        let s = shared ?? TodayShared(d, now: now)
+        let clamped = max(s.minOffset, min(0, offset))
+        if let hit = byOffset[clamped] { return hit }
+        if byOffset.count >= 48 { byOffset.removeAll(keepingCapacity: true) }
+        let m = TodayModel(shared: s, offset: clamped)
+        byOffset[clamped] = m
         return m
+    }
+}
+
+/// Payload-wide Today metrics computed once per dashboard snapshot and reused across swiped days.
+struct TodayShared {
+    let d: Dashboard
+    let now: Date
+    let today: String
+    let earliest: String
+    let loggedDays: Set<String>
+    let minOffset: Int
+    let points: [WeightPoint]
+    let journey: WeightJourney?
+    let pace: WeightPace?
+    let caloriePlan: CaloriePlan?
+    let targets: TodayTargets
+
+    init(_ d: Dashboard, now: Date) {
+        self.d = d
+        self.now = now
+        let today = LogTime.today(now)
+        self.today = today
+        let earliest = Analytics.earliestDay(d, now: now)
+        self.earliest = earliest
+        self.loggedDays = Analytics.loggedDays(d)
+        self.minOffset = min(0, LogTime.dayDiff(earliest, today))
+        let points = Analytics.smoothWeights(d)
+        self.points = points
+        self.journey = Analytics.journey(d, points: points)
+        self.pace = Analytics.recentPace(points)
+        self.caloriePlan = points.last.flatMap { CaloriePlan.make(d, currentLb: $0.lb, now: now) }
+        self.targets = TodayTargets.current(d)
     }
 }
 
@@ -337,29 +483,29 @@ struct TodayModel {
     var isToday: Bool { key == today }
 
     init(_ d: Dashboard, offset requested: Int, now: Date) {
-        self.d = d
-        self.now = now
-        let today = LogTime.today(now)
-        self.today = today
-        let earliest = Analytics.earliestDay(d, now: now)
-        self.earliest = earliest
-        self.loggedDays = Analytics.loggedDays(d)
-        let minOffset = min(0, LogTime.dayDiff(earliest, today))
-        self.minOffset = minOffset
-        let offset = max(minOffset, min(0, requested))
+        self.init(shared: TodayShared(d, now: now), offset: requested)
+    }
+
+    init(shared s: TodayShared, offset requested: Int) {
+        self.d = s.d
+        self.now = s.now
+        self.today = s.today
+        self.earliest = s.earliest
+        self.loggedDays = s.loggedDays
+        self.minOffset = s.minOffset
+        let offset = max(s.minOffset, min(0, requested))
         self.offset = offset
-        let key = LogTime.shift(today, offset)
+        let key = LogTime.shift(s.today, offset)
         self.key = key
-        let points = Analytics.smoothWeights(d)
-        self.points = points
-        journey = Analytics.journey(d, points: points)
-        pace = Analytics.recentPace(points)
-        caloriePlan = points.last.flatMap { CaloriePlan.make(d, currentLb: $0.lb, now: now) }
-        totals = Analytics.totals(on: key, d)
-        meals = Analytics.meals(on: key, d)
-        targets = TodayTargets.current(d)
-        checkin = d.checkins.first { $0.day == key }
-        thoughts = d.foodThoughts.filter { $0.thoughtDate.map(LogTime.dayKey) == key }
-        effects = d.sideEffects.filter { $0.recordedOn == key }
+        self.points = s.points
+        self.journey = s.journey
+        self.pace = s.pace
+        self.caloriePlan = s.caloriePlan
+        self.targets = s.targets
+        self.totals = Analytics.totals(on: key, s.d)
+        self.meals = Analytics.meals(on: key, s.d)
+        self.checkin = s.d.checkins.first { $0.day == key }
+        self.thoughts = s.d.foodThoughts.filter { $0.thoughtDate.map(LogTime.dayKey) == key }
+        self.effects = s.d.sideEffects.filter { $0.recordedOn == key }
     }
 }

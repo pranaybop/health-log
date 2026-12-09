@@ -30,6 +30,8 @@ public enum Readiness {
         public var z: Double
         public var weight: Double
         public var unit: String
+        /// Optional sensor source label ("Watch", "WHOOP", or "Blended").
+        public var source: String? = nil
     }
 
     public struct Day: Hashable, Sendable, Identifiable {
@@ -94,12 +96,12 @@ public enum Readiness {
         let window = (1...28).map { LogTime.shift(key, -$0) }
         var parts: [Part] = []
 
-        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double)) {
-            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit))
+        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double), source: String? = nil) {
+            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit, source: source))
         }
-        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double) {
+        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double, source: String? = nil) {
             guard let v = value, let r = robustZ(v, base: base, higherIsBetter: up, minSpread: minSpread) else { return }
-            append(id, label, unit, v, r)
+            append(id, label, unit, v, r, source: source)
         }
         let whoopHRV = metricValues(d, "whoop_hrv_rmssd_ms")
         let whoopRHR = metricValues(d, "whoop_min_hr_bpm")
@@ -107,6 +109,7 @@ public enum Readiness {
         let whoopTempF = metricValues(d, "whoop_skin_temp_c").mapValues { $0 * 9.0 / 5.0 + 32.0 }
         let whoopSpO2 = metricValues(d, "whoop_spo2_pct")
         let whoopResp = metricValues(d, "whoop_resp_rate")
+        let pref = LogPreferences.shared.sensorPriority
 
         // Apple Watch and WHOOP measure different things (SDNN vs RMSSD, resting vs minimum heart
         // rate, wrist vs skin temperature), so each is scored against its own 28-day normal and the
@@ -121,9 +124,14 @@ public enum Readiness {
             let a = score(apple)
             let w = score { whoop[$0] }
             switch (a, w) {
-            case let (a?, w?): append(id, label, unit, a.v, (z: (a.r.z + w.r.z) / 2, median: a.r.median))
-            case let (a?, nil): append(id, label, unit, a.v, a.r)
-            case let (nil, w?): append(id, label, unit, w.v, w.r)
+            case let (a?, w?):
+                switch pref {
+                case .autoBlend: append(id, label, unit, a.v, (z: (a.r.z + w.r.z) / 2, median: a.r.median), source: "Watch + WHOOP")
+                case .watchFirst: append(id, label, unit, a.v, a.r, source: "Watch")
+                case .whoopFirst: append(id, label, unit, w.v, w.r, source: "WHOOP")
+                }
+            case let (a?, nil): append(id, label, unit, a.v, a.r, source: "Watch")
+            case let (nil, w?): append(id, label, unit, w.v, w.r, source: "WHOOP")
             case (nil, nil): break
             }
         }
@@ -140,7 +148,7 @@ public enum Readiness {
             guard let a = deep[day], let b = rem[day] else { return nil }
             return a + b
         }
-        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20)
+        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20, source: "Watch")
 
         let wrist = metricValues(d, "wrist_temp_f")
         addSensors("temp", "Wrist temp", "°F", { wrist[$0] }, whoopTempF, up: false, minSpread: 0.3)

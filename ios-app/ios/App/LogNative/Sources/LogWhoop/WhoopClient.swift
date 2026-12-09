@@ -267,13 +267,26 @@ public final class WhoopClient {
                     self.state = .connected
                 }
 
-                // Read standard 180F/2A19 battery level and 180D/2A37 HR fallback on the bonded peripheral.
+                // Read standard 180F/2A19 battery level, charging state + pack %, and 180D/2A37 HR fallback.
                 self.batteryReader.start(
                     peripheralId: device.id,
                     onBattery: { [weak self] pct in
                         guard let self else { return }
                         self.rollDayIfNeeded()
                         self.summary.recordBattery(pct)
+                        self.hasUnsyncedChanges = true
+                        self.persistSummary()
+                    },
+                    onCharging: { [weak self] charging in
+                        guard let self else { return }
+                        self.rollDayIfNeeded()
+                        self.summary.recordCharging(charging)
+                        self.persistSummary()
+                    },
+                    onPackBattery: { [weak self] pct in
+                        guard let self else { return }
+                        self.rollDayIfNeeded()
+                        self.summary.recordPackBattery(pct)
                         self.hasUnsyncedChanges = true
                         self.persistSummary()
                     },
