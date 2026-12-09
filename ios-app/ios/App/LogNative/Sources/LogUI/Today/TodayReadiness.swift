@@ -8,8 +8,8 @@ enum ReadinessCache {
     private static var stamp = ""
     private static var byKey: [String: Readiness.Day] = [:]
 
-    private static func fill(_ d: Dashboard) {
-        let today = LogTime.today()
+    private static func fill(_ d: Dashboard, now: Date) {
+        let today = LogTime.today(now)
         let points = d.healthMetrics.reduce(0) { $0 + $1.value.count }
         let s = "\(d.asOf ?? "")|\(d.dailyHealth.count)|\(d.workouts.count)|\(d.weights.count)|\(d.doses.count)|\(points)|\(today)"
         guard s != stamp else { return }
@@ -18,14 +18,14 @@ enum ReadinessCache {
         for day in Readiness.history(d, now: LogTime.noon(today), days: 90) { byKey[day.key] = day }
     }
 
-    static func day(_ key: String, in d: Dashboard) -> Readiness.Day? {
-        fill(d)
+    static func day(_ key: String, in d: Dashboard, now: Date = Date()) -> Readiness.Day? {
+        fill(d, now: now)
         return byKey[key]
     }
 
     /// The 7 days ending on `key` that have a score.
-    static func week(ending key: String, in d: Dashboard) -> [Readiness.Day] {
-        fill(d)
+    static func week(ending key: String, in d: Dashboard, now: Date = Date()) -> [Readiness.Day] {
+        fill(d, now: now)
         return (0..<7).reversed().compactMap { byKey[LogTime.shift(key, -$0)] }
     }
 }
@@ -84,6 +84,11 @@ struct TodayReadiness: View {
                 .font(.subheadline)
                 .foregroundStyle(LogColor.ink2)
                 .fixedSize(horizontal: false, vertical: true)
+            SegmentedMeterBar(
+                share: day.score / 10,
+                color: Self.tone(day.score),
+                valueLabel: "\(Int((day.score * 10).rounded()))%"
+            )
             if week.count >= 2 { WeekStrip(days: week, selected: day.key) }
         }
         .accessibilityElement(children: .combine)
@@ -148,8 +153,16 @@ private struct SignalMeter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(part.label).font(.caption.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                if let src = part.source, src == "WHOOP" || src == "Blended" {
+                    Text(src)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(LogColor.accent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(LogColor.accent.opacity(0.12), in: Capsule())
+                }
                 Spacer(minLength: 4)
                 Text(value).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(LogColor.ink)
             }

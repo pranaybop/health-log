@@ -24,15 +24,20 @@ struct MLWorkoutForm: View {
     ]
 
     private var recentManual: [Workout] {
-        (store.dashboard?.workouts ?? [])
-            .filter { $0.source == "manual" && $0.id != nil }
-            .sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }
-            .prefix(3)
-            .map { $0 }
+        var top: [(Date, Workout)] = []
+        for w in store.dashboard?.workouts ?? [] where w.source == "manual" && w.id != nil {
+            let at = w.startedDate ?? .distantPast
+            if top.count < 3 || at > top[top.count - 1].0 {
+                let idx = top.firstIndex { at > $0.0 } ?? top.count
+                top.insert((at, w), at: idx)
+                if top.count > 3 { top.removeLast() }
+            }
+        }
+        return top.map(\.1)
     }
 
     var body: some View {
-        MLFold("Workout", hint: "Strength or cardio when Watch wasn’t worn", open: $open) {
+        MLFold("Workout", hint: "Strength or cardio when Watch wasn’t worn", icon: "figure.strengthtraining.traditional", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Activity") {
                     Picker("Activity", selection: $activity) {
@@ -69,7 +74,8 @@ struct MLWorkoutForm: View {
                                     Image(systemName: "trash")
                                         .font(.footnote.weight(.semibold))
                                         .foregroundStyle(LogColor.critInk)
-                                        .padding(6)
+                                        .frame(width: 36, height: 36)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(busy)

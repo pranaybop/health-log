@@ -65,7 +65,7 @@ final class LogHealthTests: XCTestCase {
 
 
     func testDailyTotals() {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         XCTAssertEqual(batch.days.count, 2)
         var dayA = HealthDayRow(day: a)
         dayA.steps = 9124
@@ -90,7 +90,7 @@ final class LogHealthTests: XCTestCase {
     }
 
     func testMetrics() {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         let expected: [String: (Double, String)] = [
             "\(b)|sleep_deep_min": (180, "min"), "\(b)|sleep_rem_min": (30, "min"), "\(b)|sleep_core_min": (260, "min"),
             "\(b)|sleep_awake_min": (60, "min"), "\(b)|sleep_bedtime_hour": (22.67, "h"), "\(b)|sleep_wake_hour": (7, "h"),
@@ -142,7 +142,7 @@ final class LogHealthTests: XCTestCase {
     }
 
     func testWeighInsAndBody() {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         XCTAssertEqual(batch.weights.map(\.measuredAt), ["2026-11-10T14:00:00.000Z", "2026-11-24T14:00:00.000Z"])
         XCTAssertEqual(batch.weights.map(\.weightLb), [198.4, 257.2])
         XCTAssertEqual(batch.body.map(\.metric), ["body_fat_pct", "body_fat_pct", "lean_mass_lb"])
@@ -151,8 +151,24 @@ final class LogHealthTests: XCTestCase {
         XCTAssertEqual(batch.body.map(\.value), [25, 36.8, 162.6])
     }
 
+    func testRepeatedWeighInsCollapseToOnePerDay() {
+        // A scale app re-writes the same weigh-in to Health on every sync, stamped at the sync time.
+        var w = HealthWindowSamples()
+        w.weights = [
+            s(b, 20.5, 20.5, 116.665, "mirror", unit: "kilogram"),
+            s(b, 8, 8, 116.665, "scale", unit: "kilogram"),
+            s(b, 21.2, 21.2, 116.665, "mirror", unit: "kilogram"),
+            s(b, 19, 19, 117.5, "scale", unit: "kilogram"), // a real second weigh-in, different weight
+            s(a, 21.2, 21.2, 116.665, "mirror", unit: "kilogram"), // same weight, another day
+        ]
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: false)
+        XCTAssertEqual(batch.weights.map(\.weightLb), [257.2, 257.2, 259.0])
+        XCTAssertEqual(batch.weights.map(\.measuredAt),
+                       [HealthAggregate.iso(at(a, 21.2)), "2026-11-24T14:00:00.000Z", HealthAggregate.iso(at(b, 19))])
+    }
+
     func testWorkouts() {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         XCTAssertEqual(batch.workouts.count, 2)
         let run = batch.workouts[0]
         XCTAssertEqual(run.startedAt, "2026-11-23T13:00:00.000Z")
@@ -172,9 +188,9 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(hiit.indoor)
     }
 
-    func testBloodPressureReadIncludesCorrelation() {
+    func testBloodPressureReadOmitsDisallowedCorrelation() {
         let types = HealthKitReader.readTypes(core: false)
-        XCTAssertTrue(types.contains(HKCorrelationType(.bloodPressure)))
+        XCTAssertFalse(types.contains(HKCorrelationType(.bloodPressure)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureSystolic)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureDiastolic)))
         XCTAssertFalse(HealthKitReader.readTypes(core: true).contains(HKCorrelationType(.bloodPressure)))
@@ -207,7 +223,7 @@ final class LogHealthTests: XCTestCase {
             w.sleep = [s(a, -2, 6, 480, "watch", state: "asleep"), s(b, 1, 5, 240, "watch", state: "asleep")]
             return w
         }()
-        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true, today: b)
         XCTAssertEqual(batch.days.map(\.sleepHours), [8, 4])
         // No stages or in-bed recorded; only bedtime/wake hours are emitted.
         XCTAssertEqual(
@@ -225,7 +241,7 @@ final class LogHealthTests: XCTestCase {
         w.carbs = [b: HealthDayStat(sum: 5)]
         w.fat = [b: HealthDayStat(sum: 3)]
         w.fiber = [b: HealthDayStat(sum: 3)]
-        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(w, startKey: a, endKey: b, includeDays: true, today: b)
         let got = Dictionary(batch.metrics.map { ("\($0.day)|\($0.metric)", $0.value) }, uniquingKeysWith: { _, x in x })
         XCTAssertEqual(got["\(b)|dietary_kcal"], 160)
         XCTAssertEqual(got["\(b)|dietary_protein_g"], 30)
@@ -235,6 +251,19 @@ final class LogHealthTests: XCTestCase {
         // The day with no food calories is reset to 0, and its stray protein isn't sent.
         XCTAssertEqual(got["\(a)|dietary_kcal"], 0)
         XCTAssertNil(got["\(a)|dietary_protein_g"])
+    }
+
+    /// A 30-day sync walks back in 10-day chunks: an older chunk must not zero the end of its
+    /// window (days 10-16 and 20-26 back), only the 7 days ending today.
+    func testOlderChunkDoesNotZeroFoodDays() {
+        var w = HealthWindowSamples()
+        w.dietary = ["2026-11-14": HealthDayStat(sum: 1200)]
+        let batch = HealthAggregate.collect(w, startKey: "2026-11-11", endKey: "2026-11-20", includeDays: true, today: "2026-12-06")
+        let zeros = batch.metrics.filter { $0.metric == "dietary_kcal" && $0.value == 0 }
+        XCTAssertTrue(zeros.isEmpty, "zeroed \(zeros.map(\.day))")
+        let recent = HealthAggregate.collect(w, startKey: "2026-11-11", endKey: "2026-11-20", includeDays: true, today: "2026-11-20")
+        let recentZeros = Set(recent.metrics.filter { $0.metric == "dietary_kcal" && $0.value == 0 }.map(\.day))
+        XCTAssertEqual(recentZeros, ["2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"])
     }
 
     func testRoundsLikeJavaScript() {
@@ -272,7 +301,7 @@ final class LogHealthTests: XCTestCase {
     // MARK: Payloads
 
     func testRequestsAndChunks() {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         let reqs = HealthPayload.requests(for: batch)
         XCTAssertEqual(reqs.map(\.action), ["health_sync", "health_sync", "health_sync", "health_sync", "health_metrics"])
         XCTAssertEqual(reqs.map { Array($0.payload.keys) }, [["days"], ["weights"], ["body"], ["workouts"], ["metrics"]])
@@ -287,7 +316,7 @@ final class LogHealthTests: XCTestCase {
     }
 
     func testJSONNumbersMatchTheWeb() throws {
-        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true)
+        let batch = HealthAggregate.collect(window(), startKey: a, endKey: b, includeDays: true, today: b)
         let reqs = HealthPayload.requests(for: batch)
         func text(_ i: Int) throws -> String {
             let data = try JSONSerialization.data(withJSONObject: ["action": reqs[i].action, "payload": reqs[i].payload], options: [.sortedKeys])
@@ -435,8 +464,8 @@ final class LogHealthTests: XCTestCase {
         let status = HealthSyncStatus(defaults: defaults)
         XCTAssertEqual(status.statusLine, "Not synced yet")
         XCTAssertFalse(status.hasBackfillRecord)
-        // The first catch-up on this phone takes 30 days.
-        XCTAssertEqual(status.beginSync(.catchUp, days: 2), 30)
+        // First launch catches up on recent days; the 30-day sync is manual.
+        XCTAssertEqual(status.beginSync(.catchUp, days: 2), 2)
         XCTAssertNil(status.beginSync(.manual, days: 30)) // one at a time
         var r = HealthSyncResult()
         r.days = 2

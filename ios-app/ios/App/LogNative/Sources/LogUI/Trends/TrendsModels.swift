@@ -26,7 +26,8 @@ struct TrSection: Identifiable, Hashable {
     var id: String
     var label: String
     static let all = [
-        TrSection(id: "summary", label: "Summary"), TrSection(id: "ask", label: "Ask"), TrSection(id: "weight", label: "Weight"), TrSection(id: "food", label: "Food"),
+        TrSection(id: "summary", label: "Summary"), TrSection(id: "biology", label: "Biology"),
+        TrSection(id: "ask", label: "Ask"), TrSection(id: "weight", label: "Weight"), TrSection(id: "food", label: "Food"),
         TrSection(id: "meds", label: "Meds"), TrSection(id: "body", label: "Body"), TrSection(id: "training", label: "Training"),
         TrSection(id: "more", label: "More"),
     ]
@@ -341,12 +342,10 @@ struct TrBodyModel {
 struct TrTrainingModel {
     var steps: (days: [TrendsCalc.Column], average: Double, count: Int)?
     var workouts: [Workout]
-    var workoutCount: Int
 
     init(_ d: Dashboard, now: Date) {
         steps = TrendsCalc.steps(d, now: now)
-        workouts = Array(d.workouts.prefix(8))
-        workoutCount = (d.workoutCount ?? 0) > 0 ? d.workoutCount! : d.workouts.count
+        workouts = d.workouts
     }
 }
 

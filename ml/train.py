@@ -21,6 +21,7 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
@@ -38,7 +39,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from ml.data_loader import load_from_file, load_from_postgres
-from ml.features import build_features
+from ml.features import build_features, slice_recent_days
 
 HRV_FEATURES = [
     "hrv_ms",
@@ -61,7 +62,6 @@ HRV_FEATURES = [
     "is_weekend",
     "temp_mean_f",
     "pressure_delta_24h_hpa",
-    "meeting_minutes",
     "est_serum_mg",
 ]
 
@@ -83,8 +83,6 @@ SLEEP_CRASH_FEATURES = [
     "is_thu_fri",
     "temp_mean_f",
     "pressure_delta_24h_hpa",
-    "meeting_minutes",
-    "late_meeting_minutes",
     "est_serum_mg",
 ]
 
@@ -109,6 +107,60 @@ WEIGHT_DELTA_FEATURES = [
 ]
 
 
+class DropAllNaNColumns(BaseEstimator, TransformerMixin):
+    """Drop feature columns that are entirely NaN in the training fold.
+
+    Prevents SimpleImputer from fabricating 0.0 for columns that are unpopulated
+    in early chronological folds and avoids global pre-CV feature selection leakage.
+    """
+
+    def __init__(self, min_non_null: int = 1) -> None:
+        self.min_non_null = min_non_null
+
+    def fit(self, X: pd.DataFrame | np.ndarray, y: Any = None) -> "DropAllNaNColumns":
+        if isinstance(X, pd.DataFrame):
+            self.is_dataframe_ = True
+            self.input_columns_ = list(X.columns)
+            counts = X.notna().sum(axis=0).to_numpy()
+            self.keep_mask_ = counts >= self.min_non_null
+            self.keep_columns_ = [
+                c for c, keep in zip(self.input_columns_, self.keep_mask_) if keep
+            ]
+        else:
+            self.is_dataframe_ = False
+            arr = np.asarray(X, dtype=float)
+            counts = np.sum(~np.isnan(arr), axis=0)
+            self.keep_mask_ = counts >= self.min_non_null
+            self.keep_columns_ = []
+        if not np.any(self.keep_mask_):
+            raise ValueError("All feature columns are NaN in training fold.")
+        self.keep_indices_ = np.flatnonzero(self.keep_mask_)
+        return self
+
+    def transform(self, X: pd.DataFrame | np.ndarray) -> pd.DataFrame | np.ndarray:
+        if isinstance(X, pd.DataFrame):
+            if self.is_dataframe_ and self.keep_columns_:
+                return X[self.keep_columns_]
+            return X.iloc[:, self.keep_indices_]
+        arr = np.asarray(X, dtype=float)
+        return arr[:, self.keep_indices_]
+
+
+def _purge_train_indices(
+    days: pd.Series,
+    train_idx: np.ndarray,
+    test_idx: np.ndarray,
+    horizon: int = 1,
+) -> np.ndarray:
+    """Purge training rows whose target date (day + horizon) overlaps the test fold."""
+    if len(train_idx) == 0 or len(test_idx) == 0:
+        return train_idx
+    test_start_day = days.iloc[test_idx[0]]
+    cutoff = test_start_day - pd.Timedelta(days=max(1, int(horizon)))
+    train_days = days.iloc[train_idx]
+    return train_idx[(train_days <= cutoff).to_numpy()]
+
+
 def _usable_features(df: pd.DataFrame, candidates: list[str], min_non_null_ratio: float = 0.05) -> list[str]:
     """Keep features that have enough non-null observations to be informative."""
     usable = []
@@ -125,10 +177,11 @@ def _eval_regression_task(
     candidate_features: list[str],
     persistence_col: str | None = None,
     n_splits: int = 5,
+    horizon: int = 1,
 ) -> dict[str, Any]:
     sub = df.dropna(subset=[target_col]).copy()
-    features = _usable_features(sub, candidate_features)
-    if len(sub) < 40 or not features:
+    features = [c for c in candidate_features if c in sub.columns]
+    if len(sub) < 40 or not features or not sub[features].notna().any().any():
         return {"skipped": True, "reason": f"insufficient rows ({len(sub)}) or features"}
 
     X = sub[features]
@@ -140,12 +193,13 @@ def _eval_regression_task(
     models = {
         "dummy_mean": Pipeline([("model", DummyRegressor(strategy="mean"))]),
         "ridge_linear": Pipeline([
-            ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
+            ("drop_all_nan", DropAllNaNColumns()),
+            ("imputer", SimpleImputer(strategy="median")),
             ("scaler", StandardScaler()),
             ("model", Ridge(alpha=10.0)),
         ]),
         "hist_gbr": Pipeline([
-            ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
+            ("drop_all_nan", DropAllNaNColumns()),
             ("model", HistGradientBoostingRegressor(
                 max_iter=150,
                 max_depth=3,
@@ -164,13 +218,21 @@ def _eval_regression_task(
     last_fold: tuple[pd.DataFrame, np.ndarray, pd.DataFrame, np.ndarray] | None = None
 
     for train_idx, test_idx in tscv.split(X):
-        X_tr, X_te = X.iloc[train_idx], X.iloc[test_idx]
-        y_tr, y_te = y[train_idx], y[test_idx]
+        purged_train_idx = _purge_train_indices(sub["day"], train_idx, test_idx, horizon=horizon)
+        if len(purged_train_idx) < 10:
+            continue
+
+        X_tr, X_te = X.iloc[purged_train_idx], X.iloc[test_idx]
+        y_tr, y_te = y[purged_train_idx], y[test_idx]
+        if not X_tr.notna().any().any():
+            continue
+
         last_fold = (X_tr, y_tr, X_te, y_te)
 
         for name, est in models.items():
-            est.fit(X_tr, y_tr)
-            preds = est.predict(X_te)
+            fold_est = clone(est)
+            fold_est.fit(X_tr, y_tr)
+            preds = fold_est.predict(X_te)
             cv_scores[name].append({
                 "mae": float(mean_absolute_error(y_te, preds)),
                 "rmse": float(np.sqrt(mean_squared_error(y_te, preds))),
@@ -185,6 +247,9 @@ def _eval_regression_task(
                 "r2": float(r2_score(y_te, p_preds)),
             })
 
+    if not cv_scores["dummy_mean"]:
+        return {"skipped": True, "reason": "no valid chronological fold after horizon purging"}
+
     summary = {
         name: {
             "mae": round(float(np.mean([f["mae"] for f in folds])), 3),
@@ -192,20 +257,28 @@ def _eval_regression_task(
             "r2": round(float(np.mean([f["r2"] for f in folds])), 3),
         }
         for name, folds in cv_scores.items()
+        if folds
     }
 
-    # Best model by MAE
+    # Best model by MAE; only select a real model if it strictly beats dummy_mean
     trainable = {k: v for k, v in summary.items() if k in models}
-    best_name = min(trainable, key=lambda k: trainable[k]["mae"])
-    best_est = models[best_name]
+    non_dummy = {k: v for k, v in trainable.items() if k != "dummy_mean"}
+    best_non_dummy = min(non_dummy, key=lambda k: non_dummy[k]["mae"])
+    if non_dummy[best_non_dummy]["mae"] < trainable["dummy_mean"]["mae"]:
+        best_name = best_non_dummy
+        beats_baseline = True
+    else:
+        best_name = "dummy_mean"
+        beats_baseline = False
 
     # Out-of-sample permutation importance on the most recent chronological test fold
     top_features: list[dict[str, Any]] = []
     if last_fold is not None:
         X_tr, y_tr, X_te, y_te = last_fold
-        best_est.fit(X_tr, y_tr)
+        perm_est = clone(models[best_name])
+        perm_est.fit(X_tr, y_tr)
         perm = permutation_importance(
-            best_est, X_te, y_te, n_repeats=15, random_state=42, scoring="neg_mean_absolute_error"
+            perm_est, X_te, y_te, n_repeats=15, random_state=42, scoring="neg_mean_absolute_error"
         )
         order = np.argsort(perm.importances_mean)[::-1][:8]
         for idx in order:
@@ -214,17 +287,25 @@ def _eval_regression_task(
                 "importance_mae": round(float(perm.importances_mean[idx]), 4),
             })
 
-    # Refit best model on all available rows for persistence
+    # Refit CV-selected model on all available rows with identical hyperparameters
+    best_est = clone(models[best_name])
     best_est.fit(X, y)
+    if "drop_all_nan" in best_est.named_steps:
+        active_features = list(best_est.named_steps["drop_all_nan"].keep_columns_)
+    else:
+        active_features = [c for c in features if X[c].notna().any()]
 
     return {
         "skipped": False,
         "rows": int(len(sub)),
+        "horizon_days": int(horizon),
         "date_range": [str(sub["day"].iloc[0].date()), str(sub["day"].iloc[-1].date())],
-        "splits": splits,
-        "features": features,
+        "splits": len(cv_scores[best_name]),
+        "features": active_features,
+        "model_features": features,
         "metrics_cv": summary,
         "best_model": best_name,
+        "beats_baseline": beats_baseline,
         "top_features": top_features,
         "fitted_model": best_est,
     }
@@ -235,10 +316,11 @@ def _eval_classification_task(
     target_col: str,
     candidate_features: list[str],
     n_splits: int = 5,
+    horizon: int = 1,
 ) -> dict[str, Any]:
     sub = df.dropna(subset=[target_col]).copy()
-    features = _usable_features(sub, candidate_features)
-    if len(sub) < 40 or not features or sub[target_col].nunique() < 2:
+    features = [c for c in candidate_features if c in sub.columns]
+    if len(sub) < 40 or not features or sub[target_col].nunique() < 2 or not sub[features].notna().any().any():
         return {"skipped": True, "reason": f"insufficient rows ({len(sub)}) or single class"}
 
     X = sub[features]
@@ -250,18 +332,20 @@ def _eval_classification_task(
     models = {
         "dummy_prior": Pipeline([("model", DummyClassifier(strategy="most_frequent"))]),
         "logistic_linear": Pipeline([
-            ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
+            ("drop_all_nan", DropAllNaNColumns()),
+            ("imputer", SimpleImputer(strategy="median")),
             ("scaler", StandardScaler()),
             ("model", LogisticRegression(C=0.5, class_weight="balanced", max_iter=500)),
         ]),
         "hist_gbc": Pipeline([
-            ("imputer", SimpleImputer(strategy="median", keep_empty_features=True)),
+            ("drop_all_nan", DropAllNaNColumns()),
             ("model", HistGradientBoostingClassifier(
                 max_iter=150,
                 max_depth=3,
                 learning_rate=0.05,
                 min_samples_leaf=15,
                 l2_regularization=1.0,
+                class_weight="balanced",
                 random_state=42,
             )),
         ]),
@@ -271,15 +355,23 @@ def _eval_classification_task(
     last_fold: tuple[pd.DataFrame, np.ndarray, pd.DataFrame, np.ndarray] | None = None
 
     for train_idx, test_idx in tscv.split(X):
-        X_tr, X_te = X.iloc[train_idx], X.iloc[test_idx]
-        y_tr, y_te = y[train_idx], y[test_idx]
+        purged_train_idx = _purge_train_indices(sub["day"], train_idx, test_idx, horizon=horizon)
+        if len(purged_train_idx) < 10:
+            continue
+
+        X_tr, X_te = X.iloc[purged_train_idx], X.iloc[test_idx]
+        y_tr, y_te = y[purged_train_idx], y[test_idx]
         if len(np.unique(y_tr)) < 2 or len(np.unique(y_te)) < 2:
             continue
+        if not X_tr.notna().any().any():
+            continue
+
         last_fold = (X_tr, y_tr, X_te, y_te)
         for name, est in models.items():
-            est.fit(X_tr, y_tr)
-            preds = est.predict(X_te)
-            proba = est.predict_proba(X_te)[:, 1]
+            fold_est = clone(est)
+            fold_est.fit(X_tr, y_tr)
+            preds = fold_est.predict(X_te)
+            proba = fold_est.predict_proba(X_te)[:, 1]
             cv_scores[name].append({
                 "roc_auc": float(roc_auc_score(y_te, proba)),
                 "accuracy": float(accuracy_score(y_te, preds)),
@@ -297,15 +389,22 @@ def _eval_classification_task(
         if folds
     }
 
-    best_name = max(summary, key=lambda k: summary[k]["roc_auc"])
-    best_est = models[best_name]
+    non_dummy = {k: v for k, v in summary.items() if k != "dummy_prior"}
+    best_non_dummy = max(non_dummy, key=lambda k: non_dummy[k]["roc_auc"])
+    if non_dummy[best_non_dummy]["roc_auc"] > summary["dummy_prior"]["roc_auc"]:
+        best_name = best_non_dummy
+        beats_baseline = True
+    else:
+        best_name = "dummy_prior"
+        beats_baseline = False
 
     top_features: list[dict[str, Any]] = []
     if last_fold is not None:
         X_tr, y_tr, X_te, y_te = last_fold
-        best_est.fit(X_tr, y_tr)
+        perm_est = clone(models[best_name])
+        perm_est.fit(X_tr, y_tr)
         perm = permutation_importance(
-            best_est, X_te, y_te, n_repeats=15, random_state=42, scoring="roc_auc"
+            perm_est, X_te, y_te, n_repeats=15, random_state=42, scoring="roc_auc"
         )
         order = np.argsort(perm.importances_mean)[::-1][:8]
         for idx in order:
@@ -314,50 +413,73 @@ def _eval_classification_task(
                 "importance_auc": round(float(perm.importances_mean[idx]), 4),
             })
 
+    best_est = clone(models[best_name])
     best_est.fit(X, y)
+    if "drop_all_nan" in best_est.named_steps:
+        active_features = list(best_est.named_steps["drop_all_nan"].keep_columns_)
+    else:
+        active_features = [c for c in features if X[c].notna().any()]
 
     return {
         "skipped": False,
         "rows": int(len(sub)),
+        "horizon_days": int(horizon),
         "positive_rate": round(float(y.mean()), 3),
         "date_range": [str(sub["day"].iloc[0].date()), str(sub["day"].iloc[-1].date())],
         "splits": len(cv_scores[best_name]),
-        "features": features,
+        "features": active_features,
+        "model_features": features,
         "metrics_cv": summary,
         "best_model": best_name,
+        "beats_baseline": beats_baseline,
         "top_features": top_features,
         "fitted_model": best_est,
     }
 
 
-def run_training(raw_df: pd.DataFrame, out_dir: Path | None = None) -> dict[str, Any]:
+def run_training(
+    raw_df: pd.DataFrame,
+    out_dir: Path | None = None,
+    days: int | None = None,
+) -> dict[str, Any]:
     """Run all 3 leakage-free ML tasks and optionally persist fitted models + report."""
-    feat_df = build_features(raw_df)
+    feat_df = slice_recent_days(build_features(raw_df), days)
 
     results = {
         "next_day_hrv": _eval_regression_task(
-            feat_df, "target_next_day_hrv", HRV_FEATURES, persistence_col="hrv_ms"
+            feat_df, "target_next_day_hrv", HRV_FEATURES, persistence_col="hrv_ms", horizon=1
         ),
         "sleep_crash_next_day": _eval_classification_task(
-            feat_df, "target_sleep_crash_next_day", SLEEP_CRASH_FEATURES
+            feat_df, "target_sleep_crash_next_day", SLEEP_CRASH_FEATURES, horizon=1
         ),
         "weight_delta_7d": _eval_regression_task(
-            feat_df, "target_weight_delta_7d", WEIGHT_DELTA_FEATURES
+            feat_df, "target_weight_delta_7d", WEIGHT_DELTA_FEATURES, horizon=7
         ),
     }
 
     clean_report: dict[str, Any] = {}
+    fitted_models: dict[str, dict[str, Any]] = {}
     for task_name, res in results.items():
         model = res.pop("fitted_model", None)
+        model_features = res.pop("model_features", None)
         clean_report[task_name] = res
-        if out_dir is not None and model is not None:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            joblib.dump(model, out_dir / f"{task_name}.joblib")
+        if model is not None:
+            fitted_models[task_name] = {
+                "model": model,
+                "features": model_features or res.get("features", []),
+                "active_features": res.get("features", []),
+                "best_model": res.get("best_model"),
+                "beats_baseline": bool(res.get("beats_baseline", False)),
+            }
+            if out_dir is not None:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                joblib.dump(model, out_dir / f"{task_name}.joblib")
 
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "report.json").write_text(json.dumps(clean_report, indent=2), encoding="utf-8")
 
+    clean_report["_fitted_models"] = fitted_models
     return clean_report
 
 
@@ -365,15 +487,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Train leakage-free personal health ML models.")
     ap.add_argument("--input", type=str, default=None, help="Path to CSV or JSON export of log.ml_daily_features")
     ap.add_argument("--out-dir", type=str, default="ml/artifacts", help="Directory to save models and report.json")
-    ap.add_argument("--days", type=int, default=None, help="Optional: limit to most recent N days")
+    ap.add_argument("--days", type=int, default=None, help="Optional: limit to most recent N calendar days after feature warmup")
     args = ap.parse_args()
 
     raw_df = load_from_file(args.input) if args.input else load_from_postgres()
-    if args.days:
-        raw_df = raw_df.tail(args.days).reset_index(drop=True)
-
-    report = run_training(raw_df, out_dir=Path(args.out_dir))
-    print(json.dumps(report, indent=2))
+    report = run_training(raw_df, out_dir=Path(args.out_dir), days=args.days)
+    printable = {k: v for k, v in report.items() if k != "_fitted_models"}
+    print(json.dumps(printable, indent=2))
 
 
 if __name__ == "__main__":

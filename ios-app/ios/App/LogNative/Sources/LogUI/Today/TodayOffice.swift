@@ -9,18 +9,20 @@ struct TodayOfficeCard: View {
     let now: Date
 
     var body: some View {
-        LogCard("Office, home and gym") {
-            PlaceSection(place: .office, visits: report.visits, now: now)
-                .id("place-office")
-            Rectangle().fill(LogColor.hairline).frame(height: 1)
-            PlaceSection(place: .home, visits: report.home, now: now)
-                .id("place-home")
-            Rectangle().fill(LogColor.hairline).frame(height: 1)
-            PlaceSection(place: .gym, visits: report.gym, now: now)
-                .id("place-gym")
-            TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home and the gym have no target. Central time; a visit past midnight is split between the two days.")
+        if LogPreferences.shared.showTodayOffice {
+            LogCard("Office, home and gym") {
+                PlaceSection(place: .office, visits: report.visits, now: now)
+                    .id("place-office")
+                Rectangle().fill(LogColor.hairline).frame(height: 1)
+                PlaceSection(place: .home, visits: report.home, now: now)
+                    .id("place-home")
+                Rectangle().fill(LogColor.hairline).frame(height: 1)
+                PlaceSection(place: .gym, visits: report.gym, now: now)
+                    .id("place-gym")
+                TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home and the gym have no target. Central time; a visit past midnight is split between the two days.")
+            }
+            .accessibilityIdentifier("today.office")
         }
-        .accessibilityIdentifier("today.office")
     }
 }
 

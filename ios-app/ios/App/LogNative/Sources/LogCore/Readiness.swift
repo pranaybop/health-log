@@ -30,6 +30,8 @@ public enum Readiness {
         public var z: Double
         public var weight: Double
         public var unit: String
+        /// Optional sensor source label ("Watch", "WHOOP", or "Blended").
+        public var source: String? = nil
     }
 
     public struct Day: Hashable, Sendable, Identifiable {
@@ -94,12 +96,12 @@ public enum Readiness {
         let window = (1...28).map { LogTime.shift(key, -$0) }
         var parts: [Part] = []
 
-        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double)) {
-            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit))
+        func append(_ id: String, _ label: String, _ unit: String, _ v: Double, _ r: (z: Double, median: Double), source: String? = nil) {
+            parts.append(Part(id: id, label: label, value: v, normal: r.median, z: r.z, weight: weights[id] ?? 0, unit: unit, source: source))
         }
-        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double) {
+        func addValue(_ id: String, _ label: String, _ unit: String, _ value: Double?, _ base: [Double], up: Bool, minSpread: Double, source: String? = nil) {
             guard let v = value, let r = robustZ(v, base: base, higherIsBetter: up, minSpread: minSpread) else { return }
-            append(id, label, unit, v, r)
+            append(id, label, unit, v, r, source: source)
         }
         let whoopHRV = metricValues(d, "whoop_hrv_rmssd_ms")
         let whoopRHR = metricValues(d, "whoop_min_hr_bpm")
@@ -107,22 +109,37 @@ public enum Readiness {
         let whoopTempF = metricValues(d, "whoop_skin_temp_c").mapValues { $0 * 9.0 / 5.0 + 32.0 }
         let whoopSpO2 = metricValues(d, "whoop_spo2_pct")
         let whoopResp = metricValues(d, "whoop_resp_rate")
+        let pref = LogPreferences.shared.sensorPriority
 
-        func blendedHRV(_ day: String) -> Double? {
-            switch (h[day]?.hrvMs, whoopHRV[day]) {
-            case let (a?, b?): return (a + b) / 2.0
-            case let (a?, nil): return a
-            case let (nil, b?): return b
-            case (nil, nil): return nil
+        // Apple Watch and WHOOP measure different things (SDNN vs RMSSD, resting vs minimum heart
+        // rate, wrist vs skin temperature), so each is scored against its own 28-day normal and the
+        // scores are averaged. The value shown is Apple Health's when it has one.
+        func addSensors(_ id: String, _ label: String, _ unit: String, _ apple: (String) -> Double?,
+                        _ whoop: [String: Double], up: Bool, minSpread: Double) {
+            func score(_ series: (String) -> Double?) -> (v: Double, r: (z: Double, median: Double))? {
+                guard let v = series(key),
+                      let r = robustZ(v, base: window.compactMap(series), higherIsBetter: up, minSpread: minSpread) else { return nil }
+                return (v, r)
+            }
+            let a = score(apple)
+            let w = score { whoop[$0] }
+            switch (a, w) {
+            case let (a?, w?):
+                switch pref {
+                case .autoBlend: append(id, label, unit, a.v, (z: (a.r.z + w.r.z) / 2, median: a.r.median), source: "Watch + WHOOP")
+                case .watchFirst: append(id, label, unit, a.v, a.r, source: "Watch")
+                case .whoopFirst: append(id, label, unit, w.v, w.r, source: "WHOOP")
+                }
+            case let (a?, nil): append(id, label, unit, a.v, a.r, source: "Watch")
+            case let (nil, w?): append(id, label, unit, w.v, w.r, source: "WHOOP")
+            case (nil, nil): break
             }
         }
-        func enrichedRHR(_ day: String) -> Double? { h[day]?.restingHr ?? whoopRHR[day] }
-        func enrichedSleep(_ day: String) -> Double? { h[day]?.sleepHours ?? whoopSleep[day] }
 
-        addValue("hrv", "HRV", "ms", blendedHRV(key), window.compactMap(blendedHRV), up: true, minSpread: 3)
-        addValue("rhr", "Resting HR", "bpm", enrichedRHR(key), window.compactMap(enrichedRHR), up: false, minSpread: 1.5)
+        addSensors("hrv", "HRV", "ms", { h[$0]?.hrvMs }, whoopHRV, up: true, minSpread: 3)
+        addSensors("rhr", "Resting HR", "bpm", { h[$0]?.restingHr }, whoopRHR, up: false, minSpread: 1.5)
         guard !parts.isEmpty else { return nil }
-        addValue("sleep", "Sleep", "h", enrichedSleep(key), window.compactMap(enrichedSleep), up: true, minSpread: 0.4)
+        addSensors("sleep", "Sleep", "h", { h[$0]?.sleepHours }, whoopSleep, up: true, minSpread: 0.4)
 
         // Deep + REM, in minutes. Both stages have to be stored; a missing one is not a zero.
         let deep = metricValues(d, "sleep_deep_min")
@@ -131,17 +148,14 @@ public enum Readiness {
             guard let a = deep[day], let b = rem[day] else { return nil }
             return a + b
         }
-        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20)
+        addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20, source: "Watch")
 
         let wrist = metricValues(d, "wrist_temp_f")
-        func enrichedTemp(_ day: String) -> Double? { wrist[day] ?? whoopTempF[day] }
-        addValue("temp", "Wrist temp", "°F", enrichedTemp(key), window.compactMap(enrichedTemp), up: false, minSpread: 0.3)
+        addSensors("temp", "Wrist temp", "°F", { wrist[$0] }, whoopTempF, up: false, minSpread: 0.3)
         let breathing = metricValues(d, "respiratory_rate")
-        func enrichedResp(_ day: String) -> Double? { breathing[day] ?? whoopResp[day] }
-        addValue("resp", "Breathing", "/min", enrichedResp(key), window.compactMap(enrichedResp), up: false, minSpread: 0.5)
+        addSensors("resp", "Breathing", "/min", { breathing[$0] }, whoopResp, up: false, minSpread: 0.5)
         let oxygen = metricValues(d, "spo2_avg")
-        func enrichedSpO2(_ day: String) -> Double? { oxygen[day] ?? whoopSpO2[day] }
-        addValue("spo2", "Blood oxygen", "%", enrichedSpO2(key), window.compactMap(enrichedSpO2), up: true, minSpread: 0.8)
+        addSensors("spo2", "Blood oxygen", "%", { oxygen[$0] }, whoopSpO2, up: true, minSpread: 0.8)
 
         // Load: average of the 3 days before this one vs the 4 weeks before; more = less ready.
         let acute = (1...3).map { loads[LogTime.shift(key, -$0)] ?? 0 }.reduce(0, +) / 3

@@ -22,8 +22,14 @@ public struct TrendsScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Trends") {
-                TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
-                    .id("trends-top")
+                Group {
+                    if LogPreferences.shared.focusedTrends {
+                        TrFocusedSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                    } else {
+                        TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                    }
+                }
+                .id("trends-top")
                 if let d = store.dashboard {
                     if active == "summary", !d.hasTrendRecords {
                         ContentUnavailableView("No trends yet", systemImage: "chart.xyaxis.line",
@@ -86,6 +92,8 @@ public struct TrendsScreen: View {
             savedSection = id
         }
         switch active {
+        case "biology":
+            TrBiologySectionView(dashboard: d, now: now)
         case "weight":
             TrWeightSectionView(m: cache.get("weight", stamp: stamp) {
                 TrWeightSection(weight: TrWeightModel(d, now: now), stall: TrendsCalc.stallCheck(d, now: now), body: TrendsCalc.bodyComp(d))
@@ -103,9 +111,7 @@ public struct TrendsScreen: View {
         case "more":
             TrMoreSectionView(m: cache.get("more", stamp: stamp) { TrMoreModel(d, now: now) }, dashboard: d, targets: targets)
         default:
-            if let pred = d.mlPrediction {
-                TrForecastCard(prediction: pred)
-            }
+            TrForecastCard(prediction: d.mlPrediction)
             TrSummarySectionView(m: cache.get("summary", stamp: stamp) {
                 TrSummaryModel(tiles: TrendsCalc.summary(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein),
                                weight: TrWeightModel(d, now: now))
@@ -134,19 +140,26 @@ struct TrSectionPicker: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(TrSection.all) { s in
+                        let on = s.id == active
                         Button { onPick(s.id) } label: {
                             Text(s.label)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(s.id == active ? Color.white : LogColor.ink)
+                                .foregroundStyle(on ? Color.white : LogColor.ink)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(s.id == active ? LogColor.accent : LogColor.surface, in: Capsule())
+                                .background(on ? LogColor.accent : LogColor.surface, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(on ? Color.clear : LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+                                )
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .id("chip-\(s.id)")
-                        .accessibilityAddTraits(s.id == active ? [.isSelected] : [])
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
                     }
                 }
+                .animation(.snappy(duration: 0.2), value: active)
                 .padding(.vertical, 2)
             }
             .scrollClipDisabled()

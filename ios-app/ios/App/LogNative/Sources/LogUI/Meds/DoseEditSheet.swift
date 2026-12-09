@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 /// Fix a dose that was logged wrong, or remove it. Dosing history opens it.
@@ -59,7 +60,7 @@ struct DoseEditSheet: View {
                             Toggle(isOn: $skipped) {
                                 Text("Mark as skipped").foregroundStyle(LogColor.ink)
                             }
-                            .tint(LogColor.good)
+                            .tint(LogColor.accent)
                             MLField("Injection site") {
                                 MLChips(options: siteOptions, value: $site, grid: true)
                             }
@@ -87,12 +88,17 @@ struct DoseEditSheet: View {
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(LogColor.bg.ignoresSafeArea())
             .navigationTitle("Edit dose")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .confirmationDialog("Delete this dose?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -111,14 +117,16 @@ struct DoseEditSheet: View {
             withAnimation { message = MLMessage(ok: false, text: "Enter a dose in mg, or mark the shot as skipped.") }
             return
         }
-        var payload: [String: Any] = ["id": id, "compound": compound, "skipped": skipped]
+        var payload: [String: Any] = [
+            "id": id,
+            "compound": compound,
+            "skipped": skipped,
+            "units": MLNum.text(units),
+            "site": site,
+            "notes": notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            "taken_at": MLTime.iso(min(takenAt, Date())),
+        ]
         if !skipped { payload["dose_mg"] = doseText }
-        let u = MLNum.text(units)
-        if !u.isEmpty { payload["units"] = u }
-        if !site.isEmpty { payload["site"] = site }
-        let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !n.isEmpty { payload["notes"] = n }
-        payload["taken_at"] = MLTime.iso(min(takenAt, Date()))
         busy = true
         message = nil
         Task {

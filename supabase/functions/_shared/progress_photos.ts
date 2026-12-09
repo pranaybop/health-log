@@ -8,8 +8,14 @@ import type { Admin } from "./auth.ts";
 
 export const PROGRESS_BUCKET = "progress-photos";
 const SIGNED_SECONDS = 60 * 60 * 12;
-export const PATH_RE =
+
+// New uploads are user-scoped (`<uuid>/YYYY/MM/<uuid>.jpg`). Legacy owner uploads
+// (`YYYY/MM/<uuid>.jpg`) remain readable and updatable only for rows already owned by that user.
+export const SCOPED_PATH_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{4}\/[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+export const LEGACY_PATH_RE =
   /^[0-9]{4}\/[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+export const PATH_RE = new RegExp(`(?:${SCOPED_PATH_RE.source}|${LEGACY_PATH_RE.source})`);
 
 export function isProgressPhotoAction(action: string): boolean {
   return action === "progress_photo_sign" ||
@@ -32,6 +38,16 @@ function absoluteSigned(url: string, supabaseUrl: string): string {
   if (url.startsWith("/storage/v1")) return base + url;
   if (url.startsWith("/object/")) return base + "/storage/v1" + url;
   return base + (url.startsWith("/") ? url : `/${url}`);
+}
+
+async function resolveStorageUserId(admin: Admin, user: string | null): Promise<string | null> {
+  if (user) return user.toLowerCase();
+  const { data, error } = await admin.rpc("log_resolve_user_id", { p_user: null });
+  if (error || typeof data !== "string" || !data) {
+    console.error("log_resolve_user_id", error?.message);
+    return null;
+  }
+  return data.toLowerCase();
 }
 
 async function objectExists(admin: Admin, path: string): Promise<boolean> {
@@ -68,13 +84,17 @@ export async function handleProgressPhoto(
   timeZone = "America/Chicago",
 ): Promise<Record<string, unknown>> {
   if (action === "progress_photo_sign") {
+    const uid = await resolveStorageUserId(admin, user);
+    if (!uid) {
+      return { ok: false, error: "sign_failed" };
+    }
     const takenRaw = typeof payload.taken_at === "string" ? payload.taken_at : "";
     const taken = takenRaw ? new Date(takenRaw) : new Date();
     const when = Number.isNaN(taken.getTime()) ? new Date() : taken;
     let day: string;
     try { day = localDay(when, timeZone); } catch { day = localDay(when, "America/Chicago"); }
     const [year, month] = day.split("-");
-    const path = `${year}/${month}/${crypto.randomUUID()}.jpg`;
+    const path = `${uid}/${year}/${month}/${crypto.randomUUID()}.jpg`;
     const { data, error } = await admin.storage
       .from(PROGRESS_BUCKET)
       .createSignedUploadUrl(path, { upsert: false });
@@ -96,6 +116,12 @@ export async function handleProgressPhoto(
     if (!PATH_RE.test(path)) {
       return { ok: false, error: "invalid_path", field: "path" };
     }
+    if (SCOPED_PATH_RE.test(path)) {
+      const uid = await resolveStorageUserId(admin, user);
+      if (!uid || !path.startsWith(`${uid}/`)) {
+        return { ok: false, error: "invalid_path", field: "path" };
+      }
+    }
     if (!await objectReady(admin, path)) {
       return { ok: false, error: "upload_missing", field: "path" };
     }
@@ -110,6 +136,24 @@ export async function handleProgressPhoto(
     return (data ?? { ok: false, error: "empty_result" }) as Record<string, unknown>;
   }
 
+  // Delete: look up the user's owned path first and delete Storage bytes before removing the DB row
+  // so a transient Storage failure cannot orphan private photo bytes.
+  const lookup = await admin.rpc("log_progress_photo_lookup_for", {
+    p_user: user,
+    p_payload: payload,
+  });
+  if (!lookup.error && lookup.data && typeof lookup.data === "object") {
+    const info = lookup.data as { ok?: boolean; found?: boolean; storage_path?: string; error?: string };
+    if (info.ok === false) return info as Record<string, unknown>;
+    if (info.found && typeof info.storage_path === "string" && info.storage_path) {
+      const removed = await admin.storage.from(PROGRESS_BUCKET).remove([info.storage_path]);
+      if (removed.error && !/not\s*found|404/i.test(removed.error.message ?? "")) {
+        console.error("progress_photo_remove", removed.error.message);
+        return { ok: false, error: "storage_delete_failed" };
+      }
+    }
+  }
+
   const { data, error } = await admin.rpc("log_progress_photo_delete_for", {
     p_user: user,
     p_payload: payload,
@@ -120,7 +164,8 @@ export async function handleProgressPhoto(
   }
   const result = (data ?? { ok: false, error: "empty_result" }) as Record<string, unknown>;
   const storagePath = result.storage_path;
-  if (result.ok && typeof storagePath === "string" && storagePath) {
+  // Fallback removal if lookup RPC wasn't present on an older DB.
+  if (lookup.error && result.ok && typeof storagePath === "string" && storagePath) {
     const removed = await admin.storage.from(PROGRESS_BUCKET).remove([storagePath]);
     if (removed.error) console.error("progress_photo_remove", removed.error.message);
   }
@@ -150,9 +195,9 @@ export async function attachProgressPhotos(admin: Admin, payload: unknown, user:
       console.error("progress_photo_urls", signed.error?.message);
       continue;
     }
-    signed.data.forEach((row, index) => {
-      if (row.signedUrl) urls.set(chunk[index], row.signedUrl);
-    });
+    for (const { path, signedUrl } of signed.data) {
+      if (path && signedUrl) urls.set(path, signedUrl);
+    }
   }
   body.progress_photos = photos.map((p) => {
     const path = typeof p.storage_path === "string" ? p.storage_path : "";

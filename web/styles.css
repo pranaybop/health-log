@@ -162,10 +162,7 @@ h2.card-title, .drawer-header .card-title { color: var(--ink); font: 620 clamp(1
 .progress-track { margin: 12px 0 8px; }
 .progress-fill, .cycle-bar-fill { height: 100%; display: block; background: var(--accent); border-radius: inherit; }
 .cycle-bar-track { display: inline-block; width: 52px; margin-right: 6px; vertical-align: middle; }
-.preset-row, .preset-buttons, .controls-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
-.preset-row { margin-bottom: 14px; }
-.mobile-preset { display: none; }
-#view-deepdive .controls-row { padding: 12px; background: var(--inset); border-radius: 9px; }
+.controls-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
 #view-weight .grid-4 > .card:first-child, #view-nutrition .grid-4 > .card:first-child { background: var(--inset); }
 #view-health .metric-chip-grid { grid-template-columns: repeat(auto-fit,minmax(123px,1fr)); }
 .chart-wrap { width: 100%; position: relative; }
@@ -176,12 +173,10 @@ h2.card-title, .drawer-header .card-title { color: var(--ink); font: 620 clamp(1
 .legend-item, .tt-name { display: inline-flex; align-items: center; gap: 6px; }
 .legend-swatch { width: 8px; height: 8px; flex: none; border-radius: 2px; }
 .chart-hint { font-size: 11px; }
-.chart-note { color: var(--muted); font-size: 13px; margin: 13px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
 .chart-tooltip { position: fixed; z-index: 100; pointer-events: none; min-width: 165px; max-width: 95vw; background: var(--selected); border: 1px solid var(--control-border); color: var(--ink); border-radius: 9px; padding: 11px 13px; font-size: 12px; box-shadow: 0 7px 24px #00000088; }
 .tt-date, .tt-val { font-weight: 650; }
 .tt-row { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; }
 .tt-foot { color: var(--ink); font-size: 10px; margin-top: 6px; }
-.paired-days { margin-top: 9px; }
 .paired-days summary, .day-link { cursor: pointer; color: var(--ink); font-weight: 600; font-size: 13px; }
 .paired-days .table-wrap { max-height: 300px; margin-top: 10px; }
 .day-link { background: none; border: 0; padding: 3px 0; }
@@ -214,6 +209,66 @@ tr.clickable-row:hover { background: var(--hover); }
 .lightbox img { max-width: 92vw; max-height: 82vh; border-radius: 9px; }
 .lightbox-close { position: absolute; top: 20px; right: 20px; }
 body:has(.day-drawer:not(.hidden),.lightbox:not(.hidden)) { overflow: hidden; }
+/* Deep Dive keeps the two scales beside the readings they describe. */
+.dive-comparison.card { padding: 0; }
+.dive-head, .dive-trends, .dive-relationship, .paired-days { padding: clamp(16px, 2.1vw, 30px); }
+.dive-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-block: 17px; border-bottom: 1px solid var(--line); }
+.dive-head h2 { margin: 0; font-size: clamp(20px, 2vw, 27px); font-weight: 580; line-height: 1.15; letter-spacing: -.045em; }
+.dive-meta { margin: 4px 0 0; color: var(--muted); font: 11px/1.5 var(--mono); }
+.dive-head .seg-btn { min-height: 35px; }
+.dive-workspace { display: grid; grid-template-columns: minmax(0, 2.65fr) minmax(210px, 1fr); }
+.dive-trends { min-width: 0; padding-bottom: 0; }
+.dive-readings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-bottom: 14px; }
+.dive-reading + .dive-reading { border-left: 1px solid var(--line); padding-left: clamp(14px, 2vw, 28px); }
+.dive-series-name { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 13px; font-weight: 550; }
+.series-key { width: 17px; flex: none; border-top: 3px solid var(--series); }
+.series-key.right { border-top-style: dashed; }
+.dive-number, .correlation-value { font-size: clamp(30px, 3.3vw, 48px); font-weight: 490; line-height: 1.15; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+.dive-number { margin-top: 4px; }
+.dive-number small, .correlation-value small { margin-left: 5px; color: var(--muted); font: 12px/1.5 var(--mono); letter-spacing: 0; }
+.dive-chart-note { margin: 8px 0 14px; font-size: 12px; color: var(--muted); }
+.dive-settings { border-bottom: 1px solid var(--line); margin: -8px 0 16px; }
+.dive-settings summary, .paired-days summary { display: flex; align-items: center; gap: 8px; list-style: none; min-height: 46px; font-size: 13px; font-weight: 580; }
+.dive-settings summary::-webkit-details-marker, .paired-days summary::-webkit-details-marker { display: none; }
+.dive-settings summary::after, .paired-days summary::after { content: ""; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: -3px 3px 0 auto; }
+.dive-settings[open] summary::after, .paired-days[open] summary::after { transform: rotate(225deg); }
+.dive-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px,100%),1fr)); gap: 10px; padding: 0 0 16px; }
+.dive-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.dive-fields select { width: 100%; min-width: 0; color: var(--ink); }
+.dive-relationship { background: linear-gradient(140deg, #2b2930, #232225 76%); border-left: 1px solid var(--line); }
+.dive-relationship h3 { margin: 0 0 9px; font-size: 15px; font-weight: 570; }
+.correlation-value { color: #d5c8df; }
+.dive-relationship p { margin: 5px 0 15px; color: var(--ink); font-size: 13px; max-width: 35ch; }
+.relationship-plot { margin: 0 0 12px; color: #c6b8d3; }
+.relationship-plot svg { display: block; width: 100%; max-height: 115px; }
+.relationship-plot figcaption, .relationship-plot div { font: 10px/1.4 var(--mono); color: var(--muted); }
+.relationship-plot div { text-align: right; }
+.paired-days { margin: 0; border-top: 1px solid var(--line); padding-block: 0; }
+.paired-days[open] { padding-bottom: 16px; }
+.paired-days summary span { color: var(--muted); font: 11px var(--mono); }
+.paired-days .day-link { text-decoration: underline; text-decoration-color: var(--control-border); text-underline-offset: 3px; }
+.dive-support .metric-chip-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.dive-support .metric-chip-val { font-size: clamp(18px,2vw,25px); }
+.dive-support .cycle-bar-track { width: 28px; }
+@media (max-width: 1050px) {
+  .dive-workspace { grid-template-columns: minmax(0,1fr); }
+  .dive-relationship { display: grid; grid-template-columns: minmax(0,1fr) minmax(105px,32%); column-gap: 15px; border: 0; border-top: 1px solid var(--line); }
+  .dive-relationship > * { grid-column: 1; }
+  .dive-relationship h3 { margin-bottom: 4px; }
+  .dive-relationship p { margin-bottom: 5px; }
+  .relationship-plot { grid-column: 2; grid-row: 1 / 5; align-self: center; margin: 0; }
+  .dive-support { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 660px) {
+  .dive-head { gap: 8px; padding-block: 13px; }
+  .dive-head h2 { font-size: 18px; }
+  .dive-head .seg-group { gap: 0; }
+  .dive-head .seg-btn { padding-inline: 7px; min-height: 38px; }
+  .dive-readings { gap: 10px; }
+  .dive-fields { grid-template-columns: minmax(0,1fr); }
+  .dive-support .cycle-bar-track { display: none; }
+  .dive-support :is(td,th) { padding-inline: 4px; }
+}
 @media (min-width: 851px) and (max-width: 1120px) {
   :root { --rail: 180px; }
   .stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -251,13 +306,7 @@ body:has(.day-drawer:not(.hidden),.lightbox:not(.hidden)) { overflow: hidden; }
   .card-header { margin-bottom: 12px; }
   .control-input, .control-select, .date-input, .auth-form input { font-size: 16px; }
   .controls-row .control-select { flex: 1 1 190px; }
-  .preset-buttons { display: none; }
-  .mobile-preset { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; color: var(--muted); font-size: 12px; }
-  .mobile-preset select { max-width: 66%; }
 
-  #view-deepdive .controls-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 8px; }
-  #view-deepdive .controls-row select { min-width: 0; width: 100%; padding: 7px 4px; }
-  #view-deepdive .seg-group { grid-column: span 2; justify-self: start; }
   .chart-hint { display: none; }
   .metric-chip { padding: 10px; }
   .drawer-body { padding: 12px; }

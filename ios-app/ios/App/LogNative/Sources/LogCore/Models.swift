@@ -206,6 +206,24 @@ public struct ProtocolRow: Codable, Hashable, Sendable {
 /// A planned weekly dose (log.dose_plan). Planned only; what was taken is in `doses`.
 public struct DosePlanRow: Codable, Hashable, Sendable {
     public var plannedOn: String
+    public var scheduledAt: String?
+    public var scheduledUntil: String?
+    private static func instant(_ timestamp: String?) -> Date? {
+        guard let timestamp else { return nil }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+            ?? (try? Date.ISO8601FormatStyle().parse(timestamp))
+    }
+    public var slotStart: Date? { Self.instant(scheduledAt) }
+    public var slotEnd: Date? {
+        guard let start = slotStart, let end = Self.instant(scheduledUntil), end > start else { return nil }
+        return end
+    }
+
+    public func isUpcoming(at now: Date) -> Bool {
+        if let end = slotEnd ?? slotStart { return end >= now }
+        return plannedOn >= LogTime.today(now)
+    }
+
     @Flex public var week: Double?
     public var compound: String?
     @Flex public var doseMg: Double?
