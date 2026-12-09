@@ -268,7 +268,8 @@ extension Analytics {
     // MARK: Switch
 
     public static func protocolRow(_ d: Dashboard, _ compound: String) -> ProtocolRow? {
-        d.protocols.first { ($0.compound ?? "").lowercased() == compound }
+        let target = compound.lowercased()
+        return d.protocols.first { ($0.compound ?? "").lowercased() == target }
     }
 
     public static func firstRetaDose(_ d: Dashboard) -> Dose? {
@@ -279,16 +280,21 @@ extension Analytics {
     // MARK: Vials
 
     public static func vialRunway(_ d: Dashboard, now: Date = Date()) -> VialRunway {
-        guard !d.vials.isEmpty else {
+        let today = LogTime.today(now)
+        let activeVials = d.vials.filter { v in
+            if let exp = v.expiredOn, exp.count >= 10, String(exp.prefix(10)) < today { return false }
+            return true
+        }
+        guard !activeVials.isEmpty else {
             return VialRunway(ready: false, summary: "Add a vial to see inventory and supply runway.", items: [], soonest: nil)
         }
-        let items: [VialItem] = d.vials.map { (v: Vial) -> VialItem in
+        let items: [VialItem] = activeVials.map { (v: Vial) -> VialItem in
             let week = rateWeek(d, for: v.compound, now: now)
             let weeklyMg = week?.mg
             let weeklyUnits = week?.units
             var weeks: Double?
-            if let w = weeklyMg, w != 0, let rem = v.remainingMg { weeks = rem / w }
-            else if let w = weeklyUnits, w != 0, let rem = v.remainingUnits { weeks = rem / w }
+            if let w = weeklyMg, w > 0, let rem = v.remainingMg { weeks = rem / w }
+            else if let w = weeklyUnits, w > 0, let rem = v.remainingUnits { weeks = rem / w }
             let until = weeks.map { now.addingTimeInterval($0 * 7 * 86400) }
             return VialItem(vial: v, weeks: weeks, until: until)
         }
@@ -300,7 +306,8 @@ extension Analytics {
         let r = vialRunway(d, now: now)
         let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil, weeklyMg: nil, weeklyUnits: nil)
         guard r.ready else { return none }
-        let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == compound }
+        let target = compound.lowercased()
+        let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == target }
         guard !items.isEmpty else { return none }
         let week = rateWeek(d, for: compound, now: now)
         let weeklyMg = week?.mg
@@ -312,8 +319,8 @@ extension Analytics {
             if let u = i.vial.remainingUnits ?? i.vial.totalUnits { units += u; hasUnits = true }
         }
         var weeks: Double?
-        if let w = weeklyMg, w != 0, hasMg { weeks = mg / w }
-        else if let w = weeklyUnits, w != 0, hasUnits { weeks = units / w }
+        if let w = weeklyMg, w > 0, hasMg { weeks = mg / w }
+        else if let w = weeklyUnits, w > 0, hasUnits { weeks = units / w }
         return CompoundRunway(ready: true, items: items, mg: hasMg ? mg : nil, units: hasUnits ? units : nil,
                               weeks: weeks, weeklyMg: weeklyMg, weeklyUnits: weeklyUnits)
     }

@@ -55,6 +55,10 @@ extension Analytics.Trends {
         public var best: Double? { fromLogs ?? watch }
     }
 
+    /// A maintenance worked out from logs outside this range (water swings, a gap in logging) is
+    /// not believable, so the Apple Watch burn is used instead.
+    public static let plausibleMaintenance: ClosedRange<Double> = 1000...6000
+
     /// Apple Watch total burned on full days in [from, to], skipping days under 70% of the median.
     public static func completeBurnDays(_ d: Dashboard, from: String, to: String, now: Date) -> [Point] {
         let today = LogTime.today(now)
@@ -76,14 +80,24 @@ extension Analytics.Trends {
             .sorted { $0.key < $1.key }
         let intake = Analytics.mean(logged.map(\.value))
         let sm = Analytics.smoothWeights(d)
-        let startTrend = Analytics.trend(at: LogTime.noon(start), in: sm)
-        let endTrend = Analytics.trend(at: LogTime.noon(end).addingTimeInterval(12 * 3600), in: sm)
+        let endAt = LogTime.noon(end).addingTimeInterval(12 * 3600)
+        let endTrend = Analytics.trend(at: endAt, in: sm)
+        // Anchor the start on a recent weigh-in; after a gap, on the first weigh-in in the window,
+        // and divide by the days that really covers (not 28), so a resumed log can't inflate it.
+        let anchor = Analytics.windowAnchor(sm, cutoff: LogTime.noon(start), end: endAt, days: days)
         let weighIns = sm.filter { $0.day >= start && $0.day <= end }.count
         var change: Double?
-        if let a = startTrend, let b = endTrend, weighIns >= 6 { change = b - a }
-        let rate = change.map { $0 / days * 7 }
+        var span = days
+        if let a = anchor, let b = endTrend, weighIns >= 6, a.days >= 14 {
+            change = b - a.trend
+            span = a.days
+        }
+        let rate = change.map { $0 / span * 7 }
         var fromLogs: Double?
-        if logged.count >= 14, let c = change, let i = intake { fromLogs = i - c * kcalPerLb / days }
+        if logged.count >= 14, let c = change, let i = intake {
+            let est = i - c * kcalPerLb / span
+            if plausibleMaintenance.contains(est) { fromLogs = est }
+        }
         return Maintenance(start: start, end: end, burn: burn, watch: watch, logged: logged, intake: intake,
                            rate: rate, fromLogs: fromLogs, weighIns: weighIns)
     }

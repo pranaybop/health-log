@@ -172,9 +172,17 @@ public final class NativeHealthSync: @unchecked Sendable {
     /// Meals from food apps (MyFitnessPal) for this window. Sent even when there are none, so a meal
     /// deleted or moved in the food app is removed here too. Skipped when no food app has written
     /// to Health in this window and nothing was imported before, to keep syncs light.
+    /// A read error throws (the window is left alone on the server); a window too big for one read
+    /// is split in half until it fits, and a single day that still overflows is skipped.
     private func sendMeals(_ startKey: String, _ endKey: String, passcode: LogCredential) async throws {
-        let samples = await reader.foodSamples(startKey: startKey, endKey: endKey)
-        let meals = HealthMeals.group(samples)
+        let read = try await reader.foodSamples(startKey: startKey, endKey: endKey)
+        if !read.complete {
+            guard let olderEnd = HealthAggregate.splitEnd(startKey: startKey, endKey: endKey) else { return }
+            try await sendMeals(startKey, olderEnd, passcode: passcode)
+            try await sendMeals(LogTime.shift(olderEnd, 1), endKey, passcode: passcode)
+            return
+        }
+        let meals = HealthMeals.group(read.samples)
         let imported = await MainActor.run { LogStore.shared.dashboard?.meals.contains { $0.source == "apple_health" } ?? false }
         guard !meals.isEmpty || imported else { return }
         _ = try await LogAPI.syncHealthMeals(HealthMeals.payload(from: startKey, to: endKey, meals: meals), credential: passcode)

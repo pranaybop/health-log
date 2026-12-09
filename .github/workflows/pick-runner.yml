@@ -1,7 +1,12 @@
 # Chooses where iOS jobs run. No runner-list API and no extra token.
+# Inspects GitHub's own immutable workflow context directly (never caller-supplied inputs)
+# so callers cannot spoof event_name, ref, repository, or pull_request head repo.
 # Trusted: push to main, native/**, cursor/**, or claude/**; workflow_dispatch; a pull request whose
 # head repository is this one. Those refs use the mac-mini labels.
 # Fork pull requests stay on macos-15. pull_request_target is never trusted.
+# Note: on a public repository, fork PRs run workflow YAML from the PR head branch; also restrict
+# the self-hosted runner in repo Settings (e.g., require approval for fork PRs / protected branches
+# or environments) so untrusted PRs can never target the mac-mini directly.
 # Repository variable IOS_RUNNER=hosted forces macos-15 even for a trusted ref
 # (set it in repo Settings → Secrets and variables → Actions when the mini is off).
 name: Pick runner
@@ -9,22 +14,6 @@ name: Pick runner
 on:
   workflow_call:
     inputs:
-      event_name:
-        description: github.event_name from the caller
-        type: string
-        required: true
-      ref:
-        description: github.ref from the caller
-        type: string
-        required: true
-      repository:
-        description: github.repository from the caller
-        type: string
-        required: true
-      head_repository:
-        description: pull request head repo, empty unless this is a pull_request
-        type: string
-        default: ""
       ios_runner:
         description: Repository variable IOS_RUNNER. hosted forces macos-15.
         type: string
@@ -47,10 +36,10 @@ jobs:
       - name: Choose runner
         id: choose
         env:
-          PICK_EVENT: ${{ inputs.event_name }}
-          PICK_REF: ${{ inputs.ref }}
-          PICK_REPOSITORY: ${{ inputs.repository }}
-          PICK_HEAD_REPOSITORY: ${{ inputs.head_repository }}
+          PICK_EVENT: ${{ github.event_name }}
+          PICK_REF: ${{ github.ref }}
+          PICK_REPOSITORY: ${{ github.repository }}
+          PICK_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
           IOS_RUNNER: ${{ inputs.ios_runner }}
         run: |
           python3 - << 'PY'

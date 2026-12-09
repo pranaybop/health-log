@@ -197,6 +197,14 @@ struct MLDoseForm: View {
     }
     static let tesa = MLOption(value: "tesamorelin", label: "Tesamorelin")
     static let sema = MLOption(value: "semaglutide", label: "Semaglutide")
+    static let vialCompounds = compounds + [sema, tesa]
+    static func vialCompoundChoices(including current: String) -> [MLOption] {
+        var list = vialCompounds
+        if !current.isEmpty, !list.contains(where: { $0.value == current }) {
+            list.append(MLOption(value: current, label: MLFmt.cap(current)))
+        }
+        return list
+    }
     static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
 
     private var active: ProtocolRow? { store.dashboard?.protocols.first { $0.status == "active" } }

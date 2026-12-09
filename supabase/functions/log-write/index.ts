@@ -1,6 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { handleProgressPhoto, isProgressPhotoAction, PATH_RE } from "../_shared/progress_photos.ts";
-import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
+import {
+  adminClient,
+  checkRateLimit,
+  clientIp,
+  failDelay,
+  readBodyWithLimit,
+  resolveCaller,
+  userParam,
+} from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
 const MAX_BODY_BYTES = 32_768;
@@ -102,6 +110,15 @@ function validate(action: string, payload: Record<string, unknown>) {
     return null;
   };
 
+  const checkBool = (field: string) => {
+    const v = payload[field];
+    if (v === undefined || v === null || v === "") return null;
+    if (typeof v !== "boolean" && v !== "true" && v !== "false") {
+      return reject(field, "invalid_enum");
+    }
+    return null;
+  };
+
   const checkRange = (field: string, min: number, max: number, integer = false) => {
     const raw = asString(payload[field]);
     if (raw === undefined || raw === "") return null;
@@ -133,6 +150,8 @@ function validate(action: string, payload: Record<string, unknown>) {
     const compound = checkEnum("compound");
     if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
+    const badSkipped = checkBool("skipped");
+    if (badSkipped) return badSkipped;
     const skipped = payload.skipped === true || asString(payload.skipped) === "true";
     if (!skipped && !asString(payload.dose_mg)) return reject("dose_mg", "required");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
@@ -152,6 +171,7 @@ function validate(action: string, payload: Record<string, unknown>) {
       checkEnum("ate_vs_usual") ||
       checkEnum("moved_vs_usual") ||
       checkEnum("dose_feel") ||
+      checkBool("earned") ||
       checkRange("mood", 1, 10, true) ||
       checkRange("food_noise", 1, 10, true) ||
       checkRange("energy", 1, 10, true) ||
@@ -167,19 +187,19 @@ function validate(action: string, payload: Record<string, unknown>) {
     if (payload.earned === undefined || payload.earned === null || asString(payload.earned) === "") {
       return reject("earned", "required");
     }
-    const v = payload.earned;
-    if (typeof v !== "boolean" && v !== "true" && v !== "false") {
-      return reject("earned", "invalid_enum");
-    }
+    const badEarned = checkBool("earned");
+    if (badEarned) return badEarned;
     return checkDate("day");
   }
   if (action === "weigh_in") {
     if (asString(payload.weight_lb) === undefined || asString(payload.weight_lb) === "") {
       return reject("weight_lb", "required");
     }
-    return checkRange("weight_lb", 50, 600);
+    return checkRange("weight_lb", 50, 600) || checkTime("measured_at");
   }
   if (action === "dose_log") {
+    const badSkipped = checkBool("skipped");
+    if (badSkipped) return badSkipped;
     const skipped = payload.skipped === true || asString(payload.skipped) === "true";
     const compound = checkEnum("compound");
     if (compound) return compound;
@@ -196,7 +216,7 @@ function validate(action: string, payload: Record<string, unknown>) {
     }
     const u = checkRange("units", 0, 1000);
     if (u) return u;
-    return checkEnum("site");
+    return checkEnum("site") || checkTime("taken_at");
   }
   if (action === "side_effect_upsert") {
     const effect = (asString(payload.effect) ?? "").trim();
@@ -213,7 +233,8 @@ function validate(action: string, payload: Record<string, unknown>) {
       return reject("value", "required");
     }
     return checkRange("value", 0, 1000) ||
-      (asString(payload.unit) ? checkEnum("unit") : null);
+      (asString(payload.unit) ? checkEnum("unit") : null) ||
+      checkTime("measured_at");
   }
   if (action === "vial_start") {
     const compound = checkEnum("compound");
@@ -221,11 +242,11 @@ function validate(action: string, payload: Record<string, unknown>) {
     if (!asString(payload.compound)) return reject("compound", "required");
     const hasTotal = !!(asString(payload.total_mg) || asString(payload.total_units));
     if (!hasTotal) return reject("total_mg", "required");
-    return checkRange("total_mg", 0, 10000) ||
+    return checkRange("total_mg", 0.01, 10000) ||
       checkRange("remaining_mg", 0, 10000) ||
-      checkRange("total_units", 0, 100000) ||
+      checkRange("total_units", 0.01, 100000) ||
       checkRange("remaining_units", 0, 100000) ||
-      checkRange("concentration_mg_per_ml", 0, 1000) ||
+      checkRange("concentration_mg_per_ml", 0.01, 1000) ||
       checkDate("started_on") ||
       checkDate("expired_on");
   }
@@ -248,6 +269,8 @@ function validate(action: string, payload: Record<string, unknown>) {
     const compound = checkEnum("compound");
     if (compound) return compound;
     if (!asString(payload.compound)) return reject("compound", "required");
+    const badOpened = checkBool("opened");
+    if (badOpened) return badOpened;
     if ((asString(payload.label) ?? "").length > 80) return reject("label", "too_long");
     if ((asString(payload.notes) ?? "").length > 2000) return reject("notes", "too_long");
     return checkRange("total_mg", 0.01, 10000) ||
@@ -465,7 +488,8 @@ function validate(action: string, payload: Record<string, unknown>) {
     const activity = (asString(payload.activity) ?? "").trim();
     if (!activity || activity.length > 80) return reject("activity", "invalid_activity");
     if (!asString(payload.duration_min)) return reject("duration_min", "required");
-    return checkRange("duration_min", 1, 600) ||
+    return checkBool("indoor") ||
+      checkRange("duration_min", 1, 600) ||
       checkRange("active_kcal", 0, 5000) ||
       checkTime("started_at");
   }
@@ -492,25 +516,35 @@ Deno.serve(async (req: Request) => {
   const admin = adminClient();
   if (!admin) return json(500, { error: "server_misconfigured" });
 
-  const caller = await resolveCaller(req, admin).catch(() => null);
+  let caller;
+  try {
+    caller = await resolveCaller(req, admin);
+  } catch (err) {
+    console.error("log-write auth", err);
+    return json(500, { error: "auth_unavailable" });
+  }
+
   if (!caller) {
+    const hasSecretHeader = !!(req.headers.get("x-log-passcode")?.trim() || req.headers.get("x-log-token")?.trim());
+    if (hasSecretHeader) {
+      const rl = await checkRateLimit(admin, "secret-fail:write", clientIp(req), 12, 600);
+      if (!rl.allowed) {
+        return json(429, { error: "rate_limited" }, { "Retry-After": String(rl.retryAfter || 60) });
+      }
+    }
     await failDelay();
     return json(401, { error: "unauthorized" });
   }
   const user = userParam(caller);
 
-  const rawLen = Number(req.headers.get("content-length") ?? "0");
-  if (rawLen > MAX_BODY_BYTES) {
-    return json(413, { ok: false, error: "payload_too_large" });
+  const rawBody = await readBodyWithLimit(req, MAX_BODY_BYTES);
+  if (!rawBody.ok) {
+    return json(rawBody.status, { ok: false, error: rawBody.error });
   }
 
   let body: unknown;
   try {
-    const text = await req.text();
-    if (text.length > MAX_BODY_BYTES) {
-      return json(413, { ok: false, error: "payload_too_large" });
-    }
-    body = text ? JSON.parse(text) : {};
+    body = rawBody.text ? JSON.parse(rawBody.text) : {};
   } catch {
     return json(400, { ok: false, error: "invalid_json" });
   }
@@ -529,7 +563,6 @@ Deno.serve(async (req: Request) => {
   if (failed) return json(400, failed);
 
   try {
-    // Each action runs as the caller (p_user; null is the owner).
     let result: unknown;
     if (isProgressPhotoAction(action)) {
       const tz = typeof payload.time_zone === "string" ? payload.time_zone : "America/Chicago";
