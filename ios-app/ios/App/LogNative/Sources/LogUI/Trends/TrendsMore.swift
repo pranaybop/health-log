@@ -69,6 +69,11 @@ struct TrExplorerCard: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(LogColor.cardBorder.opacity(0.55), lineWidth: 0.75)
+                )
+                .contentShape(Rectangle())
             }
             .accessibilityLabel(title)
         }
@@ -125,7 +130,7 @@ struct TrCSVFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { file in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Data(Analytics.Trends.prescriberCSV(file.dashboard).utf8).write(to: url, options: .atomic)
+            try Data(Analytics.Trends.prescriberCSV(file.dashboard).utf8).write(to: url, options: [.atomic, .completeFileProtection])
             return SentTransferredFile(url)
         }
     }
@@ -139,7 +144,7 @@ struct TrJSONFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .json) { file in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Analytics.Trends.exportJSON(file.dashboard).write(to: url, options: .atomic)
+            try Analytics.Trends.exportJSON(file.dashboard).write(to: url, options: [.atomic, .completeFileProtection])
             return SentTransferredFile(url)
         }
     }
@@ -165,13 +170,13 @@ struct TrExportCard: View {
                 }
                 .buttonStyle(.bordered)
                 Button {
-                    Self.printHTML(Analytics.Trends.prescriberHTML(dashboard, now: Date()), job: "Log prescriber report")
+                    Self.printHTML(Analytics.Trends.prescriberHTML(dashboard, now: TodayDebug.now ?? Date()), job: "Log prescriber report")
                 } label: {
                     Label("Print or save PDF", systemImage: "printer").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 Button {
-                    Self.printHTML(Analytics.Trends.coachPackHTML(dashboard, now: Date(), proteinTarget: proteinTarget), job: "Log 4-week coach pack")
+                    Self.printHTML(Analytics.Trends.coachPackHTML(dashboard, now: TodayDebug.now ?? Date(), proteinTarget: proteinTarget), job: "Log 4-week coach pack")
                 } label: {
                     Label("4-week coach pack", systemImage: "doc.text").frame(maxWidth: .infinity)
                 }

@@ -59,7 +59,7 @@ struct RegimenCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if status.dueToday && !status.loggedToday {
-                    let site = store.dashboard.map { Analytics.nextBellySite($0, compound: r.compound ?? "") } ?? "Abd UR"
+                    let site = store.medicationDashboard.flatMap { Analytics.nextSite($0, compound: r.compound ?? "") } ?? "Abd UR"
                     Button { log(site: site) } label: {
                         Text(busy ? "Saving…" : "Log today's \(Fmt.mg(r.doseMg)) mg · \(MLFmt.site(site))")
                             .font(.headline)
@@ -130,7 +130,10 @@ struct RegimenCard: View {
     }
 
     private func log(site: String) {
-        guard !busy, let compound = status.regimen.compound else { return }
+        guard !busy, let compound = status.regimen.compound, let data = store.medicationDashboard,
+              Analytics.regimenStatuses(data, now: TodayDebug.now ?? Date()).contains(where: {
+                  $0.regimen == status.regimen && $0.dueToday && !$0.loggedToday
+              }) else { return }
         var payload: [String: Any] = ["compound": compound, "skipped": false, "site": site]
         if let mg = status.regimen.doseMg { payload["dose_mg"] = MLNum.plain(mg) }
         if let u = status.regimen.drawUnits { payload["units"] = MLNum.plain(u.rounded()) }

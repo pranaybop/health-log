@@ -216,40 +216,41 @@ extension Analytics {
 
     /// Each signal on `key` against the 30 days before it (at least 7 of them): the median, and a
     /// spread from the median absolute deviation. Off means past max(2 × spread, the floor).
+    /// Apple Health and WHOOP are separate sensors (SDNN vs RMSSD, wrist vs skin temperature,
+    /// resting vs minimum heart rate), so each is checked against its own normal; Apple Health first.
     public static func offNormal(_ d: Dashboard, on key: String) -> [SignalCheck] {
         normalSignals.compactMap { spec in
-            guard let hit = signalOff(signalSeries(spec, d), on: key, spec) else { return nil }
+            guard let hit = signalOff(sources: signalSources(spec, d), on: key, spec) else { return nil }
             return SignalCheck(spec: spec, value: hit.value, median: hit.median, diff: hit.diff, off: hit.off)
         }
     }
 
-    static func signalSeries(_ spec: SignalSpec, _ d: Dashboard) -> [String: Double] {
-        var m: [String: Double] = [:]
+    /// One series per sensor for a signal, Apple Health first, then WHOOP. Never mixed in one series.
+    static func signalSources(_ spec: SignalSpec, _ d: Dashboard) -> [[String: Double]] {
+        var apple: [String: Double] = [:]
+        var whoop: [String: Double] = [:]
         if spec.daily {
             let field: KeyPath<DailyHealth, Double?> = spec.id == "resting_hr" ? \.restingHr : \.hrvMs
-            for r in d.dailyHealth { if let v = r[keyPath: field] { m[r.day] = v } }
-            if spec.id == "hrv_ms" {
-                for p in metric(d, "whoop_hrv_rmssd_ms") {
-                    m[p.key] = m[p.key].map { ($0 + p.value) / 2.0 } ?? p.value
-                }
-            } else if spec.id == "resting_hr" {
-                for p in metric(d, "whoop_min_hr_bpm") where m[p.key] == nil {
-                    m[p.key] = p.value
-                }
-            }
+            for r in d.dailyHealth { if let v = r[keyPath: field] { apple[r.day] = v } }
+            let whoopId = spec.id == "hrv_ms" ? "whoop_hrv_rmssd_ms" : "whoop_min_hr_bpm"
+            for p in metric(d, whoopId) { whoop[p.key] = p.value }
         } else {
-            for p in metric(d, spec.id) { m[p.key] = p.value }
+            for p in metric(d, spec.id) { apple[p.key] = p.value }
             if spec.id == "wrist_temp_f" {
-                for p in metric(d, "whoop_skin_temp_c") where m[p.key] == nil {
-                    m[p.key] = p.value * 9.0 / 5.0 + 32.0
-                }
+                for p in metric(d, "whoop_skin_temp_c") { whoop[p.key] = p.value * 9.0 / 5.0 + 32.0 }
             } else if spec.id == "respiratory_rate" {
-                for p in metric(d, "whoop_resp_rate") where m[p.key] == nil {
-                    m[p.key] = p.value
-                }
+                for p in metric(d, "whoop_resp_rate") { whoop[p.key] = p.value }
             }
         }
-        return m
+        return [apple, whoop].filter { !$0.isEmpty }
+    }
+
+    /// The first sensor that has `key` and enough of its own history to judge it.
+    static func signalOff(sources: [[String: Double]], on key: String, _ spec: SignalSpec) -> (value: Double, median: Double, diff: Double, off: Bool)? {
+        for values in sources {
+            if let hit = signalOff(values, on: key, spec) { return hit }
+        }
+        return nil
     }
 
     static func signalOff(_ values: [String: Double], on key: String, _ spec: SignalSpec) -> (value: Double, median: Double, diff: Double, off: Bool)? {

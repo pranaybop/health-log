@@ -14,12 +14,18 @@ public struct HungerAttributes: ActivityAttributes {
         public init(minute: Int, strength: Int) { self.minute = minute; self.strength = strength }
     }
 
+    public struct DrugAmount: Codable, Hashable, Sendable {
+        public var name: String
+        public var mg: Double
+    }
+
     public struct ContentState: Codable, Hashable, Sendable {
         public var day: String
         public var thoughts: [Thought]
         public var caloriesEaten: Int?
         public var calorieTarget: Int?
         public var levelMg: Double?
+        public var drugAmounts: [DrugAmount]?
         /// "Strong pull at 3:10 PM"
         public var lastLine: String?
         public var updated: Date
@@ -76,9 +82,13 @@ public enum HungerActivity {
         let last = mine.last.map { "\(HungerWords.strength($0.1)) at \(LogTime.time($0.0))" }
         let eaten = Analytics.totals(on: today, d)?.calories.map { Int($0.rounded()) }
         let target = Analytics.targets(d).calories.map { Int($0.rounded()) }
-        let level = d.doses.isEmpty ? nil : Analytics.remaining(at: now, doses: d.doses, protocols: d.protocols)
-        return .init(day: today, thoughts: thoughts, caloriesEaten: eaten ?? 0, calorieTarget: target, levelMg: level,
-                     lastLine: last, updated: now)
+        let amounts = Analytics.compoundLevels(d, at: now).map {
+            HungerAttributes.DrugAmount(name: $0.name, mg: $0.amount(at: now))
+        }
+        var state = HungerAttributes.ContentState(day: today, thoughts: thoughts, caloriesEaten: eaten ?? 0,
+                                                  calorieTarget: target, levelMg: nil, lastLine: last, updated: now)
+        state.drugAmounts = amounts
+        return state
     }
 
     /// Start (when on and none is running) or update the activity from fresh data. Ends one left

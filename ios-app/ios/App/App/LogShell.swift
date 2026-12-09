@@ -1,4 +1,5 @@
 import UIKit
+import BackgroundTasks
 import LogActivity
 import LogCore
 import LogUI
@@ -6,16 +7,17 @@ import LogHealth
 import LogWhoop
 
 enum LogTab: Int, CaseIterable {
-    case today, meds, trends, log
+    case today, meds, trends, log, sleep
 
-    var id: String { ["today", "meds", "trends", "log"][rawValue] }
-    var title: String { ["Today", "Meds", "Trends", "Log"][rawValue] }
+    var id: String { ["today", "meds", "trends", "log", "sleep"][rawValue] }
+    var title: String { ["Today", "Meds", "Trends", "Log", "Sleep"][rawValue] }
     var symbol: String {
         switch self {
         case .today: return "calendar"
         case .meds: return "syringe"
         case .trends: return "chart.xyaxis.line"
         case .log: return "plus.circle"
+        case .sleep: return "bed.double.fill"
         }
     }
 }
@@ -50,8 +52,9 @@ final class ShellTabBarController: UITabBarController {
         #endif
 
         store.healthSync = { days in
-            _ = await NativeHealthSync.shared.sync(days: days)
-            _ = await WhoopClient.shared.catchUpOffloadIfNeeded()
+            async let apple = NativeHealthSync.shared.sync(days: days)
+            async let whoop = WhoopClient.shared.catchUpOffloadIfNeeded()
+            _ = await (apple, whoop)
         }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
         store.onDataChange = { [weak self] in self?.gateChanged() }
@@ -65,6 +68,10 @@ final class ShellTabBarController: UITabBarController {
         selectedIndex = start
 
         Task { await store.start() }
+        // Cover cached content on cold launch before viewDidAppear presents Face ID.
+        if AppLock.enabled, !store.isLocked, !store.isDemo {
+            showPrivacyCover()
+        }
         // Refresh on foreground return, after writes, and every 5 minutes while open (ETag/304 skips unchanged data).
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -77,6 +84,7 @@ final class ShellTabBarController: UITabBarController {
     private var appUnlockedOnce = false
     private weak var appLock: UIViewController?
     private var privacyCover: UIVisualEffectView?
+    private var presentingLock = false
 
     @objc private func appWillEnterForeground() {
         Task { await store.refresh(syncHealth: true) }
@@ -102,12 +110,12 @@ final class ShellTabBarController: UITabBarController {
     }
 
     private func showPrivacyCover() {
-        guard privacyCover == nil, appLock == nil, AppLock.enabled, !store.isLocked, !store.isDemo,
-              let window = view.window else { return }
+        guard privacyCover == nil, appLock == nil, AppLock.enabled, !store.isLocked, !store.isDemo else { return }
+        let host: UIView = view.window ?? view
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-        blur.frame = window.bounds
+        blur.frame = host.bounds
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        window.addSubview(blur)
+        host.addSubview(blur)
         privacyCover = blur
     }
 
@@ -117,7 +125,9 @@ final class ShellTabBarController: UITabBarController {
     }
 
     @objc private func appDidBecomeActive() {
-        removePrivacyCover()
+        if appLock == nil && (appUnlockedOnce || !AppLock.enabled || store.isLocked || store.isDemo) {
+            removePrivacyCover()
+        }
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in await LogStore.shared.refresh() }
@@ -150,7 +160,11 @@ final class ShellTabBarController: UITabBarController {
         if locked {
             appUnlockedOnce = false
             removePrivacyCover()
+            store.cancelWearableCatchUp()
+            BGTaskScheduler.shared.cancelAllTaskRequests()
             HomeWidgets.clear()
+            WhoopClient.shared.signOut()
+            HealthSyncStatus.resetSaved()
             Task { await HungerActivity.endAll() }
             presentLock()
         } else {
@@ -161,10 +175,22 @@ final class ShellTabBarController: UITabBarController {
     }
 
     private func presentLock() {
-        guard lockScreen == nil, view.window != nil else { return }
-        let lock = NativeScreens.makeLockScreen(store: store)
-        lockScreen = lock
-        present(lock, animated: false)
+        guard lockScreen == nil, !presentingLock, view.window != nil, store.isLocked || store.needsOnboarding else { return }
+        let show = { [weak self] in
+            guard let self else { return }
+            self.presentingLock = false
+            guard self.lockScreen == nil, self.view.window != nil,
+                  self.store.isLocked || self.store.needsOnboarding else { return }
+            let lock = NativeScreens.makeLockScreen(store: self.store)
+            self.lockScreen = lock
+            self.present(lock, animated: false)
+        }
+        if presentedViewController != nil {
+            presentingLock = true
+            dismiss(animated: false, completion: show)
+        } else {
+            show()
+        }
     }
 
     private func dismissLock() {

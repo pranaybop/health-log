@@ -10,8 +10,26 @@ final class DemoFlowsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testTodayWeightDetailsExpand() {
+        let app = launch("today", ["-now", "2026-11-24T23:20:00-06:00", "-scrollTo", "progress"])
+        let details = app.buttons["today.weight.details"].firstMatch
+        waitHittable(details).tap()
+        XCTAssertTrue(app.staticTexts["To goal"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testTodayQuickActionsOpenLoggingForms() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
+        XCTAssertTrue(app.buttons["quick.meal"].isHittable)
+        waitHittable(app.buttons["quick.checkin"]).tap()
+        XCTAssertTrue(app.navigationBars["Today’s check-in"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["Cancel"]).tap()
+        waitHittable(app.buttons["quick.weigh"]).tap()
+        XCTAssertTrue(app.textFields["weigh.weight"].waitForExistence(timeout: 8))
+    }
+
     func testHealthSyncPanelStaysOffOnDemoData() {
-        let app = launch("log")
+        let app = launch("log", ["-scrollTo", "health"])
+        waitHittable(app.buttons["Apple Health"]).tap()
         let status = app.staticTexts["health.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 20))
         XCTAssertEqual(status.label, "Apple Health sync is off in demo mode.")
@@ -32,30 +50,74 @@ final class DemoFlowsUITests: XCTestCase {
             "-scrollTo", "plan",
             "-scriptedReminders",
         ])
-        let headline = app.staticTexts["dose.plan.next"]
-        waitHittable(headline)
-        XCTAssertTrue(headline.label.hasPrefix("Overdue"), headline.label)
-
-        let when = app.staticTexts["dose.when"]
-        XCTAssertTrue(when.waitForExistence(timeout: 8))
-        XCTAssertTrue(when.label.contains("Overdue"), when.label)
-
-        let remind = app.buttons["dose.remind"]
-        waitHittable(remind)
-        remind.tap()
-        let scheduled = waitProbe(app, contains: "log.shot.2026-11-29.due.2026-11-30")
-        let ids = Set(scheduled.split(separator: " ").map(String.init))
-        XCTAssertTrue(ids.contains("log.shot.2026-11-29.due.2026-11-30"))
-        XCTAssertFalse(ids.contains("log.shot.2026-11-29"))
-        let remindGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == 0"), object: remind)
-        XCTAssertEqual(XCTWaiter().wait(for: [remindGone], timeout: 8), .completed)
-
+        let past = app.staticTexts["dose.plan.unlogged"].firstMatch
+        waitHittable(past)
+        XCTAssertTrue(past.label.contains("Nov 29"), past.label)
+        let next = app.staticTexts["dose.plan.next"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        XCTAssertTrue(next.label.contains("Dec 6"), next.label)
         let skip = app.buttons["dose.skip"]
         waitHittable(skip)
         skip.tap()
         let message = app.staticTexts["form.message"]
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         XCTAssertEqual(message.label, "Skipped the planned dose.")
+    }
+
+    func testRecordingTodaysDoseAdvancesSiteAndKeepsTheTabCompact() {
+        let app = launch("meds", ["-now", "2026-11-29T08:00:00-06:00"])
+        XCTAssertFalse(app.buttons["meds.vials.add"].exists)
+        XCTAssertTrue(app.buttons["meds.chooseSite"].label.contains("Right love handle"))
+        waitHittable(app.buttons["Record as taken"]).tap()
+        XCTAssertTrue(app.staticTexts["meds.today.status"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["meds.today.status"].label, "Taken today")
+        XCTAssertFalse(app.buttons["Record as taken"].exists)
+        XCTAssertEqual(app.staticTexts["meds.nextSite"].label, "Next site · Lower right belly")
+        waitHittable(app.buttons["meds.section.vials"]).tap()
+        XCTAssertTrue(app.buttons["meds.vials.add"].waitForExistence(timeout: 8))
+    }
+
+    func testMedsShortcutsOpenDetailsAndReturnToSummary() {
+        let app = launch("meds", ["-now", "2026-11-22T18:00:00-06:00"])
+        for (section, title) in [("sites", "Injection sites"), ("level", "Active level"), ("history", "History & protocols")] {
+            waitHittable(app.buttons["meds.section." + section]).tap()
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 8))
+            waitHittable(bar.buttons.firstMatch).tap()
+            XCTAssertTrue(app.staticTexts["meds.today.status"].waitForExistence(timeout: 8))
+        }
+    }
+
+    func testActiveLevelShowsBothLoggedCompoundsAfterSwitch() {
+        let app = launch("meds", ["-now", "2026-12-06T08:00:00-06:00"])
+        waitHittable(app.buttons["Record as taken"]).tap()
+        waitHittable(app.buttons["meds.section.level"]).tap()
+        let amounts = app.descendants(matching: .any)
+        for name in ["tirzepatide", "retatrutide"] {
+            let amount = amounts["meds.amount." + name].firstMatch
+            XCTAssertTrue(amount.waitForExistence(timeout: 8), name)
+            XCTAssertTrue((amount.label + String(describing: amount.value)).contains("mg"))
+        }
+    }
+
+    func testPlanWeekExpandsToBothIndividualEntries() {
+        let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
+        let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch
+        reveal(week, in: app).tap()
+        let amount = app.staticTexts["Retatrutide 1.75 mg (17.5 units)"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Thu, Dec 10"].firstMatch.exists)
+    }
+
+    func testLogFormUsesMatchingSlotForSelectedCompound() {
+        let app = launch("log", ["-now", "2026-12-10T19:01:00-06:00", "-scrollTo", "dose"])
+        let picker = app.buttons["Retatrutide"]
+        if !picker.exists { waitHittable(app.buttons["Compound"]).tap() }
+        waitHittable(picker).tap()
+        let mg = app.textFields["Dose (mg)"]
+        XCTAssertTrue(mg.waitForExistence(timeout: 8))
+        XCTAssertEqual(mg.value as? String, "1.75")
+        XCTAssertEqual(app.textFields["Units (optional)"].value as? String, "17.5")
     }
 
     func testLocalRemindersScheduleWhenPermissionIsGranted() {
@@ -65,23 +127,22 @@ final class DemoFlowsUITests: XCTestCase {
             "-scriptedReminders",
         ])
         let weigh = app.switches["reminder.weigh"]
-        waitHittable(weigh)
-        weigh.tap()
+        waitHittable(app.buttons["Reminders"]).tap()
+        reveal(weigh, in: app).tap()
         var scheduled = waitProbe(app, contains: "log.weigh.2026-11-25")
         XCTAssertFalse(Set(scheduled.split(separator: " ").map(String.init)).contains("log.weigh.2026-11-24"))
         XCTAssertTrue(turnedOn(weigh))
 
-        waitHittable(app.switches["reminder.checkin"]).tap()
+        reveal(app.switches["reminder.checkin"], in: app).tap()
         scheduled = waitProbe(app, contains: "log.checkin.2026-11-25")
 
         let shot = app.switches["reminder.shot"]
-        waitHittable(shot)
-        shot.tap()
-        scheduled = waitProbe(app, contains: "log.shot.2026-11-29")
+        reveal(shot, in: app).tap()
+        scheduled = waitProbe(app, contains: "log.shot.tirzepatide.2026-11-29")
         let ids = Set(scheduled.split(separator: " ").map(String.init))
         XCTAssertTrue(ids.contains("log.weigh.2026-11-25"))
         XCTAssertTrue(ids.contains("log.checkin.2026-11-25"))
-        XCTAssertTrue(ids.contains("log.shot.2026-11-29"))
+        XCTAssertTrue(ids.contains("log.shot.tirzepatide.2026-11-29"))
         XCTAssertTrue(turnedOn(shot))
         XCTAssertFalse(app.staticTexts["reminders.denied"].exists)
     }
@@ -93,9 +154,9 @@ final class DemoFlowsUITests: XCTestCase {
             "-scriptedReminders",
             "-reminderDenied",
         ])
+        waitHittable(app.buttons["Reminders"]).tap()
         let shot = app.switches["reminder.shot"]
-        waitHittable(shot)
-        shot.tap()
+        reveal(shot, in: app).tap()
         let denied = app.staticTexts["reminders.denied"]
         XCTAssertTrue(denied.waitForExistence(timeout: 8))
         XCTAssertTrue(denied.label.contains("Notifications are off for Log"))
@@ -159,11 +220,120 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
     }
 
+    func testSwitchingToLogTabFromTodayDoesNotFreeze() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
+        let logTab = app.tabBars.buttons["Log"]
+        waitHittable(logTab)
+        logTab.tap()
+        let field = app.textFields["weigh.weight"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "Log tab did not render after tapping from Today")
+        let medsTab = app.tabBars.buttons["Meds"]
+        waitHittable(medsTab)
+        medsTab.tap()
+        XCTAssertTrue(app.navigationBars["Meds"].waitForExistence(timeout: 8))
+        let trendsTab = app.tabBars.buttons["Trends"]
+        waitHittable(trendsTab)
+        trendsTab.tap()
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 8))
+        logTab.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+    }
+
+    func testAddTenSealedVialsAndAnInUseVialFromMeds() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meds.section.vials"]).tap()
+        let add = app.buttons["meds.vials.add"]
+        for _ in 0..<10 where !(add.exists && add.isHittable) { app.swipeUp() }
+        waitHittable(add).tap()
+        waitHittable(app.buttons["Sealed stock (one or many)"]).tap()
+
+        waitHittable(app.buttons["vial.count.10"]).tap()
+        let save = app.buttons["vial.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Add 10 vials")
+        waitHittable(app.buttons["One more vial"]).tap()
+        XCTAssertEqual(save.label, "Add 11 vials")
+        shot(app, "vials-bulk")
+
+        // Switch to a vial already in use: the batch count goes away and mg left appears.
+        waitHittable(app.segmentedControls["vial.mode"].buttons["In use"]).tap()
+        XCTAssertTrue(app.textFields["vial.remainingMg"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["vial.count.10"].exists)
+        XCTAssertEqual(save.label, "Add in-use vial")
+        shot(app, "vials-live")
+
+        // More peptides are in the compound menu.
+        waitHittable(app.buttons["vial.compound"]).tap()
+        shot(app, "vials-peptides")
+        waitHittable(app.buttons["Cagrilintide"]).tap()
+        XCTAssertTrue(app.staticTexts["Cagrilintide"].waitForExistence(timeout: 5))
+    }
+
+    func testDeleteSingleAndMultipleVialsFromMeds() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meds.section.vials"]).tap()
+        // Open the active vial and confirm the delete action is available with confirmation.
+        let active = app.buttons["meds.vial.v1"]
+        for _ in 0..<10 where !(active.exists && active.isHittable) { app.swipeUp() }
+        waitHittable(active).tap()
+        XCTAssertTrue(app.navigationBars["Edit vial"].waitForExistence(timeout: 8))
+
+        let deleteButton = app.buttons["vial.delete"]
+        for _ in 0..<6 where !(deleteButton.exists && deleteButton.isHittable) { app.swipeUp() }
+        waitHittable(deleteButton)
+        shot(app, "vial-edit-delete")
+        deleteButton.tap()
+        let confirm = app.buttons["Delete"]
+        waitHittable(confirm).tap()
+        let sheetGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == 0"), object: app.navigationBars["Edit vial"])
+        XCTAssertEqual(XCTWaiter().wait(for: [sheetGone], timeout: 8), .completed)
+
+        // Expand sealed stock, select multiple vials, and delete them together.
+        let manage = app.buttons["meds.vials.manage"]
+        for _ in 0..<6 where !(manage.exists && manage.isHittable) { app.swipeUp() }
+        waitHittable(manage).tap()
+        let select = app.buttons["meds.vials.select"]
+        for _ in 0..<4 where !(select.exists && select.isHittable) { app.swipeUp() }
+        waitHittable(select).tap()
+        let rowB = app.buttons["meds.vial.row.v2"]
+        let rowC = app.buttons["meds.vial.row.v3"]
+        for _ in 0..<4 where !(rowB.exists && rowB.isHittable) { app.swipeUp() }
+        waitHittable(rowB).tap()
+        for _ in 0..<2 where !(rowC.exists && rowC.isHittable) { app.swipeUp() }
+        waitHittable(rowC).tap()
+        let bulkDelete = app.buttons["meds.vials.deleteSelected"]
+        for _ in 0..<3 where !(bulkDelete.exists && bulkDelete.isHittable) { app.swipeDown() }
+        waitHittable(bulkDelete)
+        XCTAssertEqual(bulkDelete.label, "Delete (2)")
+        shot(app, "vials-bulk-delete")
+        bulkDelete.tap()
+        waitHittable(app.buttons["Delete"]).tap()
+        let message = app.staticTexts["form.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        XCTAssertEqual(message.label, "2 vials deleted.")
+    }
+
+    /// Saves a screenshot when SHOT_DIR is set (TEST_RUNNER_SHOT_DIR=... on xcodebuild); otherwise does nothing.
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        sleep(1)
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
     private func launch(_ tab: String, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", tab, "-uiTest"] + extra
         app.launch()
         return app
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+        for _ in 0..<7 {
+            if element.exists && element.isHittable { return element }
+            if element.exists && element.frame.midY < app.frame.midY { app.swipeDown() }
+            else { app.swipeUp() }
+        }
+        return waitHittable(element)
     }
 
     @discardableResult

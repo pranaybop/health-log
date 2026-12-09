@@ -8,7 +8,7 @@ import Security
 /// How a request proves who it is for.
 public enum LogCredential: Sendable, Equatable {
     /// A signed-in account (Authorization: Bearer).
-    case session(String)
+    case session(String, generation: UUID? = nil)
     /// The owner's passcode (x-log-passcode).
     case passcode(String)
 }
@@ -21,6 +21,8 @@ public struct AuthSession: Codable, Sendable, Equatable {
     public var expiresAt: Double
     public var userId: String
     public var email: String?
+    /// Changes when a new sign-in starts, and is retained through token refreshes.
+    fileprivate var generation: UUID?
 
     public init(accessToken: String, refreshToken: String, expiresAt: Double, userId: String, email: String?) {
         self.accessToken = accessToken
@@ -75,64 +77,114 @@ enum KeychainItem {
 
 public enum SessionStore {
     private static let account = "session"
+    private static let lock = NSLock()
 
     public static func read() -> AuthSession? {
+        lock.withLock {
+            guard var session = readLocked() else { return nil }
+            if session.generation == nil {
+                // Keep sessions from older builds signed in.
+                session.generation = UUID()
+                writeLocked(session)
+            }
+            return session
+        }
+    }
+
+    @discardableResult
+    public static func write(_ session: AuthSession) -> AuthSession {
+        lock.withLock {
+            var session = session
+            session.generation = UUID()
+            writeLocked(session)
+            return session
+        }
+    }
+
+    public static func clear() {
+        lock.withLock { KeychainItem.delete(account) }
+    }
+
+    /// Commit a refresh only if the sign-in and source token are still current.
+    fileprivate static func applyRefresh(_ result: AuthSession?, replacing previous: AuthSession) -> AuthSession? {
+        lock.withLock {
+            guard readLocked() == previous else { return nil }
+            guard var result else {
+                KeychainItem.delete(account)
+                return nil
+            }
+            guard result.userId == previous.userId else { return nil }
+            result.generation = previous.generation
+            writeLocked(result)
+            return result
+        }
+    }
+
+    private static func readLocked() -> AuthSession? {
         guard let data = KeychainItem.read(account) else { return nil }
         return try? JSONDecoder().decode(AuthSession.self, from: data)
     }
 
-    public static func write(_ session: AuthSession) {
+    private static func writeLocked(_ session: AuthSession) {
         guard let data = try? JSONEncoder().encode(session) else { return }
         KeychainItem.write(account, data)
     }
-
-    public static func clear() { KeychainItem.delete(account) }
 }
 
-/// The credential for the next request: a signed-in session first (refreshed when it's about to
-/// run out), else the passcode. One refresh at a time, shared by the app, background Apple Health
-/// sync and the Live Activity buttons.
+extension AuthSession {
+    var credential: LogCredential { .session(accessToken, generation: generation) }
+
+    func matches(_ credential: LogCredential) -> Bool {
+        guard case let .session(token, generation) = credential else { return false }
+        if let generation { return self.generation == generation }
+        return accessToken == token
+    }
+}
+
+/// Refreshes are shared only within one sign-in. A delayed request cannot renew a different session.
 public actor LogCredentials {
     public static let shared = LogCredentials()
 
-    private var refreshing: Task<AuthSession?, Never>?
+    private var refreshing: (source: AuthSession, task: Task<AuthSession?, Never>)?
 
     public func current() async -> LogCredential? {
-        if let s = SessionStore.read() {
-            if !s.expiresSoon() { return .session(s.accessToken) }
-            if let fresh = await refreshed(s) { return .session(fresh.accessToken) }
-            // Refresh failed (offline, say): the old token may still have a little time.
-            if s.expiresAt > Date().timeIntervalSince1970 { return .session(s.accessToken) }
-            if let code = PasscodeStore.read() { return .passcode(code) }
-            return .session(s.accessToken)
+        if let session = SessionStore.read() {
+            if !session.expiresSoon() { return session.credential }
+            _ = await refreshed(session)
+            // A transient failure keeps the existing session usable for offline saves.
+            // A new sign-in or a rejected refresh must not change the request's identity.
+            guard let current = SessionStore.read(), current.matches(session.credential) else { return nil }
+            return current.credential
         }
         if let code = PasscodeStore.read() { return .passcode(code) }
         return nil
     }
 
-    /// Refresh now (after a 401 on a session request). Nil when the session can't be renewed.
-    public func forceRefresh() async -> LogCredential? {
-        guard let s = SessionStore.read(), let fresh = await refreshed(s) else { return nil }
-        return .session(fresh.accessToken)
+    /// Refresh after a 401 for this request's original session, or reuse a token already rotated.
+    public func forceRefresh(for credential: LogCredential) async -> LogCredential? {
+        guard case let .session(token, _) = credential,
+              let session = SessionStore.read(), session.matches(credential) else { return nil }
+        if session.accessToken != token { return session.credential }
+        guard let fresh = await refreshed(session),
+              let current = SessionStore.read(), current.matches(fresh.credential) else { return nil }
+        return current.credential
     }
 
-    private func refreshed(_ s: AuthSession) async -> AuthSession? {
-        if let task = refreshing { return await task.value }
+    private func refreshed(_ session: AuthSession) async -> AuthSession? {
+        if let refreshing, refreshing.source == session { return await refreshing.task.value }
         let task = Task<AuthSession?, Never> {
             do {
-                let result = try await LogAuth.refresh(s.refreshToken)
-                SessionStore.write(result.session)
-                return result.session
+                let result = try await LogAuth.refresh(session.refreshToken)
+                return SessionStore.applyRefresh(result.session, replacing: session)
             } catch LogError.unauthorized {
-                SessionStore.clear()
-                return nil
+                return SessionStore.applyRefresh(nil, replacing: session)
             } catch {
                 return nil
             }
         }
-        refreshing = task
+        refreshing = (session, task)
         let value = await task.value
-        refreshing = nil
+        if refreshing?.source == session { refreshing = nil }
         return value
     }
 }
