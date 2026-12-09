@@ -59,5 +59,24 @@ BEGIN
   UPDATE log.doses SET compound='retatrutide',dose_mg=0.75,units=7.5,skipped=false WHERE id=another;
   ASSERT (SELECT remaining_mg=7.25 AND remaining_units IS NULL FROM log.vials WHERE user_id=owner_id AND compound='retatrutide');
   ASSERT (SELECT remaining_mg=5 FROM log.vials WHERE id=next_vial);
+
+  -- Passcode calls supply a null user to the RPC. They share their receipt with the owner account.
+  UPDATE log.owner SET user_id=owner_id WHERE singleton;
+  key := gen_random_uuid();
+  receipt := public.log_write_for(NULL, 'dose_log', jsonb_build_object(
+    'compound','tirzepatide','dose_mg',1.25,'request_id',key));
+  ASSERT receipt->>'vial_inventory'='updated', receipt::text;
+  ASSERT public.log_write_for(NULL,'dose_log',jsonb_build_object(
+    'compound','tirzepatide','dose_mg',1.25,'request_id',key))=receipt;
+  ASSERT public.log_write_for(owner_id,'dose_log',jsonb_build_object(
+    'compound','tirzepatide','dose_mg',1.25,'request_id',key))=receipt;
+  ASSERT (SELECT count(*)=1 FROM log.dose_write_receipts WHERE user_id=owner_id AND request_id=key);
+  ASSERT (SELECT remaining_mg=3.75 FROM log.vials WHERE id=original);
+
+  -- The same request ID is independent for another account.
+  replay := public.log_write_for(other_id, 'dose_log', jsonb_build_object(
+    'compound','tirzepatide','dose_mg',1.25,'request_id',key));
+  ASSERT replay->>'ok'='true' AND replay->>'id' <> receipt->>'id';
+  ASSERT (SELECT count(*)=1 FROM log.doses WHERE user_id=other_id);
 END $$;
 ROLLBACK;
