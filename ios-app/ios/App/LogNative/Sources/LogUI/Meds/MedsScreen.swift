@@ -65,7 +65,7 @@ public struct MedsScreen: View {
                 let shortcuts = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 2))
                 shortcuts {
                     shortcut(.sites, title: "Sites")
-                    shortcut(.level, title: "Active level")
+                    shortcut(.level, title: "Estimates")
                     shortcut(.history, title: "History")
                 }
                 .padding(5)
