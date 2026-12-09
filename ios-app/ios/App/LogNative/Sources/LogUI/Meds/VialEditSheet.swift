@@ -551,6 +551,7 @@ struct VialEditSheet: View {
             // An emptied field clears it, the same way an emptied note does.
             payload["label"] = l
             payload["notes"] = n
+            payload["expired_on"] = expires.map { LogTime.dayKey($0) } ?? ""
         }
 
         busy = true

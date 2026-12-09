@@ -24,6 +24,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var calorieTarget: Double?
     public var protein: Double?
     public var proteinTarget: Double?
+    /// IANA time zone identifier used when this snapshot was written (optional for backward compatibility).
+    public let timeZoneId: String?
 
     public static let appGroup = "group.com.pranaybop.log"
     static let key = "log.widgetSnapshot"
@@ -64,11 +66,19 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         return WidgetSnapshot(asOf: now, trend: sm.last?.trend, lost: p?.done, goal: p?.goal,
                               fraction: p?.fraction, weekly: p?.weekly, goalETA: p?.goalETA, spark: spark,
                               readiness: r?.score, readinessBand: r?.band, calories: food?.calories ?? 0, calorieTarget: t.calories,
-                              protein: food?.proteinG ?? 0, proteinTarget: t.protein)
+                              protein: food?.proteinG ?? 0, proteinTarget: t.protein,
+                              timeZoneId: LogTime.zone.identifier)
+    }
+
+    public var timeZone: TimeZone {
+        timeZoneId.flatMap(TimeZone.init(identifier:)) ?? LogTime.zone
     }
 
     /// Calories and protein belong to the day they were counted on.
-    public func isToday(_ now: Date = Date()) -> Bool { LogTime.dayKey(asOf) == LogTime.dayKey(now) }
+    public func isToday(_ now: Date = Date()) -> Bool {
+        let tz = timeZone
+        return LogTime.dayKey(asOf, in: tz) == LogTime.dayKey(now, in: tz)
+    }
 }
 
 public enum HomeWidgets {
@@ -77,7 +87,7 @@ public enum HomeWidgets {
     @MainActor
     public static func publish(_ d: Dashboard, now: Date = Date()) {
         var snap = WidgetSnapshot.make(d, now: now)
-        if let old = WidgetSnapshot.load(), LogTime.dayKey(old.asOf) == LogTime.dayKey(now) {
+        if let old = WidgetSnapshot.load(), old.isToday(now) {
             var same = old
             same.asOf = snap.asOf
             if same == snap { return }
@@ -109,7 +119,7 @@ public struct SnapshotProvider: TimelineProvider {
                                        weekly: -1.4, goalETA: Date().addingTimeInterval(110 * 86400),
                                        spark: (0..<30).map { 266 - Double($0) * 0.26 + sin(Double($0)) * 0.3 },
                                        readiness: 6.4, readinessBand: "Normal", calories: 1240, calorieTarget: 2200,
-                                       protein: 96, proteinTarget: 150)
+                                       protein: 96, proteinTarget: 150, timeZoneId: LogTime.zone.identifier)
 
     public func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: Date(), snap: Self.sample) }
 
@@ -118,10 +128,14 @@ public struct SnapshotProvider: TimelineProvider {
     }
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = SnapshotEntry(date: Date(), snap: WidgetSnapshot.load())
+        let now = Date()
+        let snap = WidgetSnapshot.load()
+        let entry = SnapshotEntry(date: now, snap: snap)
         // The app reloads the widgets when data changes; also redraw just after midnight so
         // calories and protein reset to the new day.
-        let midnight = LogTime.startOfDay(LogTime.shift(LogTime.today(), 1)).addingTimeInterval(60)
+        let tz = snap?.timeZone ?? LogTime.zone
+        let tomorrow = LogTime.shift(LogTime.dayKey(now, in: tz), 1)
+        let midnight = LogTime.startOfDay(tomorrow, in: tz).addingTimeInterval(60)
         completion(Timeline(entries: [entry], policy: .after(midnight)))
     }
 }
@@ -201,14 +215,17 @@ struct WeightWidgetView: View {
                 Text(wnum(s.trend)).font(.system(.body, design: .rounded).weight(.bold))
             }
             .gaugeStyle(.accessoryCircularCapacity)
+            .privacySensitive()
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(wnum(s.trend, 1)) lb").font(.headline)
                 Text("\(wsigned(s.lost.map { -$0 })) lb since start").font(.caption)
                 if let f = s.fraction, let g = s.goal { Text("\(Int((f * 100).rounded()))% to \(wnum(g))").font(.caption) }
             }
+            .privacySensitive()
         case .accessoryInline:
             Text("\(wnum(s.trend, 1)) lb · \(wsigned(s.weekly, 1))/wk")
+                .privacySensitive()
         case .systemMedium:
             HStack(spacing: 14) {
                 summary(s)
@@ -279,13 +296,16 @@ struct ReadinessWidgetView: View {
                 Text(wnum(score, 1))
             }
             .gaugeStyle(.accessoryCircular)
+            .privacySensitive()
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("Readiness \(wnum(score, 1))").font(.headline)
                 Text(s.readinessBand ?? "").font(.caption)
             }
+            .privacySensitive()
         case .accessoryInline:
             Text("Readiness \(wnum(score, 1)) · \(s.readinessBand ?? "")")
+                .privacySensitive()
         default:
             VStack(spacing: 6) {
                 Text("Readiness").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -351,13 +371,16 @@ struct FoodWidgetView: View {
                 Text(wnum(remain))
             }
             .gaugeStyle(.accessoryCircularCapacity)
+            .privacySensitive()
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(wnum(remain)) kcal left").font(.headline)
                 Text("\(wnum(protein)) / \(wnum(s.proteinTarget)) g protein").font(.caption)
             }
+            .privacySensitive()
         case .accessoryInline:
             Text("\(wnum(remain)) kcal left · \(wnum(protein)) g protein")
+                .privacySensitive()
         default:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Food today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
