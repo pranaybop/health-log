@@ -46,6 +46,32 @@ export function shiftDay(dayStr, deltaDays) {
   return dt.toISOString().slice(0, 10);
 }
 
+function calendarDayTime(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day ? time : NaN;
+}
+
+// The saved day is the last input date. The model predicts the following health day.
+export function forecastWindow(sourceDay, today) {
+  if (!Number.isFinite(calendarDayTime(sourceDay))) return { day: null, state: "unavailable" };
+  const day = shiftDay(sourceDay, 1);
+  const state = day < today ? "expired"
+    : day === today ? "today"
+    : day === shiftDay(today, 1) ? "tomorrow" : "unavailable";
+  return { day, state };
+}
+
+// Calendar days stay evenly spaced even across local daylight-saving transitions.
+export function chartDayPositions(labels) {
+  const times = labels.map(calendarDayTime);
+  const span = times.at(-1) - times[0];
+  if (span > 0 && times.every((time, i) => Number.isFinite(time) && (i === 0 || time > times[i - 1]))) {
+    return times.map((time) => (time - times[0]) / span);
+  }
+  return labels.map((_, i) => labels.length === 1 ? 0.5 : i / (labels.length - 1));
+}
+
 export function localDayCutoff(days, tz = DEFAULT_TIME_ZONE, now = new Date()) {
   const today = localDayKey(now, tz);
   return today ? shiftDay(today, -days) : "";
@@ -75,10 +101,7 @@ export function computeEMA(values, alpha = 0.25) {
   return out;
 }
 
-// Deduplicate weigh-ins by local day (keeping the latest reading per day) and compute EMA
-// across full history before applying any range window so range toggles never shift EMA values.
-export function buildWeightTrendSeries(weights, tz = DEFAULT_TIME_ZONE, days = 9999, options = {}) {
-  const { alpha = 0.25, now = new Date() } = options;
+function dailyWeights(weights, tz) {
   const byDay = new Map();
   for (const w of weights || []) {
     const day = localDayKey(w?.measured_at, tz);
@@ -91,6 +114,13 @@ export function buildWeightTrendSeries(weights, tz = DEFAULT_TIME_ZONE, days = 9
       byDay.set(day, { ts, val });
     }
   }
+  return byDay;
+}
+
+// Compute EMA across full history before applying any range window so range toggles never shift it.
+export function buildWeightTrendSeries(weights, tz = DEFAULT_TIME_ZONE, days = 9999, options = {}) {
+  const { alpha = 0.25, now = new Date() } = options;
+  const byDay = dailyWeights(weights, tz);
   const allDays = [...byDay.keys()].sort();
   const weightByDay = new Map(allDays.map((day) => [day, byDay.get(day).val]));
   const allVals = allDays.map((day) => weightByDay.get(day));
@@ -99,6 +129,59 @@ export function buildWeightTrendSeries(weights, tz = DEFAULT_TIME_ZONE, days = 9
   const fullPoints = allDays.map((day, i) => ({ day, weight: allVals[i], ema: allEma[i] }));
   const points = filterByDays(fullPoints, (p) => p.day, days, tz, now);
   return { points, weightByDay, emaByDay };
+}
+
+/** Estimate maintenance from food and weight measured over the same period. */
+export function estimateMaintenance(totalsByDay, weights, { today, tz, calorieTarget }) {
+  const cutoff = shiftDay(today, -28);
+  const weighIns = [...dailyWeights(weights, tz).entries()]
+    .filter(([day, { val }]) => day >= cutoff && day < today && val > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const firstDay = weighIns[0]?.[0];
+  const lastDay = weighIns.at(-1)?.[0];
+  const food = [];
+  for (const [day, row] of totalsByDay) {
+    // Food from the day of the final weigh-in can come after the reading.
+    if (!firstDay || day < firstDay || day >= lastDay) continue;
+    const calories = Number(row.calories);
+    if (Number.isFinite(calories) && calories >= 800) food.push(calories);
+  }
+
+  const result = {
+    estTdee: null, weeklyRateLb: null, confidence: "Learning", nextTarget: null,
+    food28Count: food.length, weight28Count: weighIns.length,
+  };
+  const firstTime = calendarDayTime(firstDay);
+  const span = (calendarDayTime(lastDay) - firstTime) / 86400000;
+  if (!(span >= 14) || weighIns.length < 6 || food.length < Math.max(10, Math.ceil(span * 0.5))) return result;
+
+  const xs = weighIns.map(([day]) => (calendarDayTime(day) - firstTime) / 86400000);
+  const ys = weighIns.map(([, { val }]) => val);
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const mx = mean(xs);
+  const my = mean(ys);
+  let covariance = 0;
+  let variance = 0;
+  for (let i = 0; i < xs.length; i++) {
+    covariance += (xs[i] - mx) * (ys[i] - my);
+    variance += (xs[i] - mx) ** 2;
+  }
+  const slope = covariance / variance;
+  const estimate = mean(food) - slope * 3500;
+  // Same plausibility bounds used by the iPhone app.
+  if (!(estimate >= 1000 && estimate <= 6000)) return result;
+
+  result.estTdee = Math.round(estimate);
+  result.weeklyRateLb = slope * 7;
+  result.confidence = span >= 21 && weighIns.length >= 10 && food.length >= Math.max(18, Math.ceil(span * 0.7))
+    ? "High confidence" : "Estimated";
+  if (calorieTarget > 0) {
+    const desiredLoss = Math.min(2, ys.at(-1) * 0.0075);
+    const target = result.estTdee - desiredLoss * 3500 / 7;
+    const delta = Math.max(-150, Math.min(150, target - calorieTarget));
+    result.nextTarget = Math.max(1500, Math.min(2600, Math.round((calorieTarget + delta) / 25) * 25));
+  }
+  return result;
 }
 
 // Take a historical snapshot at the end of the selected local day, and today's at the current time.
