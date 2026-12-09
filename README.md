@@ -5,7 +5,7 @@ A GLP-1 and health tracker built on top of the private `log` schema in Supabase 
 - **iPhone app (`ios-app/`):** native SwiftUI app (embedded web/Capacitor code was removed on Nov 26, 2026). Features, build, and install instructions are in [`ios-app/README.md`](ios-app/README.md#features).
 - **Web dashboard (`web/`):** authenticated web app supporting email/password sign-in (`log-auth`) and the owner passcode, backed by `log-dashboard` and `log-write` (unit tests in `tests/web/`).
 - **ML pipeline (`ml/`):** local Python pipeline (`features.py`, `train.py`, `predict.py`, `explore.py`, tests in `ml/test_pipeline.py`) that trains on `log.ml_daily_features` and publishes next-day sleep-crash risk, predicted HRV, plain-English drivers, and verified personal patterns to `log.ml_predictions`.
-- **Daily context sync (`scripts/sync_daily_context.py`):** syncs daily external context (DFW weather, barometric pressure delta, and Apple Calendar meeting load) into `log.daily_context`.
+- **Daily context sync (`scripts/sync_daily_context.py`):** syncs daily external context (DFW weather and barometric pressure delta) into `log.daily_context`.
 - **Supabase backend (`supabase/`):** Edge Functions (`supabase/functions/`) and versioned SQL migrations (`supabase/migrations/`).
 
 Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`, `tests/web/`, `ml/test_pipeline.py`).
@@ -85,7 +85,7 @@ Core tables:
 - `log.food_thoughts` — `thought_at`, `strength` (1 passing thought, 2 strong pull, 3 craving), `note`
 - `log.dose_plan` — PK `(user_id, planned_on)`: the planned weekly doses from the titration sheet in Drive (last tirzepatide week Nov 29, then retatrutide weeks 1–26, Dec 6 2026 to May 30 2027, 130 mg): `week`, `compound`, `dose_mg`, `units`, `vial_draw`, `notes`. Planned only; taken doses stay in `log.doses`.
 - `log.health_metrics` — PK `(user_id, day, metric)`: every other daily Apple Health number (`value`, `unit`, `source`, `updated_at`). Metrics: `heart_rate_avg` / `_min` / `_max`, `respiratory_rate`, `spo2_avg` / `_min`, `bp_systolic` / `bp_diastolic`, `glucose_avg` / `_min` / `_max`, `body_temp_f`, `basal_temp_f`, `wrist_temp_f`, `sleep_in_bed_h`, `sleep_core_min`, `sleep_deep_min`, `sleep_rem_min`, `sleep_awake_min`, `basal_kcal`, `total_kcal`, `dietary_kcal`, `water_oz`, `flights`, `cycling_mi`, `mindful_min`, `state_of_mind`, `height_in`
-- `log.daily_context` — PK `day`: external daily context populated by `scripts/sync_daily_context.py` (DFW weather, humidity, precipitation, wind, barometric pressure and 24h delta, Apple Calendar meeting counts/minutes/hours)
+- `log.daily_context` — PK `day`: external daily context populated by `scripts/sync_daily_context.py` (DFW weather, humidity, precipitation, wind, barometric pressure and 24h delta)
 - `log.ml_predictions` — PK `day`: daily ML forecasts produced by `ml/predict.py` (`sleep_crash_prob`, `sleep_crash_level`, `predicted_hrv_ms`, `hrv_baseline_28d`, `predicted_weight_delta_7d`, `drivers`, `patterns`, `model_metrics`, `generated_at`)
 - `log.office_visits`, `log.home_visits`, `log.gym_visits` — owner visit tracking tables (`arrived_at`, `left_at`, `minutes`; partial unique index enforces at most one open visit at a time)
 

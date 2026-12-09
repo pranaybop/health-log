@@ -338,10 +338,15 @@ public enum HealthAggregate {
         batch.metrics = metrics.list
 
         // ---- Weigh-ins and body fat: individual readings ----
-        for s in w.weights {
+        // Some apps re-write the same weigh-in to Health every time they sync, stamped with the
+        // time of that sync. Keep one reading per local day and weight (the earliest), so each
+        // real weigh-in is sent once.
+        var seenWeights = Set<String>()
+        for s in w.weights.sorted(by: { $0.start < $1.start }) {
             guard s.value.isFinite else { continue }
-            let lb = (s.unit == "kilogram" || s.unit == nil) ? s.value * kgToLb : s.value
-            batch.weights.append(HealthWeightRow(measuredAt: iso(s.start), weightLb: r1(lb), at: s.start))
+            let lb = r1((s.unit == "kilogram" || s.unit == nil) ? s.value * kgToLb : s.value)
+            guard seenWeights.insert("\(LogTime.dayKey(s.start))|\(lb)").inserted else { continue }
+            batch.weights.append(HealthWeightRow(measuredAt: iso(s.start), weightLb: lb, at: s.start))
         }
         for s in w.bodyFat {
             var p = s.value
