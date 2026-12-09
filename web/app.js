@@ -5,9 +5,12 @@ import {
   shiftDay,
   filterByDays,
   buildWeightTrendSeries,
+  estimateMaintenance,
+  forecastWindow,
+  chartDayPositions,
   snapshotTime,
   readAccountSession,
-} from "./dashboard-data.js";
+} from "./dashboard-data.js?v=review-1";
 
 (() => {
   const SUPABASE_FUNCTIONS = "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1";
@@ -224,6 +227,13 @@ import {
     return ["", "tirzepatide", "retatrutide", "semaglutide"].includes(String(dose.compound ?? "").trim().toLowerCase());
   }
 
+  function doseAmountLabel(dose) {
+    const amount = num(dose.dose_mg);
+    const mg = amount === null ? "" : `${fmt(amount, 2)} mg`;
+    if (dose.skipped) return mg ? `Skipped · ${mg} planned` : "Skipped";
+    return mg || "—";
+  }
+
   function estimateGlp1Mg(doses, protocol, atMs = Date.now()) {
     const halfLifeByCompound = new Map();
     for (const p of protocol || []) {
@@ -246,9 +256,9 @@ import {
 
   function latestMetric(healthMetrics, key) {
     const pts = healthMetrics?.[key];
-    if (!Array.isArray(pts) || !pts.length) return null;
-    const last = pts[pts.length - 1];
-    return { day: last[0], value: num(last[1]) };
+    if (!Array.isArray(pts)) return null;
+    const last = pts.findLast((point) => point?.[0] && num(point[1]) !== null);
+    return last ? { day: last[0], value: num(last[1]) } : null;
   }
 
   function metricOnDay(healthMetrics, key, dayStr) {
@@ -305,44 +315,6 @@ import {
     const remainingDays = 7 - dow;
     const rebalancedDaily = g.calories ? Math.max(1500, Math.round(g.calories + bankedKcal / remainingDays)) : null;
 
-    // 28-day Adaptive TDEE from logged food (>=800 kcal) + linear weight slope
-    const cut28 = shiftDay(todayKey, -28);
-    const food28 = totals.filter((r) => r.date >= cut28 && r.date < todayKey && (num(r.calories) || 0) >= 800);
-    const weight28 = weights.filter((w) => {
-      const day = localDayKey(new Date(w.measured_at), g.tz);
-      return day >= cut28 && day < todayKey && num(w.weight_lb) > 0;
-    });
-
-    let estTdee = null;
-    let weeklyRateLb = null;
-    let confidence = "Learning";
-    let nextTarget = null;
-
-    if (food28.length >= 10 && weight28.length >= 3) {
-      const avgIntake = food28.reduce((s, r) => s + (num(r.calories) || 0), 0) / food28.length;
-      const t0 = new Date(weight28[0].measured_at).getTime();
-      const xs = weight28.map((w) => (new Date(w.measured_at).getTime() - t0) / 86400000);
-      const ys = weight28.map((w) => num(w.weight_lb));
-      const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
-      const my = ys.reduce((a, b) => a + b, 0) / ys.length;
-      let cov = 0, vx = 0;
-      for (let i = 0; i < xs.length; i++) {
-        cov += (xs[i] - mx) * (ys[i] - my);
-        vx += (xs[i] - mx) ** 2;
-      }
-      if (vx > 0.5) {
-        const slopeLbPerDay = cov / vx;
-        weeklyRateLb = slopeLbPerDay * 7;
-        estTdee = Math.round(avgIntake - slopeLbPerDay * 3500);
-        confidence = food28.length >= 18 && weight28.length >= 10 ? "High confidence" : food28.length >= 10 ? "Estimated" : "Learning";
-        const latestW = num(weights[weights.length - 1]?.weight_lb) ?? g.startWeight;
-        const desiredWeeklyLoss = Math.min(2.0, latestW * 0.0075);
-        const rawTarget = estTdee - (desiredWeeklyLoss * 3500) / 7;
-        const clampedDelta = Math.max(-150, Math.min(150, rawTarget - g.calories));
-        if (g.calories) nextTarget = Math.max(1500, Math.min(2600, Math.round((g.calories + clampedDelta) / 25) * 25));
-      }
-    }
-
     return {
       weekStart,
       completedCount: completedDays.length,
@@ -350,12 +322,7 @@ import {
       bankedKcal: g.calories ? Math.round(bankedKcal) : null,
       rebalancedDaily,
       proteinHits,
-      estTdee,
-      weeklyRateLb,
-      confidence,
-      nextTarget,
-      food28Count: food28.length,
-      weight28Count: weight28.length,
+      ...estimateMaintenance(totalsMap, weights, { today: todayKey, tz: g.tz, calorieTarget: g.calories }),
     };
   }
 
@@ -456,7 +423,8 @@ import {
     const [minL, maxL] = calcRange(leftVals);
     const [minR, maxR] = dualAxis && rightVals.some((v) => v !== null && Number.isFinite(v)) ? calcRange(rightVals) : [0, 1];
 
-    const xAt = (i) => pad.left + (labels.length === 1 ? innerW / 2 : (i / (labels.length - 1)) * innerW);
+    const positions = chartDayPositions(labels);
+    const xAt = (i) => pad.left + positions[i] * innerW;
     const yAtL = (v) => pad.top + ((maxL - v) / (maxL - minL)) * innerH;
     const yAtR = (v) => pad.top + ((maxR - v) / (maxR - minR)) * innerH;
 
@@ -519,7 +487,10 @@ import {
       }
     });
 
-    const tickIdx = Array.from(new Set([0, Math.floor(labels.length / 2), labels.length - 1]));
+    const middle = positions.reduce((nearest, position, i) =>
+      Math.abs(position - 0.5) < Math.abs(positions[nearest] - 0.5) ? i : nearest, 0);
+    const showMiddle = Math.min(positions[middle], 1 - positions[middle]) * innerW >= 56;
+    const tickIdx = Array.from(new Set(showMiddle ? [0, middle, labels.length - 1] : [0, labels.length - 1]));
     const xLabelsSvg = tickIdx
       .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}" fill="var(--muted)" font-size="11">${esc(formatShortDate(labels[i]))}</text>`)
       .join("");
@@ -661,7 +632,9 @@ import {
         const svgX = ((e.clientX - rect.left) / rect.width) * cfg.width;
         const innerW = cfg.width - cfg.pad.left - cfg.pad.right;
         const frac = Math.max(0, Math.min(1, (svgX - cfg.pad.left) / innerW));
-        return cfg.kind === "bar" ? Math.min(cfg.labels.length - 1, Math.floor(frac * cfg.labels.length)) : Math.round(frac * (cfg.labels.length - 1));
+        if (cfg.kind === "bar") return Math.min(cfg.labels.length - 1, Math.floor(frac * cfg.labels.length));
+        return cfg.labels.reduce((nearest, _, i) =>
+          Math.abs(cfg.xAt(i) - svgX) <= Math.abs(cfg.xAt(nearest) - svgX) ? i : nearest, 0);
       };
 
       let selected = cfg.labels.length - 1;
@@ -739,19 +712,31 @@ import {
     });
   }
 
-  // CSV Export
-  function downloadCSV(filename, headers, rows) {
+  const exportColumns = new Map([
+    ["weights", ["measured_at", "weight_lb", "notes"]],
+    ["meals", ["eaten_at", "meal_type", "item", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "source"]],
+    ["daily_health", ["day", "steps", "distance_mi", "active_kcal", "exercise_min", "resting_hr", "hrv_ms", "vo2max", "sleep_hours", "source"]],
+    ["workouts", ["started_at", "activity", "duration_min", "distance_mi", "active_kcal", "avg_hr", "max_hr", "source"]],
+  ]);
+
+  function downloadCSV(kind, dashboard) {
+    const columns = exportColumns.get(kind);
+    if (!columns) return;
+    const rows = dashboard[kind] || [];
     const cell = (v) => {
       let value = String(v ?? "");
       if (typeof v === "string" && /^[\s]*[=+@-]/.test(value)) value = "'" + value;
       return `"${value.replace(/"/g, '""')}"`;
     };
-    const csv = [headers.map(cell).join(","), ...rows.map((r) => r.map(cell).join(","))].join("\n");
+    const csv = [
+      columns.map(cell).join(","),
+      ...rows.map((row) => columns.map((key) => cell(row[key])).join(",")),
+    ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename;
+    a.download = `health-log-${kind.replace("_", "-")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -790,7 +775,7 @@ import {
     const dayHealth = (d.daily_health || []).find((r) => String(r.day).slice(0, 10) === dayStr);
     const dayWorkouts = (d.workouts || []).filter((w) => localDayKey(new Date(w.started_at), g.tz) === dayStr);
     const dayCheckin = (d.checkins || []).find((c) => String(c.day).slice(0, 10) === dayStr);
-    const dayDoses = (d.doses || []).filter((x) => !x.skipped && localDayKey(new Date(x.taken_at), g.tz) === dayStr);
+    const dayDoses = (d.doses || []).filter((x) => localDayKey(x.taken_at, g.tz) === dayStr);
     const dayThoughts = (d.food_thoughts || []).filter((t) => localDayKey(new Date(t.thought_at), g.tz) === dayStr);
     const dayEffects = (d.side_effects || []).filter((s) => String(s.recorded_on).slice(0, 10) === dayStr);
 
@@ -856,7 +841,7 @@ import {
       ${(dayDoses.length || dayCheckin || dayThoughts.length || dayEffects.length) ? `
         <div class="drawer-section">
           <h3>GLP-1, Check-in &amp; Notes</h3>
-          ${dayDoses.map((x) => `<div class="list-item"><span>Dose: <strong>${esc(x.compound)} ${fmt(x.dose_mg, 2)} mg</strong></span><span class="pill blue">${esc(x.site || "logged")}</span></div>`).join("")}
+          ${dayDoses.map((x) => `<div class="list-item"><span>Dose: <strong>${esc(x.compound || "GLP-1")}</strong><br>${doseAmountLabel(x)}</span>${x.skipped ? "" : `<span class="pill blue">${esc(x.site || "Taken")}</span>`}</div>`).join("")}
           ${dayCheckin ? `<div class="list-item"><span>Check-in: Noise ${fmt(dayCheckin.food_noise)} · Energy ${fmt(dayCheckin.energy)} · Mood ${fmt(dayCheckin.mood)}</span></div>` : ""}
           ${dayCheckin?.notes ? `<div class="kpi-sub" style="margin:4px 0 8px">${esc(dayCheckin.notes)}</div>` : ""}
           ${dayThoughts.map((t) => `<div class="list-item"><span>Food thought: ${esc(t.note || "logged")}</span><span class="pill ${num(t.strength) >= 3 ? "rose" : "amber"}">${fmt(t.strength)}/3</span></div>`).join("")}
@@ -935,6 +920,56 @@ import {
     </button>`;
   }
 
+  function datedMetricChip(label, point, digits, unit = "") {
+    return `<div class="metric-chip">
+      <div class="metric-chip-label">${esc(label)}</div>
+      <div class="metric-chip-val">${point ? `${fmt(point.value, digits)}${esc(unit)}` : "—"}</div>
+      <div class="metric-chip-sub">${point ? esc(formatShortDate(point.day)) : "No data"}</div>
+    </div>`;
+  }
+
+  function recoveryForecast(prediction, today) {
+    const { day, state: timing } = forecastWindow(prediction?.day, today);
+    const current = timing === "today" || timing === "tomorrow";
+    const probability = num(prediction?.sleep_crash_prob);
+    const risk = probability !== null && probability >= 0 && probability <= 1 ? probability : null;
+    const hrv = num(prediction?.predicted_hrv_ms);
+    const baseline = num(prediction?.hrv_baseline_28d);
+    const showForecast = current && (risk !== null || hrv !== null);
+    const level = String(prediction?.sleep_crash_level || "").toLowerCase();
+    const riskColor = level === "high" ? "rose" : level === "moderate" ? "amber" : "";
+    const drivers = Array.isArray(prediction?.drivers) ? prediction.drivers : [];
+    const patterns = Array.isArray(prediction?.patterns) ? prediction.patterns : [];
+    const dateLabel = (current || timing === "expired") ? formatFullDate(day) : "";
+
+    return `<section class="card" id="recovery-forecast" data-forecast-today="${esc(today)}">
+      <div class="card-header">
+        <h2 class="card-title">Sleep and recovery forecast</h2>
+        ${dateLabel ? `<span class="pill">${esc(dateLabel)}</span>` : ""}
+      </div>
+      ${showForecast ? `
+        ${risk !== null ? `<div class="kpi-sub">Chance of sleeping under 5.5 hours
+          <span class="pill ${riskColor}">${Math.round(risk * 100)}%${["high", "moderate", "low"].includes(level) ? ` · ${level} risk` : ""}</span>
+        </div>` : ""}
+        ${hrv !== null ? `<div class="kpi-sub">Predicted HRV <strong>${fmt(hrv)} ms</strong>${baseline !== null ? ` (28-day baseline ${fmt(baseline)} ms)` : ""}</div>` : ""}
+        ${drivers.length ? `
+          <h3 class="card-title" style="margin:12px 0 6px">Factors in this forecast</h3>
+          ${drivers.map((driver) => `<div class="list-item">
+            <span>${esc(typeof driver === "string" ? driver : driver?.label || driver?.feature)}</span>
+            ${driver?.direction ? `<span class="pill">${esc(driver.direction)}</span>` : ""}
+          </div>`).join("")}
+        ` : ""}
+      ` : `<div class="kpi-sub">${timing === "expired" ? "This forecast has expired." : "No current forecast available."}</div>`}
+      ${patterns.length ? `
+        <h3 class="card-title" style="margin:12px 0 6px">Verified personal patterns</h3>
+        ${patterns.map((pattern) => `<div class="list-item">
+          <span>${esc(pattern.summary || pattern.label || `${pattern.x} → ${pattern.y}`)}</span>
+          ${pattern.r !== undefined ? `<span class="pill blue">r = ${fmt(pattern.r, 2)}</span>` : ""}
+        </div>`).join("")}
+      ` : ""}
+    </section>`;
+  }
+
   // ObsidianUI Status Bars, keyed to journal days in the profile time zone.
   function mealLogStrip(totals, today) {
     const counts = new Map((totals || []).map((row) => [String(row.date).slice(0, 10), num(row.meal_count)]));
@@ -971,9 +1006,12 @@ import {
     const todayPro = num(todayTotals.protein_g);
 
     const healthRows = d.daily_health || [];
-    const latestHealth = healthRows[healthRows.length - 1] || {};
-    const latestSleep = [...healthRows].reverse().find((r) => num(r.sleep_hours) !== null);
-    const latestHrv = [...healthRows].reverse().find((r) => num(r.hrv_ms) !== null);
+    const latestSleep = healthRows.findLast((r) => num(r.sleep_hours) !== null);
+    const sleepDetail = latestSleep ? [
+      esc(formatShortDate(latestSleep.day)),
+      num(latestSleep.hrv_ms) !== null ? `HRV ${fmt(latestSleep.hrv_ms)} ms` : "",
+      num(latestSleep.resting_hr) !== null ? `RHR ${fmt(latestSleep.resting_hr)} bpm` : "",
+    ].filter(Boolean).join(" · ") : "No sleep readings";
 
     const estMg = estimateGlp1Mg(d.doses, d.protocol);
 
@@ -983,11 +1021,6 @@ import {
     const whoopHrv = latestMetric(d.health_metrics, "whoop_hrv_rmssd_ms");
     const whoopStress = latestMetric(d.health_metrics, "whoop_stress");
     const whoopBat = latestMetric(d.health_metrics, "whoop_battery_pct");
-
-    const ml = d.ml_prediction;
-    const riskProb = num(ml?.sleep_crash_prob);
-    const riskLevel = String(ml?.sleep_crash_level || "").toLowerCase();
-    const riskPillClass = riskLevel === "high" ? "rose" : riskLevel === "moderate" ? "amber" : "";
 
     const recentWeights = filterByDays(weights, (w) => localDayKey(w.measured_at, g.tz), 60, g.tz);
     const weightTrend = buildWeightTrendSeries(weights, g.tz, 60);
@@ -1007,8 +1040,8 @@ import {
           ${statCard("nutrition", "Protein today", fmt(todayPro), "g",
             g.protein ? `Goal ${fmt(g.protein)} g` : "No protein target",
             buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-periwinkle)"))}
-          ${statCard("health", "Latest sleep", fmt(latestSleep?.sleep_hours, 1), "h",
-            `HRV ${fmt(latestHrv?.hrv_ms)} ms · RHR ${fmt(latestHealth.resting_hr)}`,
+          ${statCard("health", "Latest sleep", fmt(latestSleep?.sleep_hours, 1), latestSleep ? "h" : "",
+            sleepDetail,
             buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "var(--chart-violet)"))}
           ${statCard("glp1", "Estimated GLP-1", fmt(estMg, 2), "mg",
             nextPlan ? `Next dose ${esc(formatShortDate(nextPlan.planned_on))}` : "From logged doses",
@@ -1074,62 +1107,30 @@ import {
 
           <div class="card card-interactive" role="button" tabindex="0" data-jump-view="deepdive">
             <div class="card-header">
-              <div class="card-title">Adaptive TDEE</div>
+              <div class="card-title">Estimated daily burn</div>
               <span class="pill violet">${esc(adaptive.confidence)}</span>
             </div>
-            <div class="kpi-value">${adaptive.estTdee ? fmt(adaptive.estTdee) : "—"}<span class="kpi-unit">kcal</span></div>
-            <div class="kpi-sub">Next-week target: <strong>${fmt(adaptive.nextTarget)} kcal</strong></div>
-            <div class="kpi-sub" style="margin-top:8px">Based on ${adaptive.food28Count} food days &amp; ${adaptive.weight28Count} weigh-ins (28d)</div>
+            <div class="kpi-value">${adaptive.estTdee !== null ? `${fmt(adaptive.estTdee)}<span class="kpi-unit">kcal</span>` : "—"}</div>
+            ${adaptive.nextTarget !== null ? `<div class="kpi-sub">Next-week target: <strong>${fmt(adaptive.nextTarget)} kcal</strong></div>` : ""}
+            <div class="kpi-sub" style="margin-top:8px">${adaptive.food28Count} food days between weigh-ins · ${adaptive.weight28Count} weigh-in days (last 28 days)</div>
           </div>
         </div>
 
-        ${(whoopHr || whoopHrv || whoopStress) ? `
+        ${(whoopHr || whoopHrv || whoopStress || whoopBat) ? `
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Latest WHOOP readings</h2>
-              <span class="pill violet">Synced ${esc(formatShortDate(whoopHr?.day || whoopHrv?.day))}</span>
             </div>
             <div class="metric-chip-grid">
-              <div class="metric-chip"><div class="metric-chip-label">Live / Recent HR</div><div class="metric-chip-val">${fmt(whoopHr?.value)} bpm</div></div>
-              <div class="metric-chip"><div class="metric-chip-label">HRV (RMSSD)</div><div class="metric-chip-val">${fmt(whoopHrv?.value, 1)} ms</div></div>
-              <div class="metric-chip"><div class="metric-chip-label">Stress</div><div class="metric-chip-val">${fmt(whoopStress?.value, 2)}</div></div>
-              <div class="metric-chip"><div class="metric-chip-label">Band Battery</div><div class="metric-chip-val">${fmt(whoopBat?.value)}%</div></div>
+              ${datedMetricChip("Heart rate", whoopHr, 0, " bpm")}
+              ${datedMetricChip("HRV (RMSSD)", whoopHrv, 1, " ms")}
+              ${datedMetricChip("Stress", whoopStress, 2)}
+              ${datedMetricChip("Band battery", whoopBat, 0, "%")}
             </div>
           </div>
         ` : ""}
 
-        ${ml ? `
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Sleep and recovery forecast</h2>
-              <span class="pill ${riskPillClass}">${riskProb !== null ? `${Math.round(riskProb * 100)}%` : "—"} ${esc(ml.sleep_crash_level || "Forecast")} (Sleep &lt; 5.5h)</span>
-            </div>
-            <div class="grid grid-2">
-              <div>
-                <div class="kpi-sub" style="margin-bottom:8px">
-                  Predicted HRV: <strong>${fmt(ml.predicted_hrv_ms, 0)} ms</strong> (28d baseline ${fmt(ml.hrv_baseline_28d, 0)} ms)
-                </div>
-                <div class="card-title" style="margin:12px 0 6px">Today's Drivers</div>
-                ${(Array.isArray(ml.drivers) ? ml.drivers : []).map((dr) => `
-                  <div class="list-item">
-                    <span>${esc(typeof dr === "string" ? dr : dr.label || dr.feature || JSON.stringify(dr))}</span>
-                    ${dr?.direction ? `<span class="pill">${esc(dr.direction)}</span>` : ""}
-                  </div>
-                `).join("") || `<div class="muted">No drivers listed.</div>`}
-              </div>
-              <div>
-                <div class="card-title" style="margin-bottom:6px">Verified Personal Patterns</div>
-                ${(Array.isArray(ml.patterns) ? ml.patterns : []).map((pt) => `
-                  <div class="list-item">
-                    <span>${esc(pt.summary || pt.label || `${pt.x} → ${pt.y}`)}</span>
-                    ${pt.r !== undefined ? `<span class="pill blue">r = ${fmt(pt.r, 2)}</span>` : ""}
-                  </div>
-                `).join("") || `<div class="muted">No verified patterns yet.</div>`}
-              </div>
-            </div>
-          </div>
-        ` : ""}
-
+        ${recoveryForecast(d.ml_prediction, todayKey)}
 
       </div>
     `;
@@ -1220,6 +1221,17 @@ import {
           </header>
           <div class="dive-workspace">
             <div class="dive-trends">
+              <details class="dive-settings" ${document.querySelector(".dive-settings[open]") ? "open" : ""}>
+                <summary>Change metrics</summary>
+                <div class="dive-fields">
+                  <label>Quick comparison<select id="compare-preset" class="control-select">
+                    <option value="">Custom pair</option>
+                    ${presets.map(([a,b,title]) => `<option value="${a}/${b}" ${a === state.compareA && b === state.compareB ? "selected" : ""}>${esc(title)}</option>`).join("")}
+                  </select></label>
+                  ${metricSelect("compare-a", state.compareA, state.compareB, "Left axis")}
+                  ${metricSelect("compare-b", state.compareB, state.compareA, "Right axis")}
+                </div>
+              </details>
               <div data-result="comparison">
                 <div class="dive-readings">
                   ${metricReadout(metaA, valsA, labels, "left", decimals[state.compareA] ?? 0)}
@@ -1234,17 +1246,6 @@ import {
                 })}
                 ${hasReadings ? '<p class="dive-chart-note">Each line uses its own scale. Select a day to see its records.</p>' : ""}
               </div>
-              <details class="dive-settings" ${document.querySelector(".dive-settings[open]") ? "open" : ""}>
-                <summary>Change metrics</summary>
-                <div class="dive-fields">
-                  <label>Quick comparison<select id="compare-preset" class="control-select">
-                    <option value="">Custom pair</option>
-                    ${presets.map(([a,b,title]) => `<option value="${a}/${b}" ${a === state.compareA && b === state.compareB ? "selected" : ""}>${esc(title)}</option>`).join("")}
-                  </select></label>
-                  ${metricSelect("compare-a", state.compareA, state.compareB, "Left axis")}
-                  ${metricSelect("compare-b", state.compareB, state.compareA, "Right axis")}
-                </div>
-              </details>
             </div>
             <aside class="dive-relationship" data-result="correlation">
               <h3>Same-day relationship</h3>
@@ -1310,7 +1311,8 @@ import {
               <div class="metric-chip"><div class="metric-chip-label">Rebalanced Daily</div><div class="metric-chip-val">${fmt(adaptive.rebalancedDaily)} kcal</div></div>
             </div>
             <div class="kpi-sub">
-              Saved target: <strong>${fmt(g.calories)} kcal</strong> · Suggested next-week target: <strong>${fmt(adaptive.nextTarget)} kcal</strong> (clamped ±150 kcal/wk, floor 1,500 kcal, protein pinned at ${fmt(g.protein)} g).
+              ${g.calories ? `Saved target <strong>${fmt(g.calories)} kcal</strong>` : "No saved calorie target."}
+              ${adaptive.nextTarget !== null ? ` · Suggested next-week target <strong>${fmt(adaptive.nextTarget)} kcal</strong>` : ""}
             </div>
           </div>
         </div>
@@ -1673,8 +1675,8 @@ import {
                     <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(localDayKey(dose.taken_at, g.tz))}">
                       <td>${esc(formatDateTime(dose.taken_at, g.tz))}</td>
                       <td>${esc(dose.compound)}</td>
-                      <td class="num"><strong>${fmt(dose.dose_mg, 2)} mg</strong></td>
-                      <td class="muted">${esc(dose.site || "—")}</td>
+                      <td class="num"><strong>${doseAmountLabel(dose)}</strong></td>
+                      <td class="muted">${esc(dose.skipped ? "—" : dose.site || "—")}</td>
                     </tr>
                   `).join("") || `<tr><td colspan="4" class="muted">No doses logged.</td></tr>`}
                 </tbody>
@@ -1810,7 +1812,12 @@ import {
       ["hr_recovery_1min_bpm", "HR Recovery 1m", "bpm", 0],
     ];
 
-    const latestStages = ["sleep_deep_min", "sleep_rem_min", "sleep_core_min", "sleep_awake_min"].map((k) => latestMetric(hm, k));
+    const latestSleep = rows.findLast((r) => num(r.sleep_hours) !== null);
+    const latestSleepDay = latestSleep ? String(latestSleep.day).slice(0, 10) : "";
+    const sleepStages = [
+      ["Deep", metricOnDay(hm, "sleep_deep_min", latestSleepDay)],
+      ["REM", metricOnDay(hm, "sleep_rem_min", latestSleepDay)],
+    ].filter(([, value]) => value !== null);
     const activities = Array.from(new Set((d.workouts || []).map((w) => w.activity).filter(Boolean))).sort();
     const filteredWorkouts = getFilteredWorkouts(d, g);
 
@@ -1854,7 +1861,7 @@ import {
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Sleep Duration</h2>
-              ${latestStages.some(Boolean) ? `<span class="pill violet">Deep ${fmt(latestStages[0]?.value)}m · REM ${fmt(latestStages[1]?.value)}m</span>` : ""}
+              ${sleepStages.length ? `<span class="pill violet">${esc(formatShortDate(latestSleepDay))} · ${sleepStages.map(([label, value]) => `${label} ${fmt(value)}m`).join(" · ")}</span>` : ""}
             </div>
             ${buildBarChart({
               items: rows.filter((r) => num(r.sleep_hours) !== null).map((r) => ({ label: String(r.day).slice(0, 10), value: num(r.sleep_hours) })),
@@ -1973,6 +1980,7 @@ import {
       sec.classList.toggle("hidden", sec.id !== `view-${name}`);
     });
     const target = $("view-" + name);
+    if (name === "overview") refreshForecastDate();
     if (!state.dashboard || target.firstElementChild) return;
     try {
       views[name](state.dashboard);
@@ -1982,6 +1990,20 @@ import {
       target.innerHTML = '<div class="card load-error" role="alert">This section couldn’t load. <button type="button" class="btn" data-retry-view>Try again</button></div>';
     }
   }
+
+  function refreshForecastDate() {
+    const card = $("recovery-forecast");
+    if (!card || !state.dashboard) return;
+    const today = localDayKey(new Date(), state.dashboard.profile?.time_zone);
+    if (card.dataset.forecastToday !== today) {
+      card.outerHTML = recoveryForecast(state.dashboard.ml_prediction, today);
+    }
+  }
+
+  window.setInterval(refreshForecastDate, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshForecastDate();
+  });
 
   function showBanner(msg) {
     const el = $("status-banner");
@@ -2242,19 +2264,7 @@ import {
     }
 
     const exp = e.target.closest("[data-export]");
-    if (exp) {
-      const kind = exp.dataset.export;
-      const d = state.dashboard;
-      if (kind === "weights") {
-        downloadCSV("health-log-weights.csv", ["measured_at", "weight_lb", "notes"], (d.weights || []).map((w) => [w.measured_at, w.weight_lb, w.notes]));
-      } else if (kind === "meals") {
-        downloadCSV("health-log-meals.csv", ["eaten_at", "meal_type", "item", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "source"], (d.meals || []).map((m) => [m.eaten_at, m.meal_type, m.item, m.quantity, m.calories, m.protein_g, m.carbs_g, m.fat_g, m.fiber_g, m.source]));
-      } else if (kind === "daily_health") {
-        downloadCSV("health-log-daily-health.csv", ["day", "steps", "distance_mi", "active_kcal", "exercise_min", "resting_hr", "hrv_ms", "vo2max", "sleep_hours", "source"], (d.daily_health || []).map((r) => [r.day, r.steps, r.distance_mi, r.active_kcal, r.exercise_min, r.resting_hr, r.hrv_ms, r.vo2max, r.sleep_hours, r.source]));
-      } else if (kind === "workouts") {
-        downloadCSV("health-log-workouts.csv", ["started_at", "activity", "duration_min", "distance_mi", "active_kcal", "avg_hr", "max_hr", "source"], (d.workouts || []).map((w) => [w.started_at, w.activity, w.duration_min, w.distance_mi, w.active_kcal, w.avg_hr, w.max_hr, w.source]));
-      }
-    }
+    if (exp) downloadCSV(exp.dataset.export, state.dashboard);
   });
 
   document.addEventListener("change", (e) => {

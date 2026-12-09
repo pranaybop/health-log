@@ -6,11 +6,6 @@ public enum WhoopAnalytics {
     // MARK: - Today: Strain vs. Fueling
 
     public struct FuelCue: Equatable, Sendable {
-        public var strain: Double
-        public var calories: Double
-        public var calorieTarget: Double?
-        public var protein: Double
-        public var proteinTarget: Double?
         public var isUnderFueled: Bool
         public var message: String
     }
@@ -60,15 +55,7 @@ public enum WhoopAnalytics {
             message = parts.joined(separator: " · ")
         }
 
-        return FuelCue(
-            strain: strain,
-            calories: kcal,
-            calorieTarget: kcalTarget,
-            protein: protein,
-            proteinTarget: protTarget,
-            isUnderFueled: underFueled,
-            message: message
-        )
+        return FuelCue(isUnderFueled: underFueled, message: message)
     }
 
     // MARK: - Trends: Shot-day RHR / HRV Recovery Correlation
