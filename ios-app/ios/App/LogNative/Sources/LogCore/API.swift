@@ -98,9 +98,12 @@ public enum LogAPI {
 
     /// A session that comes back 401 gets one refresh and one more try.
     private static func withRetry<T>(_ credential: LogCredential, _ run: (LogCredential) async throws -> T) async throws -> T {
+        try Task.checkCancellation()
         do { return try await run(credential) }
         catch LogError.unauthorized {
+            try Task.checkCancellation()
             guard case .session = credential, let fresh = await LogCredentials.shared.forceRefresh() else { throw LogError.unauthorized }
+            try Task.checkCancellation()
             return try await run(fresh)
         }
     }
@@ -159,7 +162,9 @@ public enum LogAPI {
     }
 
     private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
         do { return try await session.data(for: req) }
+        catch where Task.isCancelled { throw CancellationError() }
         catch { throw LogError.network("Couldn’t reach the log. Check your connection.") }
     }
 

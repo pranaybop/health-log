@@ -39,14 +39,18 @@ struct HealthSyncFullPanel: View {
         let blocked = status.blockedReason
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                Task { _ = await NativeHealthSync.shared.syncNow(days: 30) }
+                if status.isSyncing {
+                    status.stopSync()
+                } else {
+                    Task { _ = await NativeHealthSync.shared.syncNow(days: 30) }
+                }
             } label: {
-                Text(status.isSyncing ? "Syncing…" : "Sync the last 30 days")
+                Text(status.isSyncing ? "Stop sync" : "Sync the last 30 days")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(status.isSyncing || blocked != nil)
+            .disabled(blocked != nil)
             .accessibilityIdentifier("health.sync")
 
             Button {
@@ -58,7 +62,7 @@ struct HealthSyncFullPanel: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .disabled(status.backfill.running || blocked != nil)
+            .disabled(status.isSyncing || status.backfill.running || blocked != nil)
             .accessibilityIdentifier("health.backfill")
 
             Text(blocked ?? status.statusLine)
@@ -110,14 +114,18 @@ struct HealthSyncCompactRow: View {
                 .lineLimit(lines)
             Spacer(minLength: 8)
             Button {
-                Task { _ = await NativeHealthSync.shared.syncNow(days: 7) }
+                if status.isSyncing {
+                    status.stopSync()
+                } else {
+                    Task { _ = await NativeHealthSync.shared.syncNow(days: 7) }
+                }
             } label: {
-                Text(status.isSyncing ? "Syncing…" : label)
+                Text(status.isSyncing ? "Stop sync" : label)
                     .lineLimit(1)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .disabled(status.isSyncing || blocked != nil)
+            .disabled(blocked != nil)
         }
     }
 }
