@@ -133,6 +133,28 @@ final class MedsTests: XCTestCase {
         dose.notes = "test; site Abd UL; more"
         XCTAssertEqual(Analytics.siteLabel(dose), "Upper left belly")
     }
+
+    func testVialRunwayCaseInsensitiveActiveProtocolAndExcludesExpired() throws {
+        let json = """
+        {"protocol":[
+            {"id":"p1","compound":"Tirzepatide","typical_dose_mg":2.0,"status":"paused"},
+            {"id":"p2","compound":"tirzepatide","typical_dose_mg":5.0,"status":"active"}
+          ],
+         "vials":[
+            {"id":"v_expired","compound":"TIRZEPATIDE","remaining_mg":20,"expired_on":"2026-11-20"},
+            {"id":"v_active","compound":"Tirzepatide","remaining_mg":10,"expired_on":"2026-12-31"}
+          ]}
+        """
+        let dd = try Dashboard.decode(Data(json.utf8))
+        let now = LogTime.parse("2026-11-24T12:00:00-06:00")!
+        let runway = Analytics.vialRunway(dd, now: now)
+        XCTAssertTrue(runway.ready)
+        XCTAssertEqual(runway.items.map(\.vial.id), ["v_active"])
+        XCTAssertEqual(runway.soonest?.weeks ?? 0, 2.0, accuracy: 1e-6) // 10 mg / 5 mg active protocol
+        let comp = Analytics.compoundRunway(dd, "Tirzepatide", now: now)
+        XCTAssertEqual(comp.mg ?? 0, 10.0, accuracy: 1e-6)
+        XCTAssertEqual(comp.weeks ?? 0, 2.0, accuracy: 1e-6)
+    }
 }
 
 extension MedsTests {

@@ -1,10 +1,17 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { adminClient, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
+import {
+  adminClient,
+  checkRateLimit,
+  clientIp,
+  failDelay,
+  resolveCaller,
+  userParam,
+} from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
-// GET the owner's office visits (log.office_visits) for the last 8 weeks. Read-only: the only
-// database call is public.log_office_visits_for, a select. The owner only, by session, passcode
-// or bot token; anyone else gets 401. The app works out days, weeks and the 6-hour target.
+// GET the owner's office/home/gym visits for the last 8 weeks. Read-only: the only
+// database call is public.log_office_visits_for. Unauthenticated callers get 401;
+// authenticated non-owner accounts get 403 so clients do not trigger refresh loops.
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
@@ -13,8 +20,15 @@ Deno.serve(async (req: Request) => {
   if (!admin) return json(500, { error: "server_misconfigured" });
 
   try {
+    const hasSecretHeader = !!(req.headers.get("x-log-passcode")?.trim() || req.headers.get("x-log-token")?.trim());
     const caller = await resolveCaller(req, admin);
     if (!caller) {
+      if (hasSecretHeader) {
+        const rl = await checkRateLimit(admin, "secret-fail:office", clientIp(req), 12, 600);
+        if (!rl.allowed) {
+          return json(429, { error: "rate_limited" }, { "Retry-After": String(rl.retryAfter || 60) });
+        }
+      }
       await failDelay();
       return json(401, { error: "unauthorized" });
     }
@@ -24,8 +38,7 @@ Deno.serve(async (req: Request) => {
       return json(500, { error: "query_failed" });
     }
     if (data === null) {
-      await failDelay();
-      return json(401, { error: "unauthorized" });
+      return json(403, { error: "forbidden" });
     }
     return json(200, data);
   } catch (err) {

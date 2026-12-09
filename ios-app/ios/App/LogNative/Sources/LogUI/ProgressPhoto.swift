@@ -120,12 +120,11 @@ struct WeighPhotoOffer: View {
             guard let item else { return }
             Task {
                 defer { libraryItem = nil }
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    await save(image)
-                } else {
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
                     note = "Couldn’t read that photo."
+                    return
                 }
+                await save(rawData: data)
             }
         }
         .fullScreenCover(isPresented: $showCamera) {
@@ -139,14 +138,43 @@ struct WeighPhotoOffer: View {
         }
     }
 
-    private func save(_ image: UIImage) async {
+    private func save(rawData: Data) async {
         guard !busy else { return }
-        guard let jpeg = ProgressJPEG.data(from: image) else {
-            note = "That photo is too large."
-            return
-        }
         busy = true
         note = nil
+        let decoded: Result<Data, PhotoEncodeError> = await Task.detached(priority: .userInitiated) {
+            guard let image = UIImage(data: rawData) else { return .failure(.unreadable) }
+            guard let jpeg = ProgressJPEG.data(from: image) else { return .failure(.tooLarge) }
+            return .success(jpeg)
+        }.value
+        switch decoded {
+        case .success(let jpeg):
+            await upload(jpeg: jpeg)
+        case .failure(.unreadable):
+            note = "Couldn’t read that photo."
+            busy = false
+        case .failure(.tooLarge):
+            note = "That photo is too large."
+            busy = false
+        }
+    }
+
+    private func save(_ image: UIImage) async {
+        guard !busy else { return }
+        busy = true
+        note = nil
+        let jpeg = await Task.detached(priority: .userInitiated) {
+            ProgressJPEG.data(from: image)
+        }.value
+        guard let jpeg else {
+            note = "That photo is too large."
+            busy = false
+            return
+        }
+        await upload(jpeg: jpeg)
+    }
+
+    private func upload(jpeg: Data) async {
         do {
             try await store.uploadProgressPhoto(jpeg: jpeg, weightLb: offer.weightLb, weightId: offer.weightId, takenAt: offer.takenAt)
             onSaved()
@@ -158,6 +186,11 @@ struct WeighPhotoOffer: View {
             note = "Could not save the photo."
         }
         busy = false
+    }
+
+    private enum PhotoEncodeError: Error {
+        case unreadable
+        case tooLarge
     }
 }
 
@@ -200,6 +233,9 @@ struct ProgressPhotosCard: View {
         }
         .sheet(item: $viewer) { photo in
             PhotoViewer(photo: photo) { Task { await delete(photo) } }
+        }
+        .onChange(of: store.isLocked) { _, locked in
+            if locked { PhotoMemoryCache.shared.purge() }
         }
     }
 
@@ -272,24 +308,95 @@ private struct PhotoThumb: View {
         PhotoImage(photo: photo, fit: false)
             .frame(width: 168, height: 224)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
+/// Ephemeral loader + small in-memory cache for private progress photos so bytes never land
+/// in `URLCache.shared` on disk, and are purged immediately when the app locks.
+@MainActor
+private final class PhotoMemoryCache {
+    static let shared = PhotoMemoryCache()
+
+    private let cache: NSCache<NSString, UIImage>
+    private let session: URLSession
+
+    private init() {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 40
+        c.totalCostLimit = 40 * 1024 * 1024
+        self.cache = c
+
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        self.session = URLSession(configuration: config)
+    }
+
+    func cached(for url: URL) -> UIImage? {
+        cache.object(forKey: url.absoluteString as NSString)
+    }
+
+    func load(url: URL) async -> UIImage? {
+        if let hit = cached(for: url) { return hit }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        req.httpMethod = "GET"
+        guard let (data, response) = try? await session.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            return nil
+        }
+        let image = await Task.detached(priority: .userInitiated) {
+            UIImage(data: data)
+        }.value
+        guard let image, !Task.isCancelled else { return nil }
+        let cost = data.count
+        cache.setObject(image, forKey: url.absoluteString as NSString, cost: cost)
+        return image
+    }
+
+    func purge() {
+        cache.removeAllObjects()
     }
 }
 
 private struct PhotoImage: View {
     var photo: ProgressPhoto
     var fit: Bool
+    @Environment(LogStore.self) private var store
+    @State private var image: UIImage?
 
     var body: some View {
-        let url = photo.url.flatMap(URL.init(string:))
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().aspectRatio(contentMode: fit ? .fit : .fill)
-            default:
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: fit ? .fit : .fill)
+            } else {
                 ZStack {
                     LogColor.surface2
                     Image(systemName: "photo").font(.title2).foregroundStyle(LogColor.ink2)
                 }
+            }
+        }
+        .task(id: photo.url) {
+            guard !store.isLocked, let url = photo.url.flatMap(URL.init(string:)) else {
+                image = nil
+                return
+            }
+            if let cached = PhotoMemoryCache.shared.cached(for: url) {
+                image = cached
+                return
+            }
+            let loaded = await PhotoMemoryCache.shared.load(url: url)
+            if !store.isLocked {
+                image = loaded
+            }
+        }
+        .onChange(of: store.isLocked) { _, locked in
+            if locked {
+                image = nil
+                PhotoMemoryCache.shared.purge()
             }
         }
     }

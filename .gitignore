@@ -6,3 +6,12 @@
 .token-sha256
 ACCESS-LINK*
 ACCESS-LINK.txt
+.venv/
+venv/
+data/
+__pycache__/
+*.pyc
+*.pyo
+*.joblib
+*.pkl
+*.ipa

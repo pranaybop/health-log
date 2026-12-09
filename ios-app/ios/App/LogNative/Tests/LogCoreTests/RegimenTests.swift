@@ -57,5 +57,32 @@ final class RegimenTests: XCTestCase {
         XCTAssertFalse(r.isDoseDay("2026-12-26"))
         XCTAssertFalse(r.isDoseDay("2026-12-27"))
         XCTAssertTrue(r.isDoseDay("2026-12-28"))
+        XCTAssertEqual(r.plannedDoseCount(through: "2026-12-25"), 5)
+        XCTAssertEqual(r.plannedDoseCount(through: "2026-12-27"), 5)
+        XCTAssertEqual(r.plannedDoseCount(through: "2026-12-28"), 6)
+    }
+
+    func testInvalidDatesAndRepeatCycleTakenFiltering() throws {
+        let json = """
+        {"regimens":[
+            {"compound":"tesamorelin","dose_mg":1.4,"every_days":1,"start_on":"0001-01-01","end_on":"2026-12-31"},
+            {"compound":"tesamorelin","dose_mg":1.4,"every_days":1,"start_on":"not-a-date"},
+            {"compound":"tesamorelin","dose_mg":1.4,"every_days":1,"start_on":"2026-12-20","end_on":"2026-12-10"},
+            {"compound":"tesamorelin","dose_mg":1.4,"every_days":2,"start_on":"2026-12-20","end_on":"2026-12-30"}
+          ],
+         "doses":[
+            {"taken_at":"2026-11-01T18:00:00Z","compound":"tesamorelin","dose_mg":1.4},
+            {"taken_at":"2026-12-20T18:00:00Z","compound":"tesamorelin","dose_mg":1.4},
+            {"taken_at":"2026-12-22T18:00:00Z","compound":"tesamorelin","dose_mg":1.4,"skipped":true},
+            {"taken_at":"2027-01-05T18:00:00Z","compound":"tesamorelin","dose_mg":1.4}
+          ]}
+        """
+        let d = try Dashboard.decode(Data(json.utf8))
+        let statuses = Analytics.regimenStatuses(d, now: LogTime.parse("2026-12-24T12:00:00-06:00")!)
+        XCTAssertEqual(statuses.count, 1)
+        let s = statuses[0]
+        XCTAssertEqual(s.totalShots, 6)   // Dec 20, 22, 24, 26, 28, 30
+        XCTAssertEqual(s.shotNumber, 3)   // Dec 20, 22, 24
+        XCTAssertEqual(s.taken, 1)        // Only Dec 20 counts; Nov 1 & Jan 5 are out of range, Dec 22 skipped
     }
 }
