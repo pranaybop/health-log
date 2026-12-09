@@ -1,6 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { attachProgressPhotos } from "../_shared/progress_photos.ts";
-import { adminClient, corsHeaders, failDelay, resolveCaller, userParam } from "../_shared/auth.ts";
+import {
+  adminClient,
+  checkRateLimit,
+  clientIp,
+  corsHeaders,
+  failDelay,
+  resolveCaller,
+  userParam,
+} from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
 // GET the caller's dashboard: a signed-in account (Bearer token), or the owner
@@ -32,8 +40,15 @@ Deno.serve(async (req: Request) => {
   if (!admin) return json(500, { error: "server_misconfigured" }, cors);
 
   try {
+    const hasSecretHeader = !!(req.headers.get("x-log-passcode")?.trim() || req.headers.get("x-log-token")?.trim());
     const caller = await resolveCaller(req, admin);
     if (!caller) {
+      if (hasSecretHeader) {
+        const rl = await checkRateLimit(admin, "secret-fail:dashboard", clientIp(req), 12, 600);
+        if (!rl.allowed) {
+          return json(429, { error: "rate_limited" }, { ...cors, "Retry-After": String(rl.retryAfter || 60) });
+        }
+      }
       await failDelay();
       return json(401, { error: "unauthorized" }, cors);
     }
@@ -48,7 +63,11 @@ Deno.serve(async (req: Request) => {
         ? { kind: "user", email: caller.email }
         : { kind: "owner" };
     }
+    // computeEtag includes progress_photos_sig from log_dashboard_payload() so photo changes bust 304.
     const etag = await computeEtag(data);
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      delete (data as Record<string, unknown>).progress_photos_sig;
+    }
     const ifNoneMatch = (req.headers.get("if-none-match") ?? "").trim();
     if (ifNoneMatch && ifNoneMatch === etag) {
       return new Response(null, {

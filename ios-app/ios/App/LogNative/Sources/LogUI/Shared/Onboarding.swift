@@ -15,6 +15,7 @@ public struct Onboarding: View {
     @State private var inches = ""
     @State private var meds: [MedDraft] = MedDraft.all
     @State private var healthAsked = false
+    @State private var healthBusy = false
     @State private var healthNote: String?
     @State private var provider: MealAIProvider = .openai
     @State private var apiKey = ""
@@ -22,6 +23,10 @@ public struct Onboarding: View {
     @State private var protein = ""
     @State private var busy = false
     @State private var message: String?
+    @State private var savedProfile = false
+    @State private var savedWeight = false
+    @State private var savedRegimens: Set<String> = []
+    @State private var savedGoals = false
 
     public init() {}
 
@@ -116,7 +121,7 @@ public struct Onboarding: View {
                             Text(m.everyDays == 1 ? "Every day" : m.everyDays == 7 ? "Once a week" : "Every \(m.everyDays) days")
                         }
                         DatePicker(m.everyDays == 1 ? "Started" : "Last or first shot", selection: $m.start, displayedComponents: .date)
-                            .environment(\.timeZone, setupZone)
+                            .environment(\.timeZone, LogTime.zone)
                             .environment(\.calendar, LogTime.calendar)
                     }
                 }
@@ -130,14 +135,19 @@ public struct Onboarding: View {
             Caption("An iPhone on its own counts steps and walking, and a smart scale adds weigh-ins. An Apple Watch adds heart rate, sleep and workouts, but you don't need one. Log works without Apple Health too.")
             if let healthNote { Text(healthNote).font(.subheadline).foregroundStyle(LogColor.ink2) }
             Button {
-                Task { await connectHealth() }
+                guard !busy, !healthBusy, !healthAsked else { return }
+                healthBusy = true
+                Task {
+                    defer { healthBusy = false }
+                    await connectHealth()
+                }
             } label: {
-                Label(healthAsked ? "Connected" : "Connect Apple Health", systemImage: "heart.fill")
+                Label(healthAsked ? "Connected" : (healthBusy ? "Connecting…" : "Connect Apple Health"), systemImage: "heart.fill")
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
             }
             .buttonStyle(.bordered)
             .tint(LogColor.s4)
-            .disabled(healthAsked)
+            .disabled(healthAsked || healthBusy || busy)
         }
     }
 
@@ -172,23 +182,24 @@ public struct Onboarding: View {
         TextField(label, text: text).keyboardType(.decimalPad).modifier(FieldStyle())
     }
 
-    /// The zone this first run saves. Profile still defaults to Chicago until `finish`.
-    private var setupZone: TimeZone {
-        LogTime.use(zone: .current)
-        return LogTime.zone
-    }
-
     // MARK: Flow
 
     private func fillDefaults() {
+        LogTime.use(zone: .current)
         if let p = store.dashboard?.profile {
             if name.isEmpty { name = p.displayName ?? "" }
             if goal.isEmpty, let g = p.goalWeightLb { goal = Fmt.num(g, 0) }
         }
-        if let c = MealAIConfig.load() { provider = c.provider; apiKey = c.apiKey }
+        if let c = MealAIConfig.load() {
+            provider = c.provider
+            apiKey = c.apiKey
+        } else {
+            apiKey = ""
+        }
     }
 
     private func next() {
+        guard !busy else { return }
         message = nil
         if step == 0 {
             guard let w = Double(weight), (50...600).contains(w) else { message = "Enter your weight in pounds."; return }
@@ -209,6 +220,7 @@ public struct Onboarding: View {
             withAnimation { step += 1 }
             return
         }
+        busy = true
         Task { await finish() }
     }
 
@@ -222,33 +234,40 @@ public struct Onboarding: View {
     }
 
     private func finish() async {
-        busy = true
         defer { busy = false }
         do {
             let w = Double(weight) ?? 0
             let ft = Double(feet) ?? 0, inch = Double(inches) ?? 0
             let height = ft * 12 + inch
-            var setup: [String: Any] = [
-                "time_zone": TimeZone.current.identifier,
-                "start_weight_lb": w,
-                "settings": ["meal_logging": "app"],
-            ]
-            if !name.trimmingCharacters(in: .whitespaces).isEmpty { setup["display_name"] = name.trimmingCharacters(in: .whitespaces) }
-            if let g = Double(goal) { setup["goal_weight_lb"] = g }
-            if (48...90).contains(height) { setup["height_in"] = height }
-            try check(await store.write("account_setup", setup))
-            if (store.dashboard?.weights.isEmpty ?? true) {
-                try check(await store.write("weigh_in", ["weight_lb": w]))
+            if !savedProfile {
+                var setup: [String: Any] = [
+                    "time_zone": TimeZone.current.identifier,
+                    "start_weight_lb": w,
+                    "settings": ["meal_logging": "app"],
+                ]
+                if !name.trimmingCharacters(in: .whitespaces).isEmpty { setup["display_name"] = name.trimmingCharacters(in: .whitespaces) }
+                if let g = Double(goal) { setup["goal_weight_lb"] = g }
+                if (48...90).contains(height) { setup["height_in"] = height }
+                try check(await store.write("account_setup", setup))
+                savedProfile = true
             }
-            for m in meds where m.on {
+            if !savedWeight, (store.dashboard?.weights.isEmpty ?? true) {
+                try check(await store.write("weigh_in", ["weight_lb": w]))
+                savedWeight = true
+            }
+            for m in meds where m.on && !savedRegimens.contains(m.compound) {
                 LogTime.use(zone: .current)
                 var p: [String: Any] = ["compound": m.compound, "dose_mg": Double(m.dose) ?? 0, "every_days": m.everyDays,
                                         "start_on": LogTime.dayKey(m.start)]
                 if m.compound == "tesamorelin" { p["time_of_day"] = "night" }
                 try check(await store.write("regimen_set", p))
+                savedRegimens.insert(m.compound)
             }
-            if let c = Int(calories), (800...6000).contains(c) { try check(await store.write("goal_set", ["kind": "calories", "target": c])) }
-            if let pr = Int(protein), (20...400).contains(pr) { try check(await store.write("goal_set", ["kind": "protein", "target": pr])) }
+            if !savedGoals {
+                if let c = Int(calories), (800...6000).contains(c) { try check(await store.write("goal_set", ["kind": "calories", "target": c])) }
+                if let pr = Int(protein), (20...400).contains(pr) { try check(await store.write("goal_set", ["kind": "protein", "target": pr])) }
+                savedGoals = true
+            }
             try check(await store.write("account_setup", ["done": true]))
             await store.refresh()
         } catch {

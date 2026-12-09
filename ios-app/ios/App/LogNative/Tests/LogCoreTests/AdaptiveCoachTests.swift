@@ -71,4 +71,29 @@ final class AdaptiveCoachTests: XCTestCase {
         XCTAssertGreaterThan(curve["2026-11-30"] ?? 0, 2.5)
         XCTAssertLessThan(curve["2026-12-05"] ?? 99, curve["2026-11-30"] ?? 0)
     }
+
+    func testCycleNoteUsesDynamicShotDayAndAlignedFloor() throws {
+        let d = try sampleDashboard()
+        // Last shot in sampleDashboard is 2026-11-30 (Monday). Rebound days 4..6 are Fri..Sun.
+        let bank = try XCTUnwrap(AdaptiveCoach.weeklyBank(d, on: "2026-12-01", calorieTarget: 1900, proteinFloor: 160, now: LogTime.noon("2026-12-01")))
+        XCTAssertEqual(bank.doseDay, 1)
+        XCTAssertTrue(bank.cycleNote.contains("Fri–Sun"), "Expected dynamic Fri–Sun for Monday shot, got: \(bank.cycleNote)")
+        XCTAssertFalse(bank.cycleNote.contains("Thu–Sat"))
+
+        // Heavy over-eating clamps rebalancedDaily to min(CaloriePlan.floorKcal, target) = 1500.
+        let heavyJson = """
+        {"daily_totals":[
+            {"date":"2026-11-30","calories":4000},
+            {"date":"2026-12-01","calories":4000},
+            {"date":"2026-12-02","calories":4000}
+        ]}
+        """
+        let heavy = try Dashboard.decode(Data(heavyJson.utf8))
+        let floored = try XCTUnwrap(AdaptiveCoach.weeklyBank(heavy, on: "2026-12-03", calorieTarget: 1900, proteinFloor: nil, now: LogTime.noon("2026-12-03")))
+        XCTAssertEqual(floored.rebalancedDaily, CaloriePlan.floorKcal, accuracy: 0.1)
+
+        // When target itself is below floorKcal, floor respects target.
+        let lowTarget = try XCTUnwrap(AdaptiveCoach.weeklyBank(heavy, on: "2026-12-03", calorieTarget: 1350, proteinFloor: nil, now: LogTime.noon("2026-12-03")))
+        XCTAssertEqual(lowTarget.rebalancedDaily, 1350, accuracy: 0.1)
+    }
 }

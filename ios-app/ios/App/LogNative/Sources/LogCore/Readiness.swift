@@ -108,21 +108,30 @@ public enum Readiness {
         let whoopSpO2 = metricValues(d, "whoop_spo2_pct")
         let whoopResp = metricValues(d, "whoop_resp_rate")
 
-        func blendedHRV(_ day: String) -> Double? {
-            switch (h[day]?.hrvMs, whoopHRV[day]) {
-            case let (a?, b?): return (a + b) / 2.0
-            case let (a?, nil): return a
-            case let (nil, b?): return b
-            case (nil, nil): return nil
+        // Apple Watch and WHOOP measure different things (SDNN vs RMSSD, resting vs minimum heart
+        // rate, wrist vs skin temperature), so each is scored against its own 28-day normal and the
+        // scores are averaged. The value shown is Apple Health's when it has one.
+        func addSensors(_ id: String, _ label: String, _ unit: String, _ apple: (String) -> Double?,
+                        _ whoop: [String: Double], up: Bool, minSpread: Double) {
+            func score(_ series: (String) -> Double?) -> (v: Double, r: (z: Double, median: Double))? {
+                guard let v = series(key),
+                      let r = robustZ(v, base: window.compactMap(series), higherIsBetter: up, minSpread: minSpread) else { return nil }
+                return (v, r)
+            }
+            let a = score(apple)
+            let w = score { whoop[$0] }
+            switch (a, w) {
+            case let (a?, w?): append(id, label, unit, a.v, (z: (a.r.z + w.r.z) / 2, median: a.r.median))
+            case let (a?, nil): append(id, label, unit, a.v, a.r)
+            case let (nil, w?): append(id, label, unit, w.v, w.r)
+            case (nil, nil): break
             }
         }
-        func enrichedRHR(_ day: String) -> Double? { h[day]?.restingHr ?? whoopRHR[day] }
-        func enrichedSleep(_ day: String) -> Double? { h[day]?.sleepHours ?? whoopSleep[day] }
 
-        addValue("hrv", "HRV", "ms", blendedHRV(key), window.compactMap(blendedHRV), up: true, minSpread: 3)
-        addValue("rhr", "Resting HR", "bpm", enrichedRHR(key), window.compactMap(enrichedRHR), up: false, minSpread: 1.5)
+        addSensors("hrv", "HRV", "ms", { h[$0]?.hrvMs }, whoopHRV, up: true, minSpread: 3)
+        addSensors("rhr", "Resting HR", "bpm", { h[$0]?.restingHr }, whoopRHR, up: false, minSpread: 1.5)
         guard !parts.isEmpty else { return nil }
-        addValue("sleep", "Sleep", "h", enrichedSleep(key), window.compactMap(enrichedSleep), up: true, minSpread: 0.4)
+        addSensors("sleep", "Sleep", "h", { h[$0]?.sleepHours }, whoopSleep, up: true, minSpread: 0.4)
 
         // Deep + REM, in minutes. Both stages have to be stored; a missing one is not a zero.
         let deep = metricValues(d, "sleep_deep_min")
@@ -134,14 +143,11 @@ public enum Readiness {
         addValue("stages", "Deep + REM", "min", restorative(key), window.compactMap(restorative), up: true, minSpread: 20)
 
         let wrist = metricValues(d, "wrist_temp_f")
-        func enrichedTemp(_ day: String) -> Double? { wrist[day] ?? whoopTempF[day] }
-        addValue("temp", "Wrist temp", "°F", enrichedTemp(key), window.compactMap(enrichedTemp), up: false, minSpread: 0.3)
+        addSensors("temp", "Wrist temp", "°F", { wrist[$0] }, whoopTempF, up: false, minSpread: 0.3)
         let breathing = metricValues(d, "respiratory_rate")
-        func enrichedResp(_ day: String) -> Double? { breathing[day] ?? whoopResp[day] }
-        addValue("resp", "Breathing", "/min", enrichedResp(key), window.compactMap(enrichedResp), up: false, minSpread: 0.5)
+        addSensors("resp", "Breathing", "/min", { breathing[$0] }, whoopResp, up: false, minSpread: 0.5)
         let oxygen = metricValues(d, "spo2_avg")
-        func enrichedSpO2(_ day: String) -> Double? { oxygen[day] ?? whoopSpO2[day] }
-        addValue("spo2", "Blood oxygen", "%", enrichedSpO2(key), window.compactMap(enrichedSpO2), up: true, minSpread: 0.8)
+        addSensors("spo2", "Blood oxygen", "%", { oxygen[$0] }, whoopSpO2, up: true, minSpread: 0.8)
 
         // Load: average of the 3 days before this one vs the 4 weeks before; more = less ready.
         let acute = (1...3).map { loads[LogTime.shift(key, -$0)] ?? 0 }.reduce(0, +) / 3

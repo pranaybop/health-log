@@ -125,7 +125,7 @@ struct TrCSVFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { file in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Data(Analytics.Trends.prescriberCSV(file.dashboard).utf8).write(to: url, options: .atomic)
+            try Data(Analytics.Trends.prescriberCSV(file.dashboard).utf8).write(to: url, options: [.atomic, .completeFileProtection])
             return SentTransferredFile(url)
         }
     }
@@ -139,7 +139,7 @@ struct TrJSONFile: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .json) { file in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Analytics.Trends.exportJSON(file.dashboard).write(to: url, options: .atomic)
+            try Analytics.Trends.exportJSON(file.dashboard).write(to: url, options: [.atomic, .completeFileProtection])
             return SentTransferredFile(url)
         }
     }

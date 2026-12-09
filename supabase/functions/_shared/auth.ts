@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 // Who is calling.
 // - A signed-in account sends `Authorization: Bearer <access token>` (from log-auth). The token is
@@ -19,17 +19,27 @@ export type Admin = ReturnType<typeof createClient<any>>;
 
 export const FAIL_DELAY_MS = 600;
 
-export const ALLOWED_ORIGINS = [
-  "https://pranaybop.github.io",
-  "http://127.0.0.1:4173",
-  "http://localhost:4173",
-];
+const DEFAULT_ORIGINS = ["https://pranaybop.github.io"];
+
+function allowedOrigins(): string[] {
+  const extra = (Deno.env.get("LOG_ALLOWED_ORIGINS") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  // Keep local dev preview origins opt-in via LOG_ALLOW_LOCALHOST=true (or LOG_ALLOWED_ORIGINS).
+  const local = Deno.env.get("LOG_ALLOW_LOCALHOST") === "true"
+    ? ["http://127.0.0.1:4173", "http://localhost:4173"]
+    : [];
+  return Array.from(new Set([...DEFAULT_ORIGINS, ...extra, ...local]));
+}
 
 export function corsHeaders(origin: string | null, methods: string): Record<string, string> {
-  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  const origins = allowedOrigins();
+  const allow = origin && origins.includes(origin) ? origin : origins[0];
   return {
     "Access-Control-Allow-Origin": allow,
     "Access-Control-Allow-Headers": "authorization, x-log-token, x-log-passcode, content-type, if-none-match",
+    "Access-Control-Expose-Headers": "ETag",
     "Access-Control-Allow-Methods": methods,
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -43,18 +53,16 @@ function timingSafeEqual(a: string, b: string): boolean {
   return out === 0;
 }
 
-async function sha256Hex(value: string): Promise<string> {
+export async function sha256Hex(value: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function matchesSecret(provided: string, envValue: string | undefined) {
+// Hash both values unconditionally so secret length does not alter timing.
+async function matchesSecret(provided: string, envValue: string | undefined): Promise<boolean> {
   if (!envValue) return false;
-  if (provided.length !== envValue.length) {
-    await sha256Hex(provided);
-    return false;
-  }
-  return timingSafeEqual(provided, envValue);
+  const [a, b] = await Promise.all([sha256Hex(provided), sha256Hex(envValue)]);
+  return timingSafeEqual(a, b);
 }
 
 export async function passcodeMatches(passcode: string): Promise<boolean> {
@@ -69,7 +77,87 @@ export function bearer(req: Request): string {
   return m ? m[1].trim() : "";
 }
 
+export function clientIp(req: Request): string {
+  const cf = req.headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
+  const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (fwd) return fwd;
+  const real = req.headers.get("x-real-ip")?.trim();
+  return real || "unknown";
+}
+
+// Reads the request body while enforcing a hard byte limit even on chunked transfers.
+export async function readBodyWithLimit(req: Request, maxBytes: number): Promise<
+  | { ok: true; text: string }
+  | { ok: false; status: 413 | 400; error: string }
+> {
+  const rawLen = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(rawLen) && rawLen > maxBytes) {
+    return { ok: false, status: 413, error: "payload_too_large" };
+  }
+  if (!req.body) return { ok: true, text: "" };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { ok: false, status: 413, error: "payload_too_large" };
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    return { ok: false, status: 400, error: "invalid_body" };
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
+// Server-side rate limit backed by public.log_rate_limit_check.
+// If the RPC is not yet migrated, fails open with a warning so rollout stays zero-downtime.
+export async function checkRateLimit(
+  admin: Admin,
+  scope: string,
+  identifier: string,
+  limit: number,
+  windowSec: number,
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  try {
+    const hash = await sha256Hex(`${scope}:${identifier}`);
+    const key = `${scope}:${hash.slice(0, 32)}`;
+    const { data, error } = await admin.rpc("log_rate_limit_check", {
+      p_key: key,
+      p_limit: limit,
+      p_window_sec: windowSec,
+    });
+    if (error) {
+      console.error("rate_limit_rpc", scope, error.message);
+      return { allowed: true, retryAfter: 0 };
+    }
+    const row = (data ?? {}) as { allowed?: boolean; retry_after?: number };
+    return {
+      allowed: row.allowed !== false,
+      retryAfter: Number(row.retry_after ?? 0) || 0,
+    };
+  } catch (err) {
+    console.error("rate_limit_check", scope, err);
+    return { allowed: true, retryAfter: 0 };
+  }
+}
+
 // Signed-in account first, then the bot token, then the passcode. Null means unauthorized.
+// Transient Supabase Auth 5xx/network errors throw so callers return 500 instead of spurious 401s.
 export async function resolveCaller(req: Request, admin: Admin): Promise<Caller | null> {
   const jwt = bearer(req);
   // The project's own keys are JWTs too; they are never a user session.
@@ -77,6 +165,9 @@ export async function resolveCaller(req: Request, admin: Admin): Promise<Caller 
     const { data, error } = await admin.auth.getUser(jwt);
     if (!error && data?.user?.id) {
       return { kind: "user", id: data.user.id, email: data.user.email ?? null };
+    }
+    if (error && typeof error.status === "number" && error.status >= 500) {
+      throw new Error(`auth_upstream_${error.status}`);
     }
     return null;
   }

@@ -10,19 +10,11 @@ struct TodayWeekStrip: View {
     let select: (String) -> Void
     let openMonth: () -> Void
 
-    private static let monthFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.timeZone = LogTime.zone
-        f.dateFormat = "MMMM yyyy"
-        return f
-    }()
-
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
 
     var body: some View {
         let monday = LogTime.monday(key)
-        let month = Self.monthFormat.string(from: LogTime.noon(key))
+        let month = LogTime.fullMonthYear(LogTime.noon(key))
         VStack(spacing: 8) {
             HStack {
                 Button(action: openMonth) {

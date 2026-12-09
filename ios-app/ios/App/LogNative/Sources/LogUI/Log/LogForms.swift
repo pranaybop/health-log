@@ -176,6 +176,14 @@ struct MLDoseForm: View {
     }
     static let tesa = MLOption(value: "tesamorelin", label: "Tesamorelin")
     static let sema = MLOption(value: "semaglutide", label: "Semaglutide")
+    static let vialCompounds = compounds + [sema, tesa]
+    static func vialCompoundChoices(including current: String) -> [MLOption] {
+        var list = vialCompounds
+        if !current.isEmpty, !list.contains(where: { $0.value == current }) {
+            list.append(MLOption(value: current, label: MLFmt.cap(current)))
+        }
+        return list
+    }
     static let belly = ["Abd UR", "Abd LR", "Abd LL", "Abd UL"]
 
     private var active: ProtocolRow? { store.dashboard?.protocols.first { $0.status == "active" } }
@@ -471,9 +479,12 @@ struct MLVialForm: View {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
                     Picker("Compound", selection: $compound) {
-                        ForEach(MLDoseForm.compounds, id: \.self) { o in Text(o.label).tag(o.value) }
+                        ForEach(MLDoseForm.vialCompounds, id: \.self) { o in Text(o.label).tag(o.value) }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
+                    .tint(LogColor.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(MLInputStyle())
                 }
                 MLInput(label: "Label (optional)", text: $label, maxLength: 80)
                 HStack(alignment: .top, spacing: 12) {

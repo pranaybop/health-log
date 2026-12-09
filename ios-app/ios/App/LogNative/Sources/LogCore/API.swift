@@ -2,6 +2,7 @@ import Foundation
 
 public enum LogError: Error, Equatable, Sendable {
     case unauthorized
+    case forbidden
     case server(String)
     /// Transient server error (5xx or 429): safe to retry later instead of dropping queued writes.
     case transientServer(String)
@@ -11,6 +12,7 @@ public enum LogError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unauthorized: return "Sign in again."
+        case .forbidden: return "Access denied."
         case .server(let m), .transientServer(let m): return m
         case .network(let m): return m
         case .decoding(let m): return "Couldn’t read the log: \(m)"
@@ -70,13 +72,16 @@ public enum LogAPI {
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
-    /// The owner's office visits (read-only). Anyone else gets 401, which the store treats as
-    /// "no office card".
+    /// The owner's office visits (read-only). Anyone else gets 401/403, which the store treats as
+    /// "no office card". 403 is non-retryable (never calls `forceRefresh()`).
     public static func fetchOfficeReport(_ credential: LogCredential) async throws -> OfficeReport {
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: officeURL)
             authorize(&req, cred)
             let (data, response) = try await send(req)
+            if let http = response as? HTTPURLResponse, http.statusCode == 403 {
+                throw LogError.forbidden
+            }
             try check(response, data)
             return data
         }
