@@ -19,6 +19,7 @@ final class LogStoreWriteTests: XCTestCase {
         LogAPI.session = URLSession(configuration: config)
         ScriptedURL.reset()
         clearLogFiles()
+        store.cancelWearableCatchUp()
         store.healthSync = nil
         store.isRefreshing = false
         store.refreshAgain = false
@@ -28,6 +29,7 @@ final class LogStoreWriteTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        store.cancelWearableCatchUp()
         store.healthSync = nil
         store.credentialOverride = nil
         store.refreshAgain = false
@@ -69,17 +71,33 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(pendingFileCount(), limit)
     }
 
-    /// A save while launch is still in the Apple Health sync has to show up on that refresh.
-    func testSaveDuringHealthSyncRefreshShowsUp() async throws {
+    func testDashboardLoadsBeforeWearableSyncCompletes() async throws {
         let gate = Gate()
         store.healthSync = { _ in await gate.wait() }
         let refreshTask = Task { await self.store.refresh(syncHealth: true) }
         defer { gate.release() }
-        guard await waitUntil({ self.store.isRefreshing }) else {
-            XCTFail("refresh did not start")
-            return
-        }
+
+        let dashboardRequest = try await nextJob()
+        XCTAssertEqual(dashboardRequest.url.lastPathComponent, "log-dashboard")
+        dashboardRequest.finish(.success((200, dashboard("2026-11-28T00:00:00Z"))))
+        await refreshTask.value
         await gate.started()
+        XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T00:00:00Z")
+        XCTAssertFalse(store.isRefreshing)
+
+        gate.release()
+        let afterSync = try await nextJob()
+        XCTAssertEqual(afterSync.url.lastPathComponent, "log-dashboard")
+        afterSync.finish(.success((200, dashboard("2026-11-28T01:00:00Z"))))
+        let updated = await waitUntil { self.store.dashboard?.asOf == "2026-11-28T01:00:00Z" && !self.store.isRefreshing }
+        XCTAssertTrue(updated)
+    }
+
+    /// A save that finishes while a dashboard request is running should cause another fetch.
+    func testSaveDuringRefreshShowsUp() async throws {
+        let refreshTask = Task { await self.store.refresh() }
+        let first = try await nextJob()
+        XCTAssertEqual(first.url.lastPathComponent, "log-dashboard")
 
         let writeTask = Task { try await self.store.write("measurement", ["kind": "waist", "value": 32]) }
         let writeReq = try await nextJob()
@@ -87,16 +105,8 @@ final class LogStoreWriteTests: XCTestCase {
         writeReq.finish(.success((200, Data("{\"ok\":true}".utf8))))
         let saved = try await writeTask.value
         XCTAssertEqual(saved["ok"] as? Bool, true)
-        // The save's refresh is its own task. It has to run while this one is still in the sync,
-        // which is the moment the old code threw that refresh away.
-        let deadline = Date().addingTimeInterval(2)
-        while !store.refreshAgain && Date() < deadline { await Task.yield() }
-        XCTAssertTrue(store.refreshAgain)
-        XCTAssertTrue(store.isRefreshing)
-
-        gate.release()
-        let first = try await nextJob()
-        XCTAssertEqual(first.url.lastPathComponent, "log-dashboard")
+        let wantsRefresh = await waitUntil { self.store.refreshAgain }
+        XCTAssertTrue(wantsRefresh)
         first.finish(.success((200, dashboard("2026-11-28T00:00:00Z"))))
 
         guard let second = await ScriptedURL.next(timeout: 3) else {
@@ -172,8 +182,9 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertNotNil(p0["measured_at"] as? String)
         let p1 = try XCTUnwrap(items[1]["payload"] as? [String: Any])
         XCTAssertNotNil(p1["taken_at"] as? String)
+        XCTAssertNotNil((p1["request_id"] as? String).flatMap(UUID.init(uuidString:)))
 
-        // Startup restore reads pending.json so pendingCount is accurate before any refresh runs.
+        // Startup restore reads the current account's queue before any refresh runs.
         store.reloadPendingCount()
         XCTAssertEqual(store.pendingCount, 2)
     }
@@ -211,6 +222,88 @@ final class LogStoreWriteTests: XCTestCase {
         let final = try XCTUnwrap(store.medicationDashboard)
         XCTAssertEqual(Analytics.dosesToday(final, now: now).compactMap(\.id), ["saved"])
         XCTAssertEqual(store.pendingCount, 0)
+    }
+
+    func testDoseReplayKeepsTheOriginalRequestIDAndTime() async throws {
+        let write = Task { try await store.write("dose_log", ["compound": "retatrutide", "dose_mg": 3]) }
+        let original = try await nextJob()
+        let originalPayload = try requestPayload(original)
+        original.finish(.failure(URLError(.networkConnectionLost)))
+        let outcome = try await write.value
+        XCTAssertEqual(outcome["queued"] as? Bool, true)
+
+        let refresh = Task { await store.refresh() }
+        let replay = try await nextJob()
+        let replayPayload = try requestPayload(replay)
+        replay.finish(.success((200, Data("{\"ok\":true}".utf8))))
+        let dash = try await nextJob()
+        dash.finish(.success((200, dashboard("2026-11-28T04:00:00Z"))))
+        await refresh.value
+
+        let originalID = try XCTUnwrap(originalPayload["request_id"] as? String)
+        let originalTime = try XCTUnwrap(originalPayload["taken_at"] as? String)
+        XCTAssertEqual(replayPayload["request_id"] as? String, originalID)
+        XCTAssertEqual(replayPayload["taken_at"] as? String, originalTime)
+        XCTAssertEqual(store.pendingCount, 0)
+    }
+
+    func testDelayedFailureAfterSignInChangesDoesNotQueue() async throws {
+        let write = Task { try await store.write("weigh_in", ["weight_lb": 238]) }
+        let previousAccountRequest = try await nextJob()
+
+        // Beginning a new sign-in invalidates work from the previous session immediately.
+        let unlock = Task { await store.unlock("another-test-account") }
+        let verify = try await nextJob()
+        verify.finish(.success((401, Data())))
+        let unlocked = await unlock.value
+        XCTAssertFalse(unlocked)
+
+        previousAccountRequest.finish(.failure(URLError(.networkConnectionLost)))
+        do {
+            _ = try await write.value
+            XCTFail("The unfinished write was queued after a sign-in change.")
+        } catch let error as LogError {
+            guard case .server = error else { throw error }
+        }
+        XCTAssertEqual(pendingFileCount(), 0)
+    }
+
+    func testOnlyCurrentAccountQueueIsReplayed() async throws {
+        let root = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        let dir = root.appendingPathComponent("log", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let foreign: [String: Any] = ["id": "other", "owner": "another-account", "action": "weigh_in", "payload": ["weight_lb": 260]]
+        try JSONSerialization.data(withJSONObject: [foreign]).write(to: dir.appendingPathComponent("pending-v2.json"))
+        let unscoped: [String: Any] = ["action": "weigh_in", "payload": ["weight_lb": 250]]
+        try JSONSerialization.data(withJSONObject: [unscoped]).write(to: dir.appendingPathComponent("pending.json"))
+        store.reloadPendingCount()
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(store.unassignedPendingCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("pending.json").path))
+
+        ScriptedURL.failImmediately = true
+        _ = try await store.write("weigh_in", ["weight_lb": 240])
+        XCTAssertEqual(store.pendingCount, 1)
+        ScriptedURL.failImmediately = false
+        let refresh = Task { await store.refresh() }
+
+        let req = try await nextJob()
+        XCTAssertEqual(req.url.lastPathComponent, "log-write")
+        let payload = try requestPayload(req)
+        req.finish(.success((200, Data("{\"ok\":true}".utf8))))
+        let dash = try await nextJob()
+        XCTAssertEqual(dash.url.lastPathComponent, "log-dashboard")
+        dash.finish(.success((200, dashboard("2026-11-28T04:00:00Z"))))
+        await refresh.value
+        XCTAssertEqual(payload["weight_lb"] as? Int, 240)
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(readPendingItems().first?["owner"] as? String, "another-account")
+    }
+
+    private func requestPayload(_ job: ScriptedURL.Job) throws -> [String: Any] {
+        let body = try XCTUnwrap(job.body)
+        let json = try JSONSerialization.jsonObject(with: body)
+        return try XCTUnwrap((json as? [String: Any])?["payload"] as? [String: Any])
     }
 
     /// Transient 500/401 errors stop flushing without dropping queued items; permanent 400 drops only the bad item.
@@ -304,7 +397,7 @@ final class LogStoreWriteTests: XCTestCase {
 
     private func readPendingItems() -> [[String: Any]] {
         guard let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return [] }
-        let url = root.appendingPathComponent("log", isDirectory: true).appendingPathComponent("pending.json")
+        let url = root.appendingPathComponent("log", isDirectory: true).appendingPathComponent("pending-v2.json")
         guard let data = try? Data(contentsOf: url),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return list
@@ -366,6 +459,7 @@ private final class ScriptedURL: URLProtocol, @unchecked Sendable {
     struct Job {
         let url: URL
         let headers: [String: String]
+        let body: Data?
         let finishWithHeaders: (Result<(Int, Data, [String: String]), Error>) -> Void
         var finish: (Result<(Int, Data), Error>) -> Void {
             { result in
@@ -449,7 +543,7 @@ private final class ScriptedURL: URLProtocol, @unchecked Sendable {
             return
         }
         let reqHeaders = request.allHTTPHeaderFields ?? [:]
-        let job = Job(url: url, headers: reqHeaders) { result in
+        let job = Job(url: url, headers: reqHeaders, body: readBody()) { result in
             DispatchQueue.global(qos: .userInitiated).async {
                 switch result {
                 case .failure(let error):
@@ -472,6 +566,21 @@ private final class ScriptedURL: URLProtocol, @unchecked Sendable {
             let waiter = Self.waiters.removeFirst()
             Self.lock.unlock()
             waiter.deliver(job)
+        }
+    }
+
+    private func readBody() -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while true {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count == 0 { return data }
+            if count < 0 { return nil }
+            data.append(contentsOf: buffer.prefix(count))
         }
     }
 
