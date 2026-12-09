@@ -337,7 +337,6 @@ final class ReminderModel {
         update { $0.shotPromptDismissed = true }
     }
 
-    func setShotClock(_ date: Date) { setClock(date) { $0.shotHour = $1; $0.shotMinute = $2 } }
     func setCheckinClock(_ date: Date) { setClock(date) { $0.checkinHour = $1; $0.checkinMinute = $2 } }
     func setWeighClock(_ date: Date) { setClock(date) { $0.weighHour = $1; $0.weighMinute = $2 } }
 
@@ -370,9 +369,14 @@ struct ReminderSettingsCard: View {
     var body: some View {
         LogCard("Reminders") {
             Caption("Shot day, an evening check-in, a morning weigh-in, and progress alerts. They stay on this phone.")
-            row("Shot day", "The planned dose, including one you missed", id: "reminder.shot",
-                on: model.settings.shot, time: model.settings.shotHour, minute: model.settings.shotMinute,
-                toggle: { await model.setShot($0) }, clock: { model.setShotClock($0) })
+            Toggle(isOn: Binding(get: { model.settings.shot }, set: { value in Task { await model.setShot(value) } })) {
+                VStack(alignment: .leading) {
+                    Text("Planned shots")
+                    Caption("At the time listed for each scheduled entry.")
+                }
+            }
+            .tint(LogColor.accent)
+            .accessibilityIdentifier("reminder.shot")
             MLHairline()
             row("Evening check-in", "How the day went", id: "reminder.checkin",
                 on: model.settings.checkin, time: model.settings.checkinHour, minute: model.settings.checkinMinute,
@@ -483,7 +487,7 @@ struct CravingTipsRow: View {
                     .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(LogColor.good)
+        .tint(LogColor.accent)
         .accessibilityIdentifier("reminder.cravingTips")
     }
 }

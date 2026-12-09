@@ -70,6 +70,12 @@ public struct LockScreen: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(LogColor.bg.ignoresSafeArea())
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focus = nil }
+            }
+        }
         .disabled(busy)
     }
 
@@ -308,5 +314,9 @@ struct FieldStyle: ViewModifier {
             .padding(.vertical, 14)
             .padding(.horizontal, 14)
             .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+            )
     }
 }

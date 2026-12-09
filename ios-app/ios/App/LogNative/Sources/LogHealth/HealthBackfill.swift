@@ -98,7 +98,7 @@ public enum HealthText {
     /// "Synced 2 days, 1 weigh-in and 140 other values."
     public static func summary(_ r: HealthSyncResult) -> String {
         var parts: [String] = []
-        let named: [(Int, String)] = [(r.days, "day"), (r.weights, "weigh-in"), (r.body, "body reading"), (r.workouts, "workout")]
+        let named: [(Int, String)] = [(r.days, "day"), (r.weights, "weigh-in"), (r.body, "body reading"), (r.workouts, "workout"), (r.meals, "meal")]
         for (n, w) in named where n != 0 { parts.append(count(n, w)) }
         if r.metrics != 0 { parts.append(count(r.metrics, "other value")) }
         guard let last = parts.last else { return "Synced. Nothing new in Apple Health." }
@@ -159,6 +159,10 @@ public enum HealthSyncError: Error, Equatable, Sendable {
     case unavailable
     case deviceLocked
     case notAllowedYet
+    case authorizationTimedOut
+    case timedOut
+    case syncDeadline
+    case stopped
     /// A HealthKit query failed (the phone locked mid-sync, say). Nothing is replaced on the server.
     case readFailed
 
@@ -169,6 +173,10 @@ public enum HealthSyncError: Error, Equatable, Sendable {
         case .unavailable: return "Apple Health isn't available on this device."
         case .deviceLocked: return "Apple Health can't be read while the iPhone is locked."
         case .notAllowedYet: return "Apple Health access hasn't been allowed yet. Tap Sync to allow it."
+        case .authorizationTimedOut: return "Apple Health access didn’t finish. Check Log’s read access in the Health app and try again."
+        case .timedOut: return "Apple Health didn’t respond. Keep your iPhone unlocked and tap Sync to retry."
+        case .syncDeadline: return "Apple Health sync took too long. You can try again."
+        case .stopped: return "Apple Health sync stopped."
         case .readFailed: return "Couldn't read Apple Health. Try again."
         }
     }

@@ -8,51 +8,25 @@ struct TodayWeekStrip: View {
     let logged: Set<String>
     let now: Date
     let select: (String) -> Void
-    let openMonth: () -> Void
 
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
 
     var body: some View {
         let monday = LogTime.monday(key)
-        let month = LogTime.fullMonthYear(LogTime.noon(key))
-        VStack(spacing: 8) {
-            HStack {
-                Button(action: openMonth) {
-                    HStack(spacing: 6) {
-                        Text(month).font(.body.weight(.semibold)).foregroundStyle(LogColor.ink)
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(LogColor.ink2)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(month). Jump to a day")
-                Spacer(minLength: 8)
-                if key != today {
-                    Button { select(today) } label: {
-                        Text("Today")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(LogColor.link)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(LogColor.accentSoft, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
+        HStack(spacing: 4) {
+            ForEach(0..<7, id: \.self) { i in
+                dayButton(LogTime.shift(monday, i), letter: Self.letters[i])
             }
-            .frame(minHeight: 32)
-            .padding(.horizontal, 6)
-            HStack(spacing: 4) {
-                ForEach(0..<7, id: \.self) { i in
-                    dayButton(LogTime.shift(monday, i), letter: Self.letters[i])
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Days of this week")
         }
-        .padding(.top, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Days of this week")
+        .padding(.vertical, 8)
         .padding(.horizontal, 10)
-        .padding(.bottom, 10)
         .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+        )
     }
 
     private func dayButton(_ k: String, letter: String) -> some View {

@@ -1,40 +1,164 @@
 import SwiftUI
 import LogCore
 
+private enum MedsSection: String {
+    case plan, sites, vials, level, history
+
+    init?(target: String?) {
+        guard let target else { return nil }
+        if target.hasPrefix("regimen-") { self = .plan }
+        else if ["titration", "switch", "protocol"].contains(target) { self = .history }
+        else { self.init(rawValue: target) }
+    }
+
+    var title: String {
+        switch self {
+        case .plan: "Dose plan"
+        case .sites: "Injection sites"
+        case .vials: "Vial inventory"
+        case .level: "Active level"
+        case .history: "History & protocols"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .plan: "calendar"
+        case .sites: "scope"
+        case .vials: "testtube.2"
+        case .level: "waveform.path.ecg"
+        case .history: "clock.arrow.circlepath"
+        }
+    }
+}
+
 public struct MedsScreen: View {
     @Environment(LogStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection: MedsSection?
 
     public init() {}
 
     public var body: some View {
-        ScrollViewReader { proxy in
-            ScreenScaffold("Meds") {
-                if let d = store.dashboard {
-                    if MLNextDoseHero.shows(d) { MLNextDoseHero(data: d).id("next") }
-                    MLLevelCard(data: d).id("level")
-                    ForEach(RegimenCard.grouped(Analytics.regimenStatuses(d)), id: \.0) { g in
-                        RegimenCard(status: g.0, later: g.1).id("regimen-\(g.0.regimen.compound ?? "")")
-                    }
-                    MLSitesCard(data: d).id("sites")
-                    if MLDosePlanCard.shows(d) { MLDosePlanCard(data: d).id("plan") }
-                    MLTitrationCard(data: d).id("titration")
-                    SwitchCard().id("switch")
-                    if !d.protocols.isEmpty { MLProtocolCard(data: d).id("protocol") }
-                    MLVialsCard(data: d).id("vials")
-                    MLDoseHistoryCard(data: d).id("history")
-                } else {
-                    LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
+        ScreenScaffold("Meds") {
+            if let data = store.medicationDashboard {
+                let now = TodayDebug.now ?? Date()
+                let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: now))
+                let due = groups.filter { $0.0.dueToday && !$0.0.loggedToday }
+                if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
+                    Analytics.nextPlanned(data, now: now) != nil {
+                    MLNextDoseHero(data: data)
                 }
+                ForEach(due, id: \.0) { group in
+                    RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
+                }
+
+                let upcoming = Analytics.openPlan(data).filter { $0.isUpcoming(at: now) }.count
+                let sealed = data.vials.filter(MLVialsCard.isUnopened).count
+                let open = data.vials.filter { !MLVialsCard.isUnopened($0) && !MLVialsCard.isFinished($0) }.count
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                layout {
+                    tile(.plan, title: "Dose plan", detail: "\(upcoming) upcoming")
+                    tile(.vials, title: "Vials", detail: "\(open) open · \(sealed) sealed")
+                }
+
+                let shortcuts = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 2))
+                shortcuts {
+                    shortcut(.sites, title: "Sites")
+                    shortcut(.level, title: "Estimates")
+                    shortcut(.history, title: "History")
+                }
+                .padding(5)
+                .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+            } else {
+                LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
             }
-            .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))
-            .onAppear { openDoseReminder(proxy) }
-            .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openDoseReminder(proxy) }
+        }
+        .navigationDestination(item: $selection) { section in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: LogMetric.stack) {
+                        if let data = store.medicationDashboard { detail(section, data: data) }
+                        else { ProgressView() }
+                    }
+                    .padding(LogMetric.gutter)
+                }
+                .background(LogColor.bg)
+                .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))
+            }
+            .navigationTitle(section.title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .onAppear { openReminder() }
+        .task {
+            if let initial = MedsSection(target: TodayDebug.scrollTo), selection == nil { selection = initial }
+            if !store.isDemo && !store.isRefreshing { await store.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openReminder() }
+    }
+
+    private func tile(_ section: MedsSection, title: String, detail: String) -> some View {
+        Button { selection = section } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Image(systemName: section.symbol)
+                        .font(.body.weight(.semibold)).foregroundStyle(LogColor.link)
+                        .frame(width: 32, height: 32)
+                        .background(LogColor.accentSoft, in: RoundedRectangle(cornerRadius: 9))
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(LogColor.ink2)
+                }
+                Text(title).font(.headline).foregroundStyle(LogColor.ink).padding(.top, 7)
+                Text(detail).font(.footnote).foregroundStyle(LogColor.ink2)
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("meds.section.\(section.rawValue)")
+    }
+
+    private func shortcut(_ section: MedsSection, title: String) -> some View {
+        Button { selection = section } label: {
+            Label {
+                Text(title).font(.footnote.weight(.medium)).foregroundStyle(LogColor.ink)
+            } icon: {
+                Image(systemName: section.symbol).font(.subheadline).foregroundStyle(LogColor.link)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(section.title)
+        .accessibilityIdentifier("meds.section.\(section.rawValue)")
+    }
+
+    @ViewBuilder
+    private func detail(_ section: MedsSection, data: Dashboard) -> some View {
+        switch section {
+        case .plan:
+            if MLDosePlanCard.shows(data) { MLDosePlanCard(data: data).id("plan") }
+            let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: TodayDebug.now ?? Date()))
+            ForEach(groups, id: \.0) { group in
+                RegimenCard(status: group.0, later: group.1).id("regimen-\(group.0.regimen.compound ?? "")")
+            }
+            if !MLDosePlanCard.shows(data) && groups.isEmpty { EmptyNote("No dose plan yet.") }
+        case .sites: MLSitesCard(data: data).id("sites")
+        case .vials: MLVialsCard(data: data).id("vials")
+        case .level: MLLevelCard(data: data).id("level")
+        case .history:
+            if let synced = store.dashboard { MLDoseHistoryCard(data: synced).id("history") }
+            MLTitrationCard(data: data).id("titration")
+            SwitchCard().id("switch")
+            if !data.protocols.isEmpty { MLProtocolCard(data: data).id("protocol") }
         }
     }
 
-    private func openDoseReminder(_ proxy: ScrollViewProxy) {
+    private func openReminder() {
         guard ReminderRouter.pending == "meds" else { return }
         ReminderRouter.pending = nil
-        DispatchQueue.main.async { proxy.scrollTo("plan", anchor: .top) }
+        selection = .plan
     }
 }

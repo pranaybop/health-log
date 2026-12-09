@@ -42,9 +42,12 @@ public final class LogStore {
 
     /// Monotonic session generation; bumped on lock/signIn/unlock so in-flight refreshes & queue flushes discard stale results.
     @ObservationIgnored private var sessionEpoch: Int = 0
+    @ObservationIgnored private var changingSignIn = false
 
-    /// Set by the app: run the native Apple Health sync for the last `days` days, then return.
+    /// Set by the app to catch up Apple Health and connected wearables in the background.
     @ObservationIgnored public var healthSync: ((_ days: Int) async -> Void)?
+    @ObservationIgnored private var pendingWearableEpoch: Int?
+    @ObservationIgnored private var wearableCatchUp: (epoch: Int, task: Task<Void, Never>)?
     /// Tests pin a credential so a write does not need the Keychain.
     @ObservationIgnored var credentialOverride: LogCredential?
     /// Set by the app: called when the app locks or unlocks.
@@ -115,25 +118,23 @@ public final class LogStore {
     /// Last ETag returned by log-dashboard so unchanged polls return 304 Not Modified.
     @ObservationIgnored var lastETag: String?
 
-    /// Fetch the payload. With `syncHealth`, run the native Apple Health sync first (last 2 days).
-    /// A refresh asked for while one is running is done once more when this one finishes.
+    /// Fetch the dashboard independently of wearable catch-up. Fetch first so a new account's
+    /// time zone is known, then let the sources work without holding the dashboard refresh open.
     public func refresh(syncHealth: Bool = false) async {
         guard !isLocked else { return }
+        if syncHealth && !isDemo { pendingWearableEpoch = sessionEpoch }
         if isRefreshing {
             refreshAgain = true
             return
         }
         isRefreshing = true
-        defer { isRefreshing = false }
-        var syncFirst = syncHealth
+        defer {
+            isRefreshing = false
+            startWearableCatchUp()
+        }
         while true {
             refreshAgain = false
             let epoch = sessionEpoch
-            if syncFirst, let sync = healthSync, !isDemo {
-                await sync(2)
-                guard epoch == sessionEpoch, !isLocked else { return }
-            }
-            syncFirst = false
             if isDemo { loadDemo(); return }
             guard let cred = await credential() else {
                 guard epoch == sessionEpoch else { return }
@@ -141,6 +142,7 @@ public final class LogStore {
                 return
             }
             guard epoch == sessionEpoch, !isLocked else { return }
+            let receiptsBeforeFetch = doseReceipts
             await flushQueue(cred, epoch: epoch)
             guard epoch == sessionEpoch, !isLocked else { return }
             do {
@@ -159,6 +161,7 @@ public final class LogStore {
                     refreshFailed = false
                     errorMessage = nil
                 }
+                doseReceipts.removeAll { receiptsBeforeFetch.contains($0) }
             } catch LogError.unauthorized {
                 guard epoch == sessionEpoch else { return }
                 if case .session = cred {
@@ -180,6 +183,33 @@ public final class LogStore {
         }
     }
 
+    private func startWearableCatchUp() {
+        guard let epoch = pendingWearableEpoch else { return }
+        pendingWearableEpoch = nil
+        guard epoch == sessionEpoch, !isLocked, let sync = healthSync else { return }
+        if let wearableCatchUp {
+            guard wearableCatchUp.epoch != epoch else { return }
+            wearableCatchUp.task.cancel()
+        }
+
+        wearableCatchUp = (epoch, Task { [weak self] in
+            guard let self else { return }
+            if !Task.isCancelled, self.sessionEpoch == epoch {
+                await sync(2)
+            }
+            guard self.wearableCatchUp?.epoch == epoch else { return }
+            self.wearableCatchUp = nil
+            guard !Task.isCancelled, self.sessionEpoch == epoch, !self.isLocked else { return }
+            await self.refresh()
+        })
+    }
+
+    public func cancelWearableCatchUp() {
+        pendingWearableEpoch = nil
+        wearableCatchUp?.task.cancel()
+        wearableCatchUp = nil
+    }
+
     // MARK: Lock
 
     /// Check a passcode against the log; keep it in the Keychain if it works.
@@ -188,6 +218,8 @@ public final class LogStore {
         guard !trimmed.isEmpty else { errorMessage = "Enter your passcode."; return false }
         sessionEpoch += 1
         let epoch = sessionEpoch
+        changingSignIn = true
+        defer { if epoch == sessionEpoch { changingSignIn = false } }
         do {
             let (d, data) = try await LogAPI.fetchDashboard(passcode: trimmed)
             guard epoch == sessionEpoch else { return false }
@@ -195,6 +227,7 @@ public final class LogStore {
             hasAccount = false
             accountEmail = nil
             PasscodeStore.write(trimmed)
+            reloadPendingCount()
             isOwner = true
             apply(d)
             fromCache = false
@@ -205,9 +238,11 @@ public final class LogStore {
             onLockChange?(false)
             return true
         } catch LogError.unauthorized {
+            guard epoch == sessionEpoch else { return false }
             errorMessage = "That passcode didn’t work."
             return false
         } catch {
+            guard epoch == sessionEpoch else { return false }
             errorMessage = (error as? LogError)?.message ?? "Couldn’t reach the log."
             return false
         }
@@ -219,24 +254,29 @@ public final class LogStore {
     public func signIn(_ result: LogAuth.Result) async -> String? {
         sessionEpoch += 1
         let epoch = sessionEpoch
-        SessionStore.write(result.session)
+        changingSignIn = true
+        defer { if epoch == sessionEpoch { changingSignIn = false } }
+        clearCache()
+        dashboard = nil
+        office = nil
+        dataTime = nil
+        let session = SessionStore.write(result.session)
+        reloadPendingCount()
         hasAccount = true
         accountEmail = result.session.email
         var owner = result.owner
         if !owner, let code = PasscodeStore.read() {
             // The owner moving from the passcode to an account: bring the log along.
-            if (try? await LogAuth.claim(accessToken: result.session.accessToken, passcode: code)) != nil { owner = true }
+            if (try? await LogAuth.claim(accessToken: session.accessToken, passcode: code)) != nil { owner = true }
         }
+        guard epoch == sessionEpoch else { return nil }
         // Clear any leftover passcode once the session is saved so it can never silently fall back.
         PasscodeStore.clear()
-        guard epoch == sessionEpoch else { return nil }
         isOwner = owner
+        if owner { movePasscodeQueue(to: session.userId) }
         UserDefaults.standard.set(owner, forKey: Self.ownerKey)
-        clearCache()
-        dashboard = nil
-        office = nil
         do {
-            let (d, data) = try await LogAPI.fetchDashboard(.session(result.session.accessToken))
+            let (d, data) = try await LogAPI.fetchDashboard(session.credential)
             guard epoch == sessionEpoch else { return nil }
             apply(d)
             fromCache = false
@@ -258,19 +298,23 @@ public final class LogStore {
     /// Link the passcode log to the signed-in account (from Account). Throws LogError.
     public func linkPasscodeLog(_ code: String) async throws {
         guard hasAccount else { throw LogError.server("Sign in first.") }
-        guard case .session(let token)? = await LogCredentials.shared.current() else { throw LogError.unauthorized }
+        let epoch = sessionEpoch
+        guard case .session(let token, _) = try await credentialForWrite(epoch) else { throw LogError.unauthorized }
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         try await LogAuth.claim(accessToken: token, passcode: trimmed)
+        try checkWriteSession(epoch)
         PasscodeStore.clear()
         isOwner = true
+        if let user = SessionStore.read() { movePasscodeQueue(to: user.userId) }
         UserDefaults.standard.set(true, forKey: Self.ownerKey)
         await refresh()
     }
 
     /// Sign out of the account (and forget the passcode) on this phone.
     public func signOut() async {
-        if let s = SessionStore.read() { await LogAuth.signOut(accessToken: s.accessToken) }
+        let token = SessionStore.read()?.accessToken
         lock()
+        if let token { await LogAuth.signOut(accessToken: token) }
     }
 
     private static let accountScopedDefaultsKeys = [
@@ -289,10 +333,11 @@ public final class LogStore {
     public func lock() {
         guard !isDemo else { return }
         sessionEpoch += 1
+        changingSignIn = false
         SessionStore.clear()
         PasscodeStore.clear()
         MealAIConfig.clear()
-        writeQueue([])
+        clearOfflineQueue()
         hasAccount = false
         accountEmail = nil
         office = nil
@@ -335,16 +380,62 @@ public final class LogStore {
 
     // MARK: Writes
 
+    // A successful local save must close its slot while the dashboard catches up.
+    private var doseReceipts: [Dose] = []
+    private var queuedDoses: [Dose] = []
+
+    public var medicationDashboard: Dashboard? {
+        guard var data = dashboard else { return nil }
+        for dose in doseReceipts + queuedDoses {
+            let isGLP1 = Dose.isGLP1(dose.compound)
+            let existing = isGLP1 ? data.doses : data.peptideDoses
+            let found = existing.contains {
+                if let id = dose.id, id == $0.id { return true }
+                return $0.takenDate == dose.takenDate && Analytics.compoundKey($0.compound) == Analytics.compoundKey(dose.compound)
+            }
+            if !found {
+                if isGLP1 { data.doses.append(dose) } else { data.peptideDoses.append(dose) }
+            }
+        }
+        return data
+    }
+
+    public func recordDose(_ payload: [String: Any], now: Date) async throws -> [String: Any] {
+        let epoch = sessionEpoch
+        var submission = payload
+        if submission["taken_at"] == nil { submission["taken_at"] = ISO8601DateFormatter().string(from: now) }
+        let result = try await write("dose_log", submission)
+        if !isDemo { try checkWriteSession(epoch) }
+        if result["ok"] as? Bool == true {
+            submission.merge(result) { _, returned in returned }
+            if let dose = Self.localDose(submission) { doseReceipts.append(dose) }
+        }
+        return result
+    }
+
+    private static func localDose(_ payload: [String: Any]) -> Dose? {
+        guard let bytes = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try? decoder.decode(Dose.self, from: bytes)
+    }
+
     /// Upload a JPEG and link it to the weigh-in, then refresh. Throws LogError.
     public func uploadProgressPhoto(jpeg: Data, weightLb: Double, weightId: String?, takenAt: String) async throws {
         if isDemo { return }
         guard jpeg.count > 0, jpeg.count <= 2_097_152 else { throw LogError.server("That photo is too large.") }
-        guard let code = await credential() else { lock(); throw LogError.unauthorized }
+        let epoch = sessionEpoch
+        let code = try await credentialForWrite(epoch)
         var signPayload: [String: Any] = ["weight_lb": weightLb, "taken_at": takenAt, "time_zone": LogTime.zone.identifier]
         if let weightId, !weightId.isEmpty { signPayload["weight_id"] = weightId }
         let signed: [String: Any]
         do { signed = try await LogAPI.write("progress_photo_sign", payload: signPayload, credential: code) }
-        catch LogError.unauthorized { lock(); throw LogError.unauthorized }
+        catch LogError.unauthorized {
+            try checkWriteSession(epoch)
+            lock()
+            throw LogError.unauthorized
+        }
+        try checkWriteSession(epoch)
         if (signed["ok"] as? Bool) == false {
             throw LogError.server((signed["error"] as? String) ?? "sign_failed")
         }
@@ -353,6 +444,7 @@ public final class LogStore {
             throw LogError.server("Could not start the photo upload.")
         }
         try await LogAPI.putSigned(uploadURL, body: jpeg, contentType: "image/jpeg")
+        try checkWriteSession(epoch)
         var savePayload: [String: Any] = [
             "path": path,
             "weight_lb": weightLb,
@@ -362,7 +454,12 @@ public final class LogStore {
         if let weightId, !weightId.isEmpty { savePayload["weight_id"] = weightId }
         let saved: [String: Any]
         do { saved = try await LogAPI.write("progress_photo_save", payload: savePayload, credential: code) }
-        catch LogError.unauthorized { lock(); throw LogError.unauthorized }
+        catch LogError.unauthorized {
+            try checkWriteSession(epoch)
+            lock()
+            throw LogError.unauthorized
+        }
+        try checkWriteSession(epoch)
         if (saved["ok"] as? Bool) == false {
             throw LogError.server((saved["error"] as? String) ?? "save_failed")
         }
@@ -381,32 +478,53 @@ public final class LogStore {
     @discardableResult
     public func write(_ action: String, _ payload: [String: Any]) async throws -> [String: Any] {
         if isDemo { return ["ok": true, "demo": true] }
-        guard let code = await credential() else { lock(); throw LogError.unauthorized }
+        let epoch = sessionEpoch
+        let code = try await credentialForWrite(epoch)
         var submission = payload
-        if action == "dose_log" {
-            submission["request_id"] = UUID().uuidString
-            if submission["taken_at"] == nil {
-                submission["taken_at"] = ISO8601DateFormatter().string(from: Date())
-            }
+        let timeField: String?
+        switch action {
+        case "food_thought": timeField = "at"
+        case "weigh_in": timeField = "measured_at"
+        case "dose_log":
+            timeField = "taken_at"
+            if submission["request_id"] == nil { submission["request_id"] = UUID().uuidString }
+        default: timeField = nil
+        }
+        if let timeField, submission[timeField] == nil {
+            submission[timeField] = ISO8601DateFormatter().string(from: Date())
         }
         do {
             let result = try await LogAPI.write(action, payload: submission, credential: code)
-            Task { await self.refresh() }
+            try checkWriteSession(epoch)
+            Task { [weak self] in
+                guard let self, self.sessionEpoch == epoch else { return }
+                await self.refresh()
+            }
             return result
         } catch LogError.unauthorized {
+            try checkWriteSession(epoch)
             lock()
             throw LogError.unauthorized
-        } catch LogError.network(let msg) {
-            // No connection: keep simple logs on the phone and send them when it's back.
-            guard Self.queueable.contains(action) else { throw LogError.network(msg) }
-            var p = submission
-            let nowISO = ISO8601DateFormatter().string(from: Date())
-            if action == "food_thought", p["at"] == nil { p["at"] = nowISO }
-            if action == "weigh_in", p["measured_at"] == nil { p["measured_at"] = nowISO }
-            // ok/queued means the form saved it. A full queue did not, so this has to fail.
-            guard enqueue(action, p) else { throw LogError.network(msg) }
+        } catch LogError.network(let message) {
+            try checkWriteSession(epoch)
+            guard Self.queueable.contains(action), let owner = queueOwner(for: code),
+                  enqueue(action, submission, owner: owner) else { throw LogError.network(message) }
             return ["ok": true, "queued": true]
         }
+    }
+
+    private func checkWriteSession(_ epoch: Int) throws {
+        guard epoch == sessionEpoch, !isLocked, !changingSignIn else {
+            throw LogError.server("The sign-in changed. Open your log and try again.")
+        }
+    }
+
+    private func credentialForWrite(_ epoch: Int) async throws -> LogCredential {
+        try checkWriteSession(epoch)
+        let code = await credential()
+        try checkWriteSession(epoch)
+        guard let code else { lock(); throw LogError.unauthorized }
+        return code
     }
 
     // MARK: Offline queue
@@ -414,79 +532,143 @@ public final class LogStore {
     /// Logs that are safe to send later, in order, once the connection is back.
     static let queueable: Set<String> = ["weigh_in", "dose_log", "food_thought", "checkin_upsert", "side_effect_upsert", "earn_it", "meal_log", "measurement"]
     static let pendingLimit = 200
-    /// Waiting to send (shown on Today so nothing looks lost).
+    /// Waiting to send for the current account.
     public private(set) var pendingCount = 0
+    /// Older saves with no verified account. Never replay these under a guessed identity.
+    public private(set) var unassignedPendingCount = 0
 
-    /// Refreshes `pendingCount` from disk (called on startup so offline queues show immediately).
     func reloadPendingCount() {
-        pendingCount = readQueue().count
+        if let owner = currentQueueOwner {
+            updatePending(readQueue(), owner: owner)
+        } else {
+            pendingCount = 0
+            queuedDoses = []
+        }
+        stashLegacyQueue()
     }
 
-    private var queueURL: URL? { cacheURL?.deletingLastPathComponent().appendingPathComponent("pending.json") }
+    private var queueDirectory: URL? { cacheURL?.deletingLastPathComponent() }
+    private var queueURL: URL? { queueDirectory?.appendingPathComponent("pending-v2.json") }
+    private var legacyQueueURL: URL? { queueDirectory?.appendingPathComponent("pending.json") }
+    private var unassignedQueueURL: URL? { queueDirectory?.appendingPathComponent("pending-unassigned.json") }
 
-    private func readQueue() -> [[String: Any]] {
-        guard let url = queueURL, let data = try? Data(contentsOf: url),
+    private static let passcodeQueueOwner = "passcode-owner"
+
+    private var currentQueueOwner: String? {
+        if let credentialOverride { return queueOwner(for: credentialOverride) }
+        if let session = SessionStore.read() { return session.userId.lowercased() }
+        if PasscodeStore.read() != nil { return Self.passcodeQueueOwner }
+        return nil
+    }
+
+    private func queueOwner(for credential: LogCredential) -> String? {
+        switch credential {
+        case .session:
+            guard let session = SessionStore.read(), session.matches(credential) else { return nil }
+            return session.userId.lowercased()
+        case .passcode(let passcode):
+            if credentialOverride == credential { return Self.passcodeQueueOwner }
+            guard SessionStore.read() == nil, PasscodeStore.read() == passcode else { return nil }
+            return Self.passcodeQueueOwner
+        }
+    }
+
+    /// Called after the server confirms this account contains the original passcode log.
+    private func movePasscodeQueue(to userId: String) {
+        let owner = userId.lowercased()
+        var list = readQueue()
+        var changed = false
+        for index in list.indices where list[index]["owner"] as? String == Self.passcodeQueueOwner {
+            list[index]["owner"] = owner
+            changed = true
+        }
+        if changed { writeQueue(list, owner: owner) }
+    }
+
+    private func readQueue(at file: URL? = nil) -> [[String: Any]] {
+        guard let url = file ?? queueURL, let data = try? Data(contentsOf: url),
               let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [] }
         return list
     }
 
-    private func writeQueue(_ list: [[String: Any]]) {
-        guard let url = queueURL else { return }
-        pendingCount = list.count
-        if list.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONSerialization.data(withJSONObject: list) {
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    private func updatePending(_ list: [[String: Any]], owner: String) {
+        let own = list.filter { $0["owner"] as? String == owner }
+        pendingCount = own.count
+        queuedDoses = own.compactMap { item in
+            guard item["action"] as? String == "dose_log", let payload = item["payload"] as? [String: Any] else { return nil }
+            return Self.localDose(payload)
         }
     }
 
-    private func enqueue(_ action: String, _ payload: [String: Any]) -> Bool {
-        var list = readQueue()
-        guard list.count < Self.pendingLimit else {
-            pendingCount = list.count
+    private func stashLegacyQueue() {
+        guard let old = legacyQueueURL, let held = unassignedQueueURL else { return }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: old.path) && !fm.fileExists(atPath: held.path) {
+            try? fm.moveItem(at: old, to: held)
+        }
+        unassignedPendingCount = readQueue(at: old).count + readQueue(at: held).count
+    }
+
+    private func clearOfflineQueue() {
+        for file in [queueURL, legacyQueueURL, unassignedQueueURL].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        pendingCount = 0
+        unassignedPendingCount = 0
+    }
+
+    @discardableResult
+    private func writeQueue(_ list: [[String: Any]], owner: String) -> Bool {
+        guard let url = queueURL else { return false }
+        let fm = FileManager.default
+        do {
+            if list.isEmpty {
+                if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+            } else {
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try JSONSerialization.data(withJSONObject: list)
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            updatePending(list, owner: owner)
+            return true
+        } catch {
             return false
         }
-        list.append(["action": action, "payload": payload])
-        writeQueue(list)
-        return true
     }
 
-    /// Send what's waiting. Stops on network, auth, or transient 5xx/429 failures so nothing is lost;
-    /// drops an item only when the log permanently rejects it (4xx validation error).
-    /// Re-reads the queue after each await so concurrent `write()` enqueues are never overwritten
-    /// and `lock()` mid-flush never resurrects logged-out writes.
+    private func enqueue(_ action: String, _ payload: [String: Any], owner: String) -> Bool {
+        var list = readQueue()
+        guard list.filter({ $0["owner"] as? String == owner }).count < Self.pendingLimit else { return false }
+        list.append(["id": UUID().uuidString, "owner": owner, "action": action, "payload": payload])
+        return writeQueue(list, owner: owner)
+    }
+
+    /// Send only this account's saves. Retain offline and transient failures for retry.
     private func flushQueue(_ cred: LogCredential, epoch: Int) async {
-        let initialCount = readQueue().count
-        pendingCount = initialCount
-        for _ in 0..<initialCount {
-            guard epoch == sessionEpoch, !isLocked else { return }
-            var list = readQueue()
-            guard let first = list.first else { return }
-            guard let action = first["action"] as? String, var payload = first["payload"] as? [String: Any] else {
-                list.removeFirst()
-                writeQueue(list)
+        guard let owner = queueOwner(for: cred) else { return }
+        var list = readQueue()
+        updatePending(list, owner: owner)
+        while let index = list.firstIndex(where: { $0["owner"] as? String == owner }) {
+            guard epoch == sessionEpoch, !isLocked, !changingSignIn, queueOwner(for: cred) == owner else { return }
+            let item = list[index]
+            guard let id = item["id"] as? String, let action = item["action"] as? String,
+                  let payload = item["payload"] as? [String: Any] else {
+                list.remove(at: index)
+                guard writeQueue(list, owner: owner) else { return }
                 continue
             }
-            if action == "dose_log", payload["request_id"] == nil {
-                // Give previously queued doses a stable key before their first replay on this build.
-                payload["request_id"] = UUID().uuidString
-                list[0]["payload"] = payload
-                writeQueue(list)
-            }
-            let sent = list[0]
             do {
                 _ = try await LogAPI.write(action, payload: payload, credential: cred)
             } catch LogError.network, LogError.unauthorized, LogError.transientServer {
                 return
             } catch {
-                // A permanent validation error drops this item and continues with the others.
+                // A permanent rejection applies to this item only.
             }
-            guard epoch == sessionEpoch, !isLocked else { return }
-            // A save can append another dose while the request is in flight.
-            var current = readQueue()
-            guard let head = current.first, NSDictionary(dictionary: head).isEqual(to: sent) else { return }
-            current.removeFirst()
-            writeQueue(current)
+            guard epoch == sessionEpoch, !isLocked, queueOwner(for: cred) == owner else { return }
+            list = readQueue()
+            guard let sent = list.firstIndex(where: { $0["id"] as? String == id }) else { return }
+            list.remove(at: sent)
+            guard writeQueue(list, owner: owner) else { return }
         }
     }
 
@@ -551,6 +733,8 @@ public final class LogStore {
 
     private func clearCache() {
         lastETag = nil
+        doseReceipts = []
+        queuedDoses = []
         guard let url = cacheURL else { return }
         try? FileManager.default.removeItem(at: url)
     }

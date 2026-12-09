@@ -279,7 +279,7 @@ extension Analytics.Trends {
 
         let level = LevelModel(d)
         let share = level.share(at: now)
-        let next = Analytics.nextPlanned(d)
+        let next = Analytics.nextPlanned(d, now: now)
         let levelPts: [Point] = (0...13).reversed().compactMap { i in
             let at = now.addingTimeInterval(-Double(i) * 86400)
             return level.share(at: at).map { Point(at: at, value: $0) }
