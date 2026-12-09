@@ -342,12 +342,10 @@ struct TrBodyModel {
 struct TrTrainingModel {
     var steps: (days: [TrendsCalc.Column], average: Double, count: Int)?
     var workouts: [Workout]
-    var workoutCount: Int
 
     init(_ d: Dashboard, now: Date) {
         steps = TrendsCalc.steps(d, now: now)
-        workouts = Array(d.workouts.prefix(8))
-        workoutCount = (d.workoutCount ?? 0) > 0 ? d.workoutCount! : d.workouts.count
+        workouts = d.workouts
     }
 }
 
