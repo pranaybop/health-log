@@ -28,8 +28,6 @@ CANDIDATE_SIGNALS = [
     "temp_mean_f",
     "humidity_mean_pct",
     "pressure_delta_24h_hpa",
-    "meeting_minutes",
-    "late_meeting_minutes",
     "est_serum_mg",
     "days_since_last_dose",
     "eating_window_hours",
@@ -102,7 +100,6 @@ def main() -> None:
                 "steps",
                 "temp_mean_f",
                 "pressure_delta_24h_hpa",
-                "meeting_minutes",
                 "est_serum_mg",
                 "meal_calories",
             ]
