@@ -91,7 +91,7 @@ public enum LogAPI {
 
     static func authorize(_ req: inout URLRequest, _ credential: LogCredential) {
         switch credential {
-        case .session(let token): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        case .session(let token, _): req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case .passcode(let code): req.setValue(code, forHTTPHeaderField: "x-log-passcode")
         }
     }
@@ -102,7 +102,7 @@ public enum LogAPI {
         do { return try await run(credential) }
         catch LogError.unauthorized {
             try Task.checkCancellation()
-            guard case .session = credential, let fresh = await LogCredentials.shared.forceRefresh() else { throw LogError.unauthorized }
+            guard let fresh = await LogCredentials.shared.forceRefresh(for: credential) else { throw LogError.unauthorized }
             try Task.checkCancellation()
             return try await run(fresh)
         }
