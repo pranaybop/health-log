@@ -53,6 +53,10 @@ struct WeightRangeCard: View {
         }
         .padding(LogMetric.cardPad)
         .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+        )
         .sensoryFeedback(.selection, trigger: range)
     }
 
@@ -117,12 +121,15 @@ struct WeightRangeCard: View {
     private var pills: some View {
         HStack(spacing: 6) {
             ForEach(Range.allCases) { r in
-                Button { range = r } label: {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { range = r }
+                } label: {
                     Text(r.rawValue)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(r == range ? Color.white : LogColor.ink2)
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .background(r == range ? LogColor.accent : LogColor.surface2, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(r == range ? .isSelected : [])

@@ -172,9 +172,9 @@ final class LogHealthTests: XCTestCase {
         XCTAssertNil(hiit.indoor)
     }
 
-    func testBloodPressureReadIncludesCorrelation() {
+    func testBloodPressureReadOmitsDisallowedCorrelation() {
         let types = HealthKitReader.readTypes(core: false)
-        XCTAssertTrue(types.contains(HKCorrelationType(.bloodPressure)))
+        XCTAssertFalse(types.contains(HKCorrelationType(.bloodPressure)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureSystolic)))
         XCTAssertTrue(types.contains(HKQuantityType(.bloodPressureDiastolic)))
         XCTAssertFalse(HealthKitReader.readTypes(core: true).contains(HKCorrelationType(.bloodPressure)))
@@ -448,8 +448,8 @@ final class LogHealthTests: XCTestCase {
         let status = HealthSyncStatus(defaults: defaults)
         XCTAssertEqual(status.statusLine, "Not synced yet")
         XCTAssertFalse(status.hasBackfillRecord)
-        // The first catch-up on this phone takes 30 days.
-        XCTAssertEqual(status.beginSync(.catchUp, days: 2), 30)
+        // First launch catches up on recent days; the 30-day sync is manual.
+        XCTAssertEqual(status.beginSync(.catchUp, days: 2), 2)
         XCTAssertNil(status.beginSync(.manual, days: 30)) // one at a time
         var r = HealthSyncResult()
         r.days = 2

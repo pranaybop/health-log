@@ -60,7 +60,7 @@ struct DoseEditSheet: View {
                             Toggle(isOn: $skipped) {
                                 Text("Mark as skipped").foregroundStyle(LogColor.ink)
                             }
-                            .tint(LogColor.good)
+                            .tint(LogColor.accent)
                             MLField("Injection site") {
                                 MLChips(options: siteOptions, value: $site, grid: true)
                             }
@@ -98,9 +98,7 @@ struct DoseEditSheet: View {
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
+                    Button("Done") { MLKeyboard.dismiss() }
                 }
             }
             .confirmationDialog("Delete this dose?", isPresented: $confirmingDelete, titleVisibility: .visible) {

@@ -69,6 +69,10 @@ public struct Onboarding: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign out") { Task { await store.signOut() } }.font(.subheadline)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { MLKeyboard.dismiss() }
+                }
             }
             .safeAreaInset(edge: .bottom) { footer }
             .disabled(busy)

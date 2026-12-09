@@ -50,13 +50,31 @@ public struct TitrationStep: Sendable, Identifiable {
     public var changed: Bool
 }
 
-public struct PlanStep: Hashable, Sendable {
-    public var compound: String?
-    public var doseMg: Double
-    public var units: Double?
-    public var from: String
-    public var to: String
-    public var weeks: Int
+public struct PlanWeek: Identifiable, Sendable {
+    public var rows: [DosePlanRow]
+    public var id: String { rows.first?.plannedOn ?? "" }
+    public var label: String {
+        if let week = rows.first?.week { return "Week " + DosePlanRow.amount(week) }
+        return "Week of " + LogTime.shortDate(key: LogTime.monday(id))
+    }
+    public var mg: Double { rows.reduce(0) { $0 + ($1.doseMg ?? 0) } }
+    public var units: Double? {
+        let values = rows.compactMap(\.units)
+        return values.count == rows.count ? values.reduce(0, +) : nil
+    }
+}
+
+extension DosePlanRow {
+    public static func amount(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return NSDecimalNumber(string: String(value)).stringValue
+    }
+
+    public var when: String {
+        guard let start = slotStart else { return LogTime.weekdayDate(LogTime.noon(plannedOn)) }
+        let end = slotEnd.map { "–" + LogTime.time($0) } ?? ""
+        return "\(LogTime.weekdayDate(start)) · \(LogTime.time(start))\(end) \(LogTime.zoneName)"
+    }
 }
 
 public struct VialItem: Sendable {
@@ -88,12 +106,7 @@ extension Analytics {
 
     /// Modeled mg in the body at `at` from these shots.
     public static func remaining(at: Date, shots: [Shot], protocols: [ProtocolRow]) -> Double {
-        var total = 0.0
-        for s in shots where at >= s.at {
-            let days = at.timeIntervalSince(s.at) / 86400
-            total += s.mg * pow(0.5, days / halfLifeDays(s.compound, protocols: protocols))
-        }
-        return total
+        shots.reduce(0) { $0 + $1.remaining(at: at, halfLifeDays: halfLifeDays($1.compound, protocols: protocols)) }
     }
 
     /// Doses that count (not skipped, with a time and mg), in payload order.
@@ -104,80 +117,14 @@ extension Analytics {
         }
     }
 
-    /// The old rule: one shot seven days after the last, ignoring the dose plan. The chart now uses
-    /// `projectedShots`; this is kept for callers that only have doses.
-    public static func plannedShots(_ doses: [Dose], protocols: [ProtocolRow]) -> (list: [Shot], next: Date?, withNext: [Shot]) {
-        let list = realShots(doses)
-        guard let last = list.last else { return (list, nil, list) }
-        let next = last.at.addingTimeInterval(7 * 86400)
-        if let switchAt = LogTime.switchStart, next >= switchAt { return (list, nil, list) }
-        let active = protocols.first { $0.status == "active" }
-        var plannedMg = last.mg
-        if let a = active?.typicalDoseMg, a != 0 { plannedMg = a }
-        if plannedMg == 0 { plannedMg = 3 }
-        let planned = Shot(at: next, mg: plannedMg, compound: last.compound ?? "tirzepatide")
-        return (list, next, list + [planned])
-    }
-
-    /// Minutes after local midnight at which shots are usually taken: the median of the last four.
-    static func usualShotMinutes(_ real: [Shot]) -> Int {
-        let recent = real.suffix(4).map { s -> Int in
-            let c = LogTime.calendar.dateComponents([.hour, .minute], from: s.at)
-            return (c.hour ?? 12) * 60 + (c.minute ?? 0)
-        }.sorted()
-        guard !recent.isEmpty else { return 12 * 60 }
-        return recent[recent.count / 2]
-    }
-
-    /// The usual gap between shots in days: the median of the last four gaps. Weekly shots drift by
-    /// a day or two; a gap outside 3...10 days is a break, not a rhythm, so it falls back to 7.
-    static func usualGapDays(_ real: [Shot]) -> Double {
-        let recent = Array(real.suffix(5))
-        guard recent.count >= 2 else { return 7 }
-        let gaps = zip(recent, recent.dropFirst())
-            .map { pair in pair.1.at.timeIntervalSince(pair.0.at) / 86400 }
-            .sorted()
-        let median = gaps[gaps.count / 2]
-        return (3...10).contains(median) ? median : 7
-    }
-
-    /// The shots still to come, for the dashed line and "by next dose". With a dose plan: each open
-    /// plan row, on its planned day at the time of day you usually take a shot, with the plan's mg
-    /// and compound. A row already past (a missed shot) is due now, so it starts at `now`; at most
-    /// one does, and none more than 10 days old. Without a plan: one usual gap after the last shot,
-    /// repeated, and not on or past the planned switch. Nothing at or after `horizon`.
+    /// Only a recorded future slot contributes a projected shot. A missing clock or an
+    /// unresolved entry in the past is not evidence of an injection at the current time.
     public static func projectedShots(_ d: Dashboard, now: Date = Date(), until horizon: Date) -> [Shot] {
-        let real = realShots(d.doses)
-        guard let last = real.last else { return [] }
-        let minutes = usualShotMinutes(real)
-        var out: [Shot] = []
-        var dueNowUsed = false
-        for row in openPlan(d) where Dose.isGLP1(row.compound) {
-            guard let mg = row.doseMg, mg > 0 else { continue }
-            let day = LogTime.noon(row.plannedOn)
-            let planned = LogTime.calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
-            var at = planned
-            if planned < now {
-                if dueNowUsed || now.timeIntervalSince(planned) > 10 * 86400 { continue }
-                dueNowUsed = true
-                at = now
-            }
-            guard at < horizon else { continue }
-            out.append(Shot(at: at, mg: mg, compound: row.compound ?? last.compound))
+        openPlan(d).compactMap { row in
+            guard Dose.isGLP1(row.compound), let at = row.slotStart, at >= now, at < horizon,
+                  let mg = row.doseMg, mg > 0 else { return nil }
+            return Shot(at: at, mg: mg, compound: row.compound)
         }
-        if !out.isEmpty { return out }
-
-        let gap = usualGapDays(real) * 86400
-        var mg = last.mg
-        if let typical = d.protocols.first(where: { $0.status == "active" })?.typicalDoseMg, typical != 0 { mg = typical }
-        if mg == 0 { mg = 3 }
-        var at = max(last.at.addingTimeInterval(gap), now)
-        while at < horizon, out.count < 8 {
-            if let switchAt = LogTime.switchStart, at >= switchAt { break }
-            out.append(Shot(at: at, mg: mg, compound: last.compound ?? "tirzepatide"))
-            at = at.addingTimeInterval(gap)
-        }
-        return out
     }
 
     /// The level every `stepHours`, from the first dose through two weeks after today or the last
@@ -218,24 +165,43 @@ extension Analytics {
 
     // MARK: Sites
 
+    /// Taken and explicitly skipped entries on the profile's calendar day, newest first.
+    public static func dosesToday(_ d: Dashboard, now: Date) -> [Dose] {
+        let today = LogTime.dayKey(now)
+        return (d.doses + d.peptideDoses).filter { dose in
+            guard let at = dose.takenDate, at <= now, LogTime.dayKey(at) == today else { return false }
+            return dose.counts || dose.skipped == true
+        }.sorted { ($0.takenDate ?? .distantPast) > ($1.takenDate ?? .distantPast) }
+    }
+
     public static func siteRotation(_ d: Dashboard) -> SiteRotation {
-        let doses = d.doses.filter { $0.skipped != true && !($0.site ?? "").isEmpty }
-            .sorted { ($0.takenDate ?? .distantPast) < ($1.takenDate ?? .distantPast) }
-        let last = doses.last
-        let lastSite = last?.site
-        var next = d.protocols.first(where: { $0.status == "active" })?.nextSite
-        if next?.isEmpty ?? true { next = nil }
-        if next == nil, let ls = lastSite, let i = Sites.all.firstIndex(of: ls) {
-            next = Sites.all[(i + 1) % Sites.all.count]
-        }
         var lastUsed: [String: Date] = [:]
-        for dose in doses {
-            if let s = dose.site, let t = dose.takenDate { lastUsed[s] = t }
+        var last: Dose?
+        var lastSite: String?
+        for dose in d.doses where dose.skipped != true {
+            let key = siteKey(dose)
+            guard Sites.all.contains(key), let at = dose.takenDate else { continue }
+            lastUsed[key] = max(lastUsed[key] ?? .distantPast, at)
+            if at > (last?.takenDate ?? .distantPast) {
+                last = dose
+                lastSite = key
+            }
+        }
+        let next: String?
+        if let lastSite, let index = Sites.all.firstIndex(of: lastSite) {
+            next = Sites.all[(index + 1) % Sites.all.count]
+        } else {
+            next = d.protocols.first { $0.status == "active" && Dose.isGLP1($0.compound) &&
+                Sites.all.contains($0.nextSite ?? "") }?.nextSite ?? Sites.all.first
         }
         return SiteRotation(last: last, lastSite: lastSite, next: next, lastUsed: lastUsed)
     }
 
-    public static func siteLabel(_ dose: Dose) -> String {
+    public static func nextSite(_ d: Dashboard, compound: String) -> String? {
+        Dose.isGLP1(compound) ? siteRotation(d).next : nextBellySite(d, compound: compound)
+    }
+
+    static func siteKey(_ dose: Dose) -> String {
         var key = (dose.site ?? "").trimmingCharacters(in: .whitespaces)
         if key.isEmpty, let notes = dose.notes,
            let r = notes.range(of: #"site\s+([^;]+)"#, options: [.regularExpression, .caseInsensitive]) {
@@ -243,6 +209,11 @@ extension Analytics {
             key = match.replacingOccurrences(of: #"^site\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
                 .trimmingCharacters(in: .whitespaces)
         }
+        return key
+    }
+
+    public static func siteLabel(_ dose: Dose) -> String {
+        let key = siteKey(dose)
         if key.isEmpty { return "—" }
         return Sites.labels[key] ?? key
     }
@@ -270,19 +241,28 @@ extension Analytics {
         d.dosePlan.filter { !$0.plannedOn.isEmpty && $0.doseMg != nil }.sorted { $0.plannedOn < $1.plannedOn }
     }
 
-    public static func planSteps(_ rows: [DosePlanRow]) -> [PlanStep] {
-        var steps: [PlanStep] = []
-        for r in rows {
-            guard let mg = r.doseMg else { continue }
-            if var last = steps.last, last.compound == r.compound, last.doseMg == mg {
-                last.to = r.plannedOn
-                last.weeks += 1
-                steps[steps.count - 1] = last
-            } else {
-                steps.append(PlanStep(compound: r.compound, doseMg: mg, units: r.units, from: r.plannedOn, to: r.plannedOn, weeks: 1))
-            }
+    /// Week numbers in the plan include exceptional first weeks that cross calendar boundaries.
+    public static func planWeeks(_ rows: [DosePlanRow]) -> [PlanWeek] {
+        let groups = Dictionary(grouping: rows) { row in
+            row.week.map { "week-\($0)" } ?? LogTime.monday(row.plannedOn)
         }
-        return steps
+        return groups.values.map { PlanWeek(rows: $0.sorted { $0.plannedOn < $1.plannedOn }) }
+            .sorted { $0.id < $1.id }
+    }
+
+    public static func recordedMg(_ d: Dashboard, compound: String, since startDay: String, now: Date) -> Double {
+        (d.doses + d.peptideDoses).reduce(0) { sum, dose in
+            guard dose.counts, compoundKey(dose.compound) == compoundKey(compound),
+                  let at = dose.takenDate, at >= LogTime.startOfDay(startDay), at <= now else { return sum }
+            return sum + (dose.doseMg ?? 0)
+        }
+    }
+
+    private static func rateWeek(_ d: Dashboard, for compound: String?, now: Date) -> PlanWeek? {
+        let weeks = planWeeks(planRows(d).filter { compoundKey($0.compound) == compoundKey(compound) })
+        let today = LogTime.today(now)
+        guard let last = weeks.last, let end = last.rows.last, today <= end.plannedOn else { return nil }
+        return weeks.last(where: { $0.id <= today }) ?? weeks.first
     }
 
     // MARK: Switch
@@ -299,20 +279,23 @@ extension Analytics {
 
     // MARK: Vials
 
+    private static func inventoryRate(_ d: Dashboard, compound: String?, now: Date) -> (mg: Double?, units: Double?) {
+        if let week = rateWeek(d, for: compound, now: now) { return (week.mg, week.units) }
+        let active = d.protocols.first { $0.status == "active" && compoundKey($0.compound) == compoundKey(compound) }
+        return (active?.typicalDoseMg, active?.units)
+    }
+
     public static func vialRunway(_ d: Dashboard, now: Date = Date()) -> VialRunway {
         let today = LogTime.today(now)
-        let activeVials = d.vials.filter { v in
-            if let exp = v.expiredOn, exp.count >= 10, String(exp.prefix(10)) < today { return false }
-            return true
+        let activeVials = d.vials.filter { vial in
+            guard let expiry = vial.expiredOn, expiry.count >= 10 else { return true }
+            return String(expiry.prefix(10)) >= today
         }
         guard !activeVials.isEmpty else {
             return VialRunway(ready: false, summary: "Add a vial to see inventory and supply runway.", items: [], soonest: nil)
         }
         let items: [VialItem] = activeVials.map { (v: Vial) -> VialItem in
-            let vComp = (v.compound ?? "").lowercased()
-            let proto = d.protocols.first { ($0.compound ?? "").lowercased() == vComp && $0.status == "active" }
-            let weeklyMg = proto?.typicalDoseMg
-            let weeklyUnits = proto?.units
+            let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: v.compound, now: now)
             var weeks: Double?
             if let w = weeklyMg, w > 0, let rem = v.remainingMg { weeks = rem / w }
             else if let w = weeklyUnits, w > 0, let rem = v.remainingUnits { weeks = rem / w }
@@ -327,13 +310,9 @@ extension Analytics {
         let r = vialRunway(d, now: now)
         let none = CompoundRunway(ready: false, items: [], mg: nil, units: nil, weeks: nil, weeklyMg: nil, weeklyUnits: nil)
         guard r.ready else { return none }
-        let target = compound.lowercased()
-        let items = r.items.filter { ($0.vial.compound ?? "").lowercased() == target }
+        let items = r.items.filter { compoundKey($0.vial.compound) == compoundKey(compound) }
         guard !items.isEmpty else { return none }
-        let proto = d.protocols.first { ($0.compound ?? "").lowercased() == target && $0.status == "active" }
-            ?? protocolRow(d, target)
-        let weeklyMg = proto?.typicalDoseMg
-        let weeklyUnits = proto?.units
+        let (weeklyMg, weeklyUnits) = inventoryRate(d, compound: compound, now: now)
         var mg = 0.0, units = 0.0
         var hasMg = false, hasUnits = false
         for i in items {
