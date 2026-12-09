@@ -19,11 +19,18 @@ struct LogFoodThoughtIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         let s = max(1, min(3, strength))
-        guard let credential = await LogCredentials.shared.current() else { return .result() }
-        _ = try? await LogAPI.write("food_thought", payload: ["strength": s], credential: credential)
+        let result: [String: Any]
+        do {
+            result = try await LogStore.shared.write("food_thought", ["strength": s])
+        } catch {
+            return .result()
+        }
+        guard (result["ok"] as? Bool) != false else { return .result() }
         await HungerActivity.appendNow(strength: s)
-        // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
-        await LogStore.shared.refresh()
+        if (result["queued"] as? Bool) != true {
+            // Fresh numbers for the tip (today's calories, last meal), not what the app last loaded.
+            await LogStore.shared.refresh()
+        }
         let d = await MainActor.run { LogStore.shared.dashboard }
         await CravingNudge.post(strength: s, dashboard: d)
         return .result()

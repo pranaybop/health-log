@@ -135,28 +135,58 @@ final class HealthKitReader: @unchecked Sendable {
         }
     }
 
+    static let foodSampleLimit = 2000
+
+    /// Food samples for one window. `complete` is false when a food type hit `foodSampleLimit`,
+    /// so the caller must not treat the list as the whole window.
+    struct FoodRead {
+        var samples: [HealthFoodSample] = []
+        var complete = true
+    }
+
     /// Food samples (energy and macros) that started in the window, with their meal names, for
-    /// HealthMeals.group.
-    func foodSamples(startKey: String, endKey: String, now: Date = Date()) async -> [HealthFoodSample] {
+    /// HealthMeals.group. Throws when HealthKit reports an error (a locked phone, say), so a failed
+    /// read is never mistaken for "no meals" and never replaces the server's meals.
+    func foodSamples(startKey: String, endKey: String, now: Date = Date()) async throws -> FoodRead {
         let start = LogTime.startOfDay(startKey)
         let end = min(now, LogTime.startOfDay(LogTime.shift(endKey, 1)))
-        guard end > start else { return [] }
+        guard end > start else { return FoodRead() }
         let kinds: [(HKQuantityTypeIdentifier, HKUnit, HealthFoodSample.Kind)] = [
             (.dietaryEnergyConsumed, Units.kcal, .kcal), (.dietaryProtein, Units.gram, .protein),
             (.dietaryCarbohydrates, Units.gram, .carbs), (.dietaryFatTotal, Units.gram, .fat), (.dietaryFiber, Units.gram, .fiber),
         ]
-        var out: [HealthFoodSample] = []
+        var out = FoodRead()
         for (id, unit, kind) in kinds {
-            for case let q as HKQuantitySample in await samples(HKQuantityType(id), start, end, limit: 2000)
+            let raw = try await checkedSamples(HKQuantityType(id), start, end, limit: Self.foodSampleLimit)
+            if raw.count >= Self.foodSampleLimit { out.complete = false }
+            for case let q as HKQuantitySample in raw
                 where q.startDate >= start && q.startDate < end {
                 let md = q.metadata ?? [:]
                 let meal = (md["Meal"] as? String) ?? (md["meal"] as? String) ?? (md[HKMetadataKeyFoodType] as? String)
                 let src = q.sourceRevision.source
-                out.append(HealthFoodSample(kind: kind, start: q.startDate, value: q.quantity.doubleValue(for: unit),
-                                            meal: meal, sourceName: src.name, sourceBundle: src.bundleIdentifier))
+                out.samples.append(HealthFoodSample(kind: kind, start: q.startDate, value: q.quantity.doubleValue(for: unit),
+                                                    meal: meal, sourceName: src.name, sourceBundle: src.bundleIdentifier))
             }
         }
         return out
+    }
+
+    /// Samples overlapping [start, end], oldest first, at most `limit`. Throws on a HealthKit error.
+    func checkedSamples(_ type: HKSampleType, _ start: Date, _ end: Date, limit: Int) async throws -> [HKSample] {
+        guard end > start else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let store = self.store
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[HKSample], Error>) in
+            let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: limit, sortDescriptors: [sort]) { _, results, error in
+                if let error, (error as? HKError)?.code != .errorNoData {
+                    cont.resume(throwing: HealthSyncError.readFailed)
+                } else {
+                    cont.resume(returning: results ?? [])
+                }
+            }
+            store.execute(query)
+        }
     }
 
     /// Samples overlapping [start, end], oldest first, at most `limit`.

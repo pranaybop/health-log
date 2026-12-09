@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LogCore
 
 /// "Log a meal" in the app: describe it, let your AI estimate it (optional), check every number,
@@ -13,7 +14,7 @@ struct MealSheet: View {
     @State private var usedAI = false
     @State private var busy = false
     @State private var message: String?
-    @State private var config = MealAIConfig.load()
+    @State private var config: MealAIConfig?
     @FocusState private var describing: Bool
 
     private static let types = ["breakfast", "lunch", "dinner", "snack"]
@@ -80,7 +81,10 @@ struct MealSheet: View {
                     Button("Done") { MLKeyboard.dismiss() }
                 }
             }
-            .onAppear { describing = true }
+            .onAppear {
+                config = MealAIConfig.load()
+                describing = true
+            }
         }
     }
 
@@ -93,7 +97,7 @@ struct MealSheet: View {
     }
 
     private func estimate() {
-        guard let config else { return }
+        guard !busy, let config else { return }
         busy = true
         message = nil
         describing = false
@@ -111,11 +115,14 @@ struct MealSheet: View {
     }
 
     private func save() {
+        guard !busy else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         busy = true
         message = nil
-        let clean = items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
         Task {
             defer { busy = false }
+            await Task.yield()
+            let clean = items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
             do {
                 let r = try await store.write("meal_log", MealAI.payload(clean, mealType: mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: usedAI))
                 if (r["ok"] as? Bool) == false {

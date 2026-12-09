@@ -42,6 +42,7 @@ struct HungerLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Hunger today").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         Text("\(s.count)").font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
+                            .privacySensitive()
                     }
                     .padding(.leading, 8)
                 }
@@ -49,12 +50,14 @@ struct HungerLiveActivity: Widget {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("Calories left").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         Text(s.caloriesLeft.map { "\($0)" } ?? "—").font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
+                            .privacySensitive()
                     }
                     .padding(.trailing, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         HungerTimeline(thoughts: s.thoughts, height: 18)
+                            .privacySensitive()
                         LogButtons(compact: true)
                     }
                 }
@@ -63,8 +66,10 @@ struct HungerLiveActivity: Widget {
             } compactTrailing: {
                 Text("\(s.count)").font(.system(.body, design: .rounded).weight(.semibold)).monospacedDigit()
                     .foregroundStyle(s.cravings > 0 ? HColor.magenta : .white)
+                    .privacySensitive()
             } minimal: {
                 Text("\(s.count)").font(.system(.caption, design: .rounded).weight(.bold)).foregroundStyle(HColor.tealBright)
+                    .privacySensitive()
             }
         }
     }
@@ -80,6 +85,7 @@ private struct LockScreenHunger: View {
                     Text("Hunger today").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
                     Text(state.lastLine ?? "No food thoughts yet").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                         .lineLimit(1)
+                        .privacySensitive()
                 }
                 Spacer(minLength: 8)
                 stat(state.caloriesLeft.map { "\($0)" } ?? "—", "kcal left")
@@ -88,6 +94,7 @@ private struct LockScreenHunger: View {
                 }
             }
             HungerTimeline(thoughts: state.thoughts, height: 22)
+                .privacySensitive()
             LogButtons(compact: false)
         }
         .padding(14)
@@ -96,6 +103,7 @@ private struct LockScreenHunger: View {
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
             Text(value).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(.white)
+                .privacySensitive()
             Text(label).font(.caption2).foregroundStyle(.white.opacity(0.7))
         }
         .padding(.leading, 10)
