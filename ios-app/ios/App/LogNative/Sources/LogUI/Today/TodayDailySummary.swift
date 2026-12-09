@@ -107,7 +107,7 @@ struct TodaySummaryModel: Equatable {
         }
 
         if drugMg > 0.04 {
-            if let plan = Analytics.nextPlanned(m.d), m.isToday {
+            if let plan = Analytics.nextPlanned(m.d, now: m.now), m.isToday {
                 let days = LogTime.daysUntil(LogTime.noon(plan.plannedOn), now: m.now)
                 let timing = days <= 0 ? "next dose due" : "next dose \(TodayText.daysWord(days))"
                 lines.append("Estimated drug level is \(Fmt.num(drugMg, 1)) mg (\(timing)).")

@@ -373,7 +373,7 @@ extension Analytics.Trends {
 
     /// planDoseText: "Tirzepatide 3.0 mg (30 units)"
     public static func planDoseText(_ r: DosePlanRow) -> String {
-        "\(capitalize(r.compound ?? "")) \(num(r.doseMg, 1)) mg\(r.units.map { " (\(num($0)) units)" } ?? "")"
+        "\(capitalize(r.compound ?? "")) \(DosePlanRow.amount(r.doseMg)) mg\(r.units.map { " (\(DosePlanRow.amount($0)) units)" } ?? "")"
     }
 }
 

@@ -44,21 +44,20 @@ enum MLStrength {
     static func mg(units text: String, concentration: Double?) -> String? {
         guard let u = MLNum.double(text),
               let m = DoseStrength.mg(units: u, concentrationMgPerMl: concentration) else { return nil }
-        return MLNum.plain((m * 100).rounded() / 100)
+        return MLNum.plain(m)
     }
 
     static func units(mg text: String, concentration: Double?) -> String? {
         guard let m = MLNum.double(text),
               let u = DoseStrength.units(mg: m, concentrationMgPerMl: concentration) else { return nil }
-        return MLNum.plain(u.rounded())
+        return MLNum.plain(u)
     }
 
     /// "Vial 5 mg/mL: 25 units ≈ 1.25 mg."
     static func note(concentration: Double?, units: String) -> String? {
-        let u = MLNum.double(units) ?? 0
-        guard let c = concentration,
+        guard let u = MLNum.double(units), let c = concentration,
               let m = DoseStrength.mg(units: u, concentrationMgPerMl: c) else { return nil }
-        return "Vial \(Fmt.num(c, 2)) mg/mL: \(Fmt.num(u, 0)) units ≈ \(Fmt.num(m, 2)) mg."
+        return "Vial \(Fmt.num(c, 2)) mg/mL: \(DosePlanRow.amount(u)) units ≈ \(DosePlanRow.amount(m)) mg."
     }
 }
 

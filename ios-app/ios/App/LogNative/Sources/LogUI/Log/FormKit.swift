@@ -24,7 +24,9 @@ enum MLWrite {
     static func sendDetailed(_ store: LogStore, _ action: String, _ payload: [String: Any], success: String) async -> MLWriteOutcome {
         let outcome: MLWriteOutcome
         do {
-            let r = try await store.write(action, payload)
+            let r = action == "dose_log"
+                ? try await store.recordDose(payload, now: TodayDebug.now ?? Date())
+                : try await store.write(action, payload)
             if r.isEmpty {
                 outcome = MLWriteOutcome(message: MLMessage(ok: false, text: "Could not save: write_failed"), body: r)
             } else if let ok = r["ok"] as? Bool, ok == false {

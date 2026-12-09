@@ -31,10 +31,10 @@ final class TodayTests: XCTestCase {
 
     /// The countdown uses this plan day, which is not the last shot plus 7 days.
     func testCountdownUsesTheOpenPlan() throws {
-        XCTAssertEqual(Analytics.nextPlanned(d)?.plannedOn, "2026-11-29")
+        XCTAssertEqual(Analytics.nextPlanned(d, now: clock)?.plannedOn, "2026-11-29")
         var shifted = d
-        shifted.doses[shifted.doses.count - 1].takenAt = "2026-11-30T16:00:00Z"
-        let plan = try XCTUnwrap(Analytics.nextPlanned(shifted))
+        shifted.doses[shifted.doses.count - 1].takenAt = "2026-11-29T16:00:00Z"
+        let plan = try XCTUnwrap(Analytics.nextPlanned(shifted, now: clock))
         XCTAssertEqual(plan.plannedOn, "2026-12-06")
         XCTAssertEqual(LogTime.noon(plan.plannedOn), LogTime.noon("2026-12-06"))
         let lastPlusWeek = LogTime.parse("2026-11-30T16:00:00Z")!.addingTimeInterval(7 * 86400)

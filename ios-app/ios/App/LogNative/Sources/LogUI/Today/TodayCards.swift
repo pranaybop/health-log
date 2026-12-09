@@ -436,9 +436,9 @@ struct TodayMedSummary: View {
     }
 
     private var nextText: String {
-        if let plan = Analytics.nextPlanned(m.d) {
+        if let plan = Analytics.nextPlanned(m.d, now: m.now) {
             let day = LogTime.noon(plan.plannedOn)
-            let text = "\(MLFmt.compound(plan.compound ?? "")) \(Fmt.num(plan.doseMg, 1)) mg\(plan.units.map { " (\(Fmt.num($0, 0)) units)" } ?? "")"
+            let text = "\(MLFmt.compound(plan.compound ?? "")) \(DosePlanRow.amount(plan.doseMg)) mg\(plan.units.map { " (\(DosePlanRow.amount($0)) units)" } ?? "")"
             let when = "\(text), \(LogTime.weekdayDate(day)) (\(TodayText.daysWord(LogTime.daysUntil(day, now: m.now))))"
             return Analytics.planIsOverdue(plan, now: m.now) ? "Overdue: \(when)" : when
         }

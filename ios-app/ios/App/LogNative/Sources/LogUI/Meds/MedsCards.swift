@@ -99,8 +99,8 @@ struct MLProtocolCard: View {
     private func item(_ p: ProtocolRow) -> some View {
         let freq = p.frequency ?? ""
         let dose: String
-        if let mg = p.typicalDoseMg { dose = "\(Fmt.num(mg, 1)) mg \(freq)".trimmingCharacters(in: .whitespaces) }
-        else if let u = p.units { dose = "\(Fmt.num(u, 0)) units \(freq)".trimmingCharacters(in: .whitespaces) }
+        if let mg = p.typicalDoseMg { dose = "\(DosePlanRow.amount(mg)) mg \(freq)".trimmingCharacters(in: .whitespaces) }
+        else if let u = p.units { dose = "\(DosePlanRow.amount(u)) units \(freq)".trimmingCharacters(in: .whitespaces) }
         else { dose = "—" }
         let active = p.status == "active"
         return VStack(alignment: .leading, spacing: 4) {
@@ -374,7 +374,7 @@ struct MLVialsCard: View {
                     MLMessageView(message: bulkMessage)
 
                     if let until = r.soonest?.until {
-                        Caption("At the planned weekly dose, supply lasts until about \(MLFmt.day(until)).")
+                        Caption("At this week’s planned rate, the shortest vial estimate runs to \(MLFmt.day(until)).")
                     }
                     if let note = Self.runwayNote(data) { Caption(note) }
                     Caption("Tap any vial to edit, start, or delete it.")
@@ -399,6 +399,7 @@ struct MLVialsCard: View {
 
     private func compoundSummaryTile(_ t: Total) -> some View {
         let accent = VialVisualState.color(for: t.compound)
+        let rate = Analytics.compoundRunway(data, t.compound ?? "", now: TodayDebug.now ?? Date())
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 7, height: 7)
@@ -414,6 +415,9 @@ struct MLVialsCard: View {
                 .font(.caption)
                 .foregroundStyle(LogColor.ink2)
                 .lineLimit(1)
+            if let weeks = rate.weeks, let mg = rate.weeklyMg {
+                Caption("\(Fmt.num(weeks, 1)) weeks at \(DosePlanRow.amount(mg)) mg/week")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -749,7 +753,7 @@ struct MLDoseHistoryCard: View {
                 Text(d.takenDate.map(MLFmt.day) ?? "—")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(d.skipped == true ? "Skipped" : "\(Fmt.num(d.doseMg, 1)) mg")
+                    Text(d.skipped == true ? "Skipped" : "\(DosePlanRow.amount(d.doseMg)) mg")
                     Text(MLFmt.compound(d.compound)).font(.footnote).foregroundStyle(LogColor.ink2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

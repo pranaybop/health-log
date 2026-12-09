@@ -52,33 +52,65 @@ public enum Analytics {
         return total
     }
 
-    /// How many days before its planned day a dose still counts for that week (a Saturday shot for
-    /// a Sunday plan). Each plan week runs from this many days before its day to the same point
-    /// before the next one, so every logged dose covers at most one week.
-    public static let planEarlyDays = 3
-
-    /// Planned doses no logged dose has covered yet, earliest first. A dose (taken or skipped)
-    /// covers the plan row for the week it falls in: from planEarlyDays before that planned day
-    /// to the same point before the next one. A missed week stays here until something is logged in it.
+    /// Match each entry to its closest same-compound slot. Repeated entries for one slot
+    /// cannot spill into another. Older date-only plans match on the recorded local day.
     public static func openPlan(_ d: Dashboard) -> [DosePlanRow] {
-        let rows = d.dosePlan
-            .filter { !$0.plannedOn.isEmpty && $0.doseMg != nil }
-            .sorted { $0.plannedOn < $1.plannedOn }
-        let days = d.doses.compactMap { dose -> String? in
-            guard let t = dose.takenDate else { return nil }
-            return LogTime.dayKey(t)
+        let rows = planRows(d)
+        let byCompound = Dictionary(grouping: rows) { compoundKey($0.compound) }
+        var closed = Set<DosePlanRow>()
+        for dose in d.doses + d.peptideDoses where dose.counts || dose.skipped == true {
+            let compound = compoundKey(dose.compound)
+            guard !compound.isEmpty, let candidates = byCompound[compound], let at = dose.takenDate else { continue }
+            if let slot = matchingSlot(in: candidates, at: at) {
+                closed.insert(slot)
+            } else {
+                // A same-day log can be early or late. Only infer a slot when it is unambiguous.
+                let day = LogTime.dayKey(at)
+                let sameDay = candidates.filter { $0.plannedOn == day }
+                if sameDay.count == 1, let only = sameDay.first { closed.insert(only) }
+            }
         }
-        var open: [DosePlanRow] = []
-        for (i, row) in rows.enumerated() {
-            let start = LogTime.shift(row.plannedOn, -planEarlyDays)
-            let end = i + 1 < rows.count ? LogTime.shift(rows[i + 1].plannedOn, -planEarlyDays) : "9999-12-31"
-            if !days.contains(where: { $0 >= start && $0 < end }) { open.append(row) }
-        }
-        return open
+        return rows.filter { !closed.contains($0) }
     }
 
-    /// The earliest planned dose still open, including one whose day has already passed.
-    public static func nextPlanned(_ d: Dashboard) -> DosePlanRow? { openPlan(d).first }
+    private static func matchingSlot(in rows: [DosePlanRow], at: Date) -> DosePlanRow? {
+        let day = LogTime.dayKey(at)
+        var nearest: DosePlanRow?
+        var shortest = Double.infinity
+        for row in rows {
+            let distance: Double
+            if let slot = row.slotStart {
+                distance = abs(slot.timeIntervalSince(at))
+                guard distance <= 12 * 3600 else { continue }
+            } else {
+                guard row.plannedOn == day else { continue }
+                distance = 0
+            }
+            if distance < shortest {
+                nearest = row
+                shortest = distance
+            } else if distance == shortest {
+                nearest = nil
+            }
+        }
+        return nearest
+    }
+
+    public static func loggingSlot(_ d: Dashboard, compound: String, at: Date) -> DosePlanRow? {
+        let rows = planRows(d).filter { compoundKey($0.compound) == compoundKey(compound) }
+        guard let row = matchingSlot(in: rows, at: at), openPlan(d).contains(row) else { return nil }
+        return row
+    }
+
+    static func compoundKey(_ name: String?) -> String {
+        (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    public static func nextPlanned(_ d: Dashboard, compound: String? = nil, now: Date = Date()) -> DosePlanRow? {
+        openPlan(d).first { row in
+            row.isUpcoming(at: now) && (compound == nil || compoundKey(row.compound) == compoundKey(compound))
+        }
+    }
 
     /// True when that planned day is already over and the dose is still open.
     public static func planIsOverdue(_ row: DosePlanRow, now: Date = Date()) -> Bool {

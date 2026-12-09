@@ -277,7 +277,7 @@ struct MLLevelCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(Fmt.num(level, 2)) mg").font(.title3.weight(.semibold)).foregroundStyle(LogColor.ink)
                     if let dose {
-                        Text("Dose: \(Fmt.mg(dose.doseMg)) mg")
+                        Text("Dose: \(DosePlanRow.amount(dose.doseMg)) mg")
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(LogColor.s2)
                     }

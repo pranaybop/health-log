@@ -130,8 +130,9 @@ extension Analytics {
             if let end, end < start { return nil }
             if let end, LogTime.dayDiff(today, end) > 7 { return nil }
             let compound = (r.compound ?? "").lowercased()
-            let inRange = d.peptideDoses.filter { dose in
-                guard (dose.compound ?? "").lowercased() == compound, let t = dose.takenDate else { return false }
+            let inRange = (d.doses + d.peptideDoses).filter { dose in
+                guard compoundKey(dose.compound) == compound, dose.counts || dose.skipped == true,
+                      let t = dose.takenDate, t <= now else { return false }
                 let k = LogTime.dayKey(t)
                 if k < start { return false }
                 if let end, k > end { return false }
@@ -170,7 +171,8 @@ extension Analytics {
         let last = d.peptideDoses
             .filter { ($0.compound ?? "").lowercased() == compound.lowercased() && $0.skipped != true }
             .compactMap { dose -> (Date, String)? in
-                guard let t = dose.takenDate, let s = dose.site, belly.contains(s) else { return nil }
+                let s = siteKey(dose)
+                guard let t = dose.takenDate, belly.contains(s) else { return nil }
                 return (t, s)
             }
             .max { $0.0 < $1.0 }?.1
