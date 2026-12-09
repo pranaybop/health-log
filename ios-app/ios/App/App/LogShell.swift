@@ -51,8 +51,9 @@ final class ShellTabBarController: UITabBarController {
         #endif
 
         store.healthSync = { days in
-            _ = await NativeHealthSync.shared.sync(days: days)
-            _ = await WhoopClient.shared.catchUpOffloadIfNeeded()
+            async let apple = NativeHealthSync.shared.sync(days: days)
+            async let whoop = WhoopClient.shared.catchUpOffloadIfNeeded()
+            _ = await (apple, whoop)
         }
         store.onLockChange = { [weak self] locked in self?.nativeLockChanged(locked) }
         store.onDataChange = { [weak self] in self?.gateChanged() }
@@ -158,6 +159,7 @@ final class ShellTabBarController: UITabBarController {
         if locked {
             appUnlockedOnce = false
             removePrivacyCover()
+            store.cancelWearableCatchUp()
             BGTaskScheduler.shared.cancelAllTaskRequests()
             HomeWidgets.clear()
             WhoopClient.shared.signOut()
