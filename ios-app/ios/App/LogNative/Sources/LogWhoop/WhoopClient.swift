@@ -499,7 +499,8 @@ public final class WhoopClient {
     /// streaming isn't currently active.
     @discardableResult
     public func catchUpOffloadIfNeeded(minInterval: TimeInterval = 1800) async -> Bool {
-        guard !Self.isDemoLaunch,
+        guard !Task.isCancelled,
+              !Self.isDemoLaunch,
               autoOffloadEnabled,
               hasSavedStrap,
               state == .disconnected,
@@ -549,6 +550,7 @@ public final class WhoopClient {
         }
 
         isOffloading = false
+        guard !Task.isCancelled else { return false }
         let synced: Bool
         switch result {
         case .success(let records):
@@ -575,7 +577,7 @@ public final class WhoopClient {
                 synced = await syncNow(manual: manual)
             }
         case .failure(let err):
-            offloadStatus = nil
+            offloadStatus = manual ? nil : "Couldn’t read strap history. Try Sync strap history."
             if manual { errorMessage = err.localizedDescription }
             synced = false
         }
@@ -587,10 +589,14 @@ public final class WhoopClient {
 
     // MARK: - Supabase sync
 
+    var hasReadingsToSync: Bool {
+        summary.hasSyncableData || pastDaySummaries.contains { $0.hasSyncableData }
+    }
+
     /// Push today's accumulated WHOOP metrics to `log-write` (`health_metrics`).
     @discardableResult
     public func syncNow(manual: Bool = true) async -> Bool {
-        guard !Self.isDemoLaunch else { return false }
+        guard !Self.isDemoLaunch, !Task.isCancelled else { return false }
         rollDayIfNeeded()
         let pastDays = pastDaySummaries.map(\.day)
         let rows = pastDaySummaries.flatMap { $0.healthMetricsPayload() } + summary.healthMetricsPayload()
@@ -604,12 +610,14 @@ public final class WhoopClient {
             return false
         }
 
+        guard !Task.isCancelled else { return false }
         isSyncing = true
         if manual { errorMessage = nil }
         defer { isSyncing = false }
 
         do {
             _ = try await LogAPI.write("health_metrics", payload: ["metrics": rows], credential: credential)
+            guard !Task.isCancelled else { return false }
             let now = Date()
             lastSyncedAt = now
             lastAutoSyncAt = now
@@ -622,10 +630,14 @@ public final class WhoopClient {
             }
             return true
         } catch let e as LogError {
+            guard !Task.isCancelled else { return false }
             if manual { errorMessage = e.message }
+            else { syncMessage = "Couldn’t upload WHOOP readings. Try Sync readings." }
             return false
         } catch {
+            guard !Task.isCancelled else { return false }
             if manual { errorMessage = error.localizedDescription }
+            else { syncMessage = "Couldn’t upload WHOOP readings. Try Sync readings." }
             return false
         }
     }
