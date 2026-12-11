@@ -153,6 +153,7 @@ public struct TodayScreen: View {
         let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
             if m.isToday {
+                RejectedSavesNotice()
                 LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
                     checkinDay = CheckinDay(key: m.key, isToday: true)
                 })

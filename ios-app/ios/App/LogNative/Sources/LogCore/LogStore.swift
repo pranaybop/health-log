@@ -148,7 +148,7 @@ public final class LogStore {
             }
             guard let cred = await credential() else {
                 guard epoch == sessionEpoch else { return }
-                lock()
+                signedOutByServer()
                 return
             }
             guard epoch == sessionEpoch, !isLocked else { return }
@@ -182,7 +182,7 @@ public final class LogStore {
                 } else {
                     errorMessage = "That passcode didn’t work. Enter it again."
                 }
-                lock()
+                signedOutByServer()
                 return
             } catch {
                 guard epoch == sessionEpoch else { return }
@@ -320,7 +320,8 @@ public final class LogStore {
         await refresh()
     }
 
-    /// Sign out of the account (and forget the passcode) on this phone.
+    /// Sign out of the account (and forget the passcode) on this phone. Logs that haven't been
+    /// sent yet are deleted too, so Account warns first when `pendingCount` isn't 0.
     public func signOut() async {
         let token = SessionStore.read()?.accessToken
         lock()
@@ -339,15 +340,34 @@ public final class LogStore {
         ReminderSettings.storageKey,
     ]
 
-    /// Forget the sign-in, the passcode and all saved account data on this phone.
+    /// Forget the sign-in, the passcode and all saved account data on this phone, including logs
+    /// that haven't been sent yet. For Sign out and Lock, which the person chose.
     public func lock() {
+        endSession(keepUnsent: false)
+    }
+
+    /// The log stopped accepting this sign-in (or it's gone from the Keychain). Same as `lock()`,
+    /// but keep the logs that haven't been sent: each is tagged with its account, so it sends after
+    /// that account (or the passcode) signs in again and never under anyone else.
+    func signedOutByServer() {
+        endSession(keepUnsent: true)
+    }
+
+    private func endSession(keepUnsent: Bool) {
         guard !isDemo else { return }
         sessionEpoch += 1
         changingSignIn = false
         SessionStore.clear()
         PasscodeStore.clear()
         MealAIConfig.clear()
-        clearOfflineQueue()
+        if keepUnsent {
+            pendingCount = 0
+            unassignedPendingCount = 0
+            queuedDoses = []
+            rejectedSaves = []
+        } else {
+            clearOfflineQueue()
+        }
         hasAccount = false
         accountEmail = nil
         office = nil
@@ -364,11 +384,14 @@ public final class LogStore {
             defaults.removeObject(forKey: key)
         }
         #if canImport(UserNotifications)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["log.progress.recap"])
-        center.getPendingNotificationRequests { requests in
-            let ids = requests.map(\.identifier).filter { $0.hasPrefix("log.progress.") }
-            if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+        // UNUserNotificationCenter needs an app bundle (it traps in `swift test`).
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: ["log.progress.recap"])
+            center.getPendingNotificationRequests { requests in
+                let ids = requests.map(\.identifier).filter { $0.hasPrefix("log.progress.") }
+                if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+            }
         }
         #endif
         clearExportTempFiles()
@@ -442,7 +465,7 @@ public final class LogStore {
         do { signed = try await LogAPI.write("progress_photo_sign", payload: signPayload, credential: code) }
         catch LogError.unauthorized {
             try checkWriteSession(epoch)
-            lock()
+            signedOutByServer()
             throw LogError.unauthorized
         }
         try checkWriteSession(epoch)
@@ -466,7 +489,7 @@ public final class LogStore {
         do { saved = try await LogAPI.write("progress_photo_save", payload: savePayload, credential: code) }
         catch LogError.unauthorized {
             try checkWriteSession(epoch)
-            lock()
+            signedOutByServer()
             throw LogError.unauthorized
         }
         try checkWriteSession(epoch)
@@ -513,7 +536,7 @@ public final class LogStore {
             return result
         } catch LogError.unauthorized {
             try checkWriteSession(epoch)
-            lock()
+            signedOutByServer()
             throw LogError.unauthorized
         } catch LogError.network(let message) {
             try checkWriteSession(epoch)
@@ -533,7 +556,7 @@ public final class LogStore {
         try checkWriteSession(epoch)
         let code = await credential()
         try checkWriteSession(epoch)
-        guard let code else { lock(); throw LogError.unauthorized }
+        guard let code else { signedOutByServer(); throw LogError.unauthorized }
         return code
     }
 
@@ -554,6 +577,7 @@ public final class LogStore {
             pendingCount = 0
             queuedDoses = []
         }
+        updateRejected(readQueue(at: rejectedURL), owner: currentQueueOwner)
         stashLegacyQueue()
     }
 
@@ -561,6 +585,7 @@ public final class LogStore {
     private var queueURL: URL? { queueDirectory?.appendingPathComponent("pending-v2.json") }
     private var legacyQueueURL: URL? { queueDirectory?.appendingPathComponent("pending.json") }
     private var unassignedQueueURL: URL? { queueDirectory?.appendingPathComponent("pending-unassigned.json") }
+    private var rejectedURL: URL? { queueDirectory?.appendingPathComponent("pending-rejected.json") }
 
     private static let passcodeQueueOwner = "passcode-owner"
 
@@ -593,6 +618,13 @@ public final class LogStore {
             changed = true
         }
         if changed { writeQueue(list, owner: owner) }
+        var rejected = readQueue(at: rejectedURL)
+        changed = false
+        for index in rejected.indices where rejected[index]["owner"] as? String == Self.passcodeQueueOwner {
+            rejected[index]["owner"] = owner
+            changed = true
+        }
+        if changed, writeList(rejected, to: rejectedURL) { updateRejected(rejected, owner: owner) }
     }
 
     private func readQueue(at file: URL? = nil) -> [[String: Any]] {
@@ -620,16 +652,25 @@ public final class LogStore {
     }
 
     private func clearOfflineQueue() {
-        for file in [queueURL, legacyQueueURL, unassignedQueueURL].compactMap({ $0 }) {
+        for file in [queueURL, legacyQueueURL, unassignedQueueURL, rejectedURL].compactMap({ $0 }) {
             try? FileManager.default.removeItem(at: file)
         }
         pendingCount = 0
         unassignedPendingCount = 0
+        queuedDoses = []
+        rejectedSaves = []
     }
 
     @discardableResult
     private func writeQueue(_ list: [[String: Any]], owner: String) -> Bool {
-        guard let url = queueURL else { return false }
+        guard writeList(list, to: queueURL) else { return false }
+        updatePending(list, owner: owner)
+        return true
+    }
+
+    /// Save a list next to the cache (an empty list removes the file).
+    private func writeList(_ list: [[String: Any]], to file: URL?) -> Bool {
+        guard let url = file else { return false }
         let fm = FileManager.default
         do {
             if list.isEmpty {
@@ -639,7 +680,6 @@ public final class LogStore {
                 let data = try JSONSerialization.data(withJSONObject: list)
                 try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
-            updatePending(list, owner: owner)
             return true
         } catch {
             return false
@@ -667,18 +707,105 @@ public final class LogStore {
                 guard writeQueue(list, owner: owner) else { return }
                 continue
             }
+            var rejection: String?
             do {
                 _ = try await LogAPI.write(action, payload: payload, credential: cred)
             } catch LogError.network, LogError.unauthorized, LogError.transientServer {
                 return
+            } catch is CancellationError {
+                return
             } catch {
-                // A permanent rejection applies to this item only.
+                // A permanent rejection applies to this item only. Keep a note so it isn't lost silently.
+                rejection = Self.reasonCode(error)
             }
             guard epoch == sessionEpoch, !isLocked, queueOwner(for: cred) == owner else { return }
             list = readQueue()
             guard let sent = list.firstIndex(where: { $0["id"] as? String == id }) else { return }
+            if let rejection { keepRejected(list[sent], reason: rejection, owner: owner) }
             list.remove(at: sent)
             guard writeQueue(list, owner: owner) else { return }
+        }
+    }
+
+    // MARK: Offline saves the log turned down
+
+    /// A save kept offline that the log turned down when it was sent (for example a value out of
+    /// range). Listed until dismissed, so it doesn't disappear without a word.
+    public struct RejectedSave: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let action: String
+        /// When it was logged (from the save itself), if known.
+        public let loggedAt: Date?
+        /// The log's reason code, for example "out_of_range".
+        public let reason: String
+
+        /// "weigh-in", "dose", "food note"…
+        public var label: String {
+            switch action {
+            case "weigh_in": return "weigh-in"
+            case "dose_log": return "dose"
+            case "food_thought": return "food note"
+            case "checkin_upsert": return "check-in"
+            case "side_effect_upsert": return "side effect"
+            case "earn_it": return "earned-it entry"
+            case "meal_log": return "meal"
+            case "measurement": return "measurement"
+            default: return "entry"
+            }
+        }
+    }
+
+    /// This account's turned-down offline saves, oldest first.
+    public private(set) var rejectedSaves: [RejectedSave] = []
+    static let rejectedLimit = 50
+
+    /// Clear the notice: forget this account's turned-down saves.
+    public func dismissRejectedSaves() {
+        let owner = currentQueueOwner
+        let rest = readQueue(at: rejectedURL).filter { owner == nil || $0["owner"] as? String != owner }
+        _ = writeList(rest, to: rejectedURL)
+        rejectedSaves = []
+    }
+
+    private func keepRejected(_ item: [String: Any], reason: String, owner: String) {
+        let payload = item["payload"] as? [String: Any] ?? [:]
+        let time = ["measured_at", "taken_at", "at", "eaten_at", "day", "recorded_on", "measured_on"]
+            .lazy.compactMap { payload[$0] as? String }.first
+        var entry: [String: Any] = [
+            "id": item["id"] as? String ?? UUID().uuidString,
+            "owner": owner,
+            "action": item["action"] as? String ?? "",
+            "reason": reason,
+        ]
+        if let time { entry["logged_at"] = time }
+        var list = readQueue(at: rejectedURL)
+        list.append(entry)
+        let own = list.indices.filter { list[$0]["owner"] as? String == owner }
+        if own.count > Self.rejectedLimit {
+            for index in own.prefix(own.count - Self.rejectedLimit).reversed() { list.remove(at: index) }
+        }
+        guard writeList(list, to: rejectedURL) else { return }
+        updateRejected(list, owner: owner)
+    }
+
+    private func updateRejected(_ list: [[String: Any]], owner: String?) {
+        guard let owner else {
+            rejectedSaves = []
+            return
+        }
+        rejectedSaves = list.compactMap { item in
+            guard item["owner"] as? String == owner, let id = item["id"] as? String,
+                  let action = item["action"] as? String else { return nil }
+            return RejectedSave(id: id, action: action, loggedAt: LogTime.parse(item["logged_at"] as? String),
+                                reason: item["reason"] as? String ?? "")
+        }
+    }
+
+    private static func reasonCode(_ error: Error) -> String {
+        switch error as? LogError {
+        case .server(let code)?: return code
+        case .forbidden?: return "forbidden"
+        default: return "rejected"
         }
     }
 

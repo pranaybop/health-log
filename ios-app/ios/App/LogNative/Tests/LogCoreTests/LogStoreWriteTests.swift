@@ -324,8 +324,9 @@ final class LogStoreWriteTests: XCTestCase {
         return try XCTUnwrap((json as? [String: Any])?["payload"] as? [String: Any])
     }
 
-    /// Transient 500/401 errors stop flushing without dropping queued items; permanent 400 drops only the bad item.
-    func testFlushQueueKeepsTransientErrorsAndDropsPermanentErrors() async throws {
+    /// Transient 500/401 errors stop flushing without dropping queued items; a permanent 400 takes
+    /// only the bad item off the queue and lists it as turned down.
+    func testFlushQueueKeepsTransientErrorsAndReportsPermanentErrors() async throws {
         ScriptedURL.failImmediately = true
         _ = try await store.write("weigh_in", ["weight_lb": "240.0"])
         _ = try await store.write("food_thought", ["strength": 2])
@@ -357,7 +358,8 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 2)
         XCTAssertEqual(pendingFileCount(), 2)
 
-        // 400 validation error drops only the rejected item and flushes the second.
+        // 400 validation error takes only the rejected item off the queue and flushes the second.
+        XCTAssertTrue(store.rejectedSaves.isEmpty)
         let r400 = Task { await self.store.refresh() }
         let req3 = try await nextJob()
         XCTAssertEqual(req3.url.lastPathComponent, "log-write")
@@ -371,6 +373,61 @@ final class LogStoreWriteTests: XCTestCase {
         await r400.value
         XCTAssertEqual(store.pendingCount, 0)
         XCTAssertEqual(pendingFileCount(), 0)
+
+        // The turned-down weigh-in is listed (and survives a restart) until dismissed.
+        XCTAssertEqual(store.rejectedSaves.map(\.action), ["weigh_in"])
+        XCTAssertEqual(store.rejectedSaves.first?.reason, "out_of_range")
+        XCTAssertNotNil(store.rejectedSaves.first?.loggedAt)
+        store.reloadPendingCount()
+        XCTAssertEqual(store.rejectedSaves.count, 1)
+        store.dismissRejectedSaves()
+        XCTAssertTrue(store.rejectedSaves.isEmpty)
+        store.reloadPendingCount()
+        XCTAssertTrue(store.rejectedSaves.isEmpty)
+    }
+
+    /// When the log stops accepting the sign-in, unsent logs stay on the phone (tagged with their
+    /// account) and send once that account is back. Signing out on purpose still deletes them.
+    func testServerSignOutKeepsUnsentLogsUntilTheSameAccountReturns() async throws {
+        ScriptedURL.failImmediately = true
+        _ = try await store.write("weigh_in", ["weight_lb": 240])
+        XCTAssertEqual(store.pendingCount, 1)
+        ScriptedURL.failImmediately = false
+
+        let rejected = Task { await self.store.refresh() }
+        let flush = try await nextJob()
+        XCTAssertEqual(flush.url.lastPathComponent, "log-write")
+        flush.finish(.success((401, Data())))
+        let dash = try await nextJob()
+        XCTAssertEqual(dash.url.lastPathComponent, "log-dashboard")
+        dash.finish(.success((401, Data())))
+        await rejected.value
+        XCTAssertTrue(store.isLocked)
+        XCTAssertEqual(store.pendingCount, 0, "nothing shows while signed out")
+        XCTAssertEqual(pendingFileCount(), 1, "a forced sign-out deleted an unsent log")
+
+        // The same passcode again: the weigh-in sends.
+        store.isLocked = false
+        store.reloadPendingCount()
+        XCTAssertEqual(store.pendingCount, 1)
+        let replay = Task { await self.store.refresh() }
+        let write = try await nextJob()
+        XCTAssertEqual(write.url.lastPathComponent, "log-write")
+        XCTAssertEqual(try requestPayload(write)["weight_lb"] as? Int, 240)
+        write.finish(.success((200, Data("{\"ok\":true}".utf8))))
+        let after = try await nextJob()
+        after.finish(.success((200, dashboard("2026-11-28T07:00:00Z"))))
+        await replay.value
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(pendingFileCount(), 0)
+
+        // Signing out on purpose (after the warning) deletes what's left.
+        ScriptedURL.failImmediately = true
+        _ = try await store.write("food_thought", ["strength": 2])
+        XCTAssertEqual(pendingFileCount(), 1)
+        store.lock()
+        XCTAssertEqual(pendingFileCount(), 0)
+        XCTAssertEqual(store.pendingCount, 0)
     }
 
     /// A save queued while the flush is waiting on the server must not be overwritten when the
