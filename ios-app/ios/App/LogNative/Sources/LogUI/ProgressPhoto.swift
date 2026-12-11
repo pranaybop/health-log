@@ -178,12 +178,8 @@ struct WeighPhotoOffer: View {
         do {
             try await store.uploadProgressPhoto(jpeg: jpeg, weightLb: offer.weightLb, weightId: offer.weightId, takenAt: offer.takenAt)
             onSaved()
-        } catch let e as LogError {
-            note = e == .unauthorized
-                ? "Passcode was rejected. Lock and unlock again."
-                : "Could not save the photo: \(e.message)"
         } catch {
-            note = "Could not save the photo."
+            note = SaveText.failure(error, action: "progress_photo_save")
         }
         busy = false
     }
