@@ -51,10 +51,6 @@ public struct SleepScreen: View {
                         Text("Target \(Fmt.num(r.needHours, 1)) h · \(LogTime.shortDate(key: r.nightKey))")
                             .font(.footnote)
                             .foregroundStyle(LogColor.ink2)
-                    } else {
-                        Text("No sleep logged yet")
-                            .font(.subheadline)
-                            .foregroundStyle(LogColor.ink2)
                     }
                     liveWhoopBadge
                 }
@@ -168,9 +164,9 @@ public struct SleepScreen: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 metricTile(
                     title: "7-day sleep debt",
-                    value: "\(Fmt.num(r.debt7dHours, 1)) h",
+                    value: r.hasDebtData ? "\(Fmt.num(r.debt7dHours, 1)) h" : "—",
                     sub: r.debtBand,
-                    good: r.debt7dHours < 2.0
+                    good: r.hasDebtData && r.debt7dHours < 2.0
                 )
                 metricTile(
                     title: "Efficiency",

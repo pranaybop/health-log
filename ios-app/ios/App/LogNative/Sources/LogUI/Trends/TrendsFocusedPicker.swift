@@ -2,7 +2,8 @@ import SwiftUI
 import LogCore
 
 /// Focused Trends section picker: shows the 5 core tabs in the pill bar and tucks
-/// secondary sections (`Training`, `Ask`, `More`) into a compact `More ▾` menu.
+/// secondary sections (`Training`, `Ask`, `Explore`) into a compact `More ▾` menu, so the
+/// menu label never matches a section chip.
 struct TrFocusedSectionPicker: View {
     var active: String
     var onPick: (String) -> Void
