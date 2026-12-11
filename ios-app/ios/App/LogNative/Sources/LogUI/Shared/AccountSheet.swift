@@ -122,14 +122,13 @@ struct AccountSheet: View {
                     dismiss()
                     Task { await store.signOut() }
                 }
+            } message: {
+                if let warning = SignOutWarning.text(store.pendingCount) { Text(warning) }
             }
             .sheet(isPresented: $showSignIn) {
                 LockScreen(allowPasscode: false, showsClose: true).environment(store)
             }
             .onChange(of: store.accountEmail) { _, email in if email != nil { showSignIn = false } }
-            .onChange(of: provider) { _, _ in aiSaved = false }
-            .onChange(of: model) { _, _ in aiSaved = false }
-            .onChange(of: key) { _, _ in aiSaved = false }
             .onAppear {
                 lockLabel = AppLock.label
                 if let c = MealAIConfig.load() {
@@ -177,6 +176,15 @@ struct AccountSheet: View {
                 mealModeError = (error as? LogError)?.message ?? "Couldn’t update meal logging mode."
             }
         }
+    }
+}
+
+/// Signing out deletes logs that are still waiting for a connection, so say so first.
+enum SignOutWarning {
+    static func text(_ pending: Int) -> String? {
+        guard pending > 0 else { return nil }
+        let count = pending == 1 ? "1 log hasn’t" : "\(pending) logs haven’t"
+        return "\(count) been sent yet. Signing out deletes \(pending == 1 ? "it" : "them") from this iPhone. Connect to the internet and open Log first to send \(pending == 1 ? "it" : "them")."
     }
 }
 
@@ -249,6 +257,8 @@ public struct AppLockCover: View {
                     onUnlock()
                 }
             }
+        } message: {
+            if let warning = SignOutWarning.text(LogStore.shared.pendingCount) { Text(warning) }
         }
     }
 

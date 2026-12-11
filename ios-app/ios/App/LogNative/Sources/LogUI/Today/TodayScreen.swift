@@ -153,6 +153,7 @@ public struct TodayScreen: View {
         let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
             if m.isToday {
+                RejectedSavesNotice()
                 LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
                     checkinDay = CheckinDay(key: m.key, isToday: true)
                 })
@@ -285,11 +286,11 @@ public struct TodayScreen: View {
         do {
             let result = try await store.write(action, payload)
             if let ok = result["ok"] as? Bool, !ok { throw LogError.server((result["error"] as? String) ?? "write_failed") }
-            show(MLMessage(ok: true, text: success))
+            show(MLMessage(ok: true, text: MLWrite.successText(success, action: action, result: result)))
             saves += 1
             return true
         } catch {
-            show(MLMessage(ok: false, text: TodayText.writeError(error)))
+            show(MLMessage(ok: false, text: TodayText.writeError(error, action: action)))
             return false
         }
     }

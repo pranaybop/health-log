@@ -122,6 +122,7 @@ public struct ScreenScaffold<Content: View>: View {
                     }
                     .padding(.horizontal, 4)
                 }
+                RejectedSavesNotice()
                 content
             }
             .padding(.horizontal, LogMetric.gutter)
@@ -166,6 +167,50 @@ public struct ScreenScaffold<Content: View>: View {
         if store.fromCache && store.isRefreshing { return "Saved data from \(LogTime.time(t)), refreshing…" }
         if store.isRefreshing { return "Refreshing…" }
         return "Updated \(LogTime.time(t))"
+    }
+}
+
+/// Offline saves the log turned down when they were finally sent. Stays until dismissed, so a
+/// save never disappears without a word.
+struct RejectedSavesNotice: View {
+    @Environment(LogStore.self) private var store
+
+    var body: some View {
+        let items = store.rejectedSaves
+        if !items.isEmpty {
+            LogCard {
+                Text(Self.message(items))
+                    .font(.subheadline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
+                Button("Dismiss") { store.dismissRejectedSaves() }
+                    .buttonStyle(.bordered)
+                    .tint(LogColor.ink2)
+                    .font(.subheadline.weight(.semibold))
+            }
+            .accessibilityIdentifier("rejectedSaves")
+        }
+    }
+
+    /// "A weigh-in saved offline (Dec 9) wasn't accepted…"
+    static func message(_ items: [LogStore.RejectedSave]) -> String {
+        func name(_ item: LogStore.RejectedSave) -> String {
+            item.loggedAt.map { "\(item.label) (\(LogTime.shortDate($0)))" } ?? item.label
+        }
+        guard items.count > 1 else {
+            let one = items.first.map(name) ?? "entry"
+            let article = one.first.map { "aeiou".contains($0) } == true ? "An" : "A"
+            let next = items.first.flatMap(reason) ?? "Log it again if you still need it."
+            return "\(article) \(one) saved offline wasn’t accepted by your log, so it isn’t there. \(next)"
+        }
+        let shown = items.prefix(3).map(name).joined(separator: ", ")
+        let more = items.count > 3 ? " and \(items.count - 3) more" : ""
+        return "\(items.count) entries saved offline weren’t accepted by your log, so they aren’t there: \(shown)\(more). Log them again if you still need them."
+    }
+
+    /// Why the log turned a save down, in plain words. Nil when it gave no specific reason.
+    static func reason(_ item: LogStore.RejectedSave) -> String? {
+        guard !item.reason.isEmpty, item.reason != "rejected" else { return nil }
+        let text = SaveText.failure(code: item.reason, action: item.action)
+        return text == SaveText.failure(code: "write_failed") ? nil : text
     }
 }
 
