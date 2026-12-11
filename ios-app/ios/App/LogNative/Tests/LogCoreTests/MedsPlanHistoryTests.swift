@@ -3,14 +3,14 @@ import XCTest
 @testable import LogUI
 
 final class MedsPlanHistoryTests: XCTestCase {
-    private func decode<T: Decodable>(_ json: String) -> T {
+    private func decode<T: Decodable>(_ json: String) throws -> T {
         let dec = JSONDecoder()
         dec.keyDecodingStrategy = .convertFromSnakeCase
-        return try! dec.decode(T.self, from: Data(json.utf8))
+        return try dec.decode(T.self, from: Data(json.utf8))
     }
 
-    func testTitrationListsOnlyStrengthChanges() {
-        let doses: [Dose] = decode(#"""
+    func testTitrationListsOnlyStrengthChanges() throws {
+        let doses: [Dose] = try decode(#"""
         [{"taken_at":"2026-09-01T08:00:00-05:00","compound":"tirzepatide","dose_mg":5},
          {"taken_at":"2026-09-08T08:00:00-05:00","compound":"tirzepatide","dose_mg":5},
          {"taken_at":"2026-09-15T08:00:00-05:00","compound":"retatrutide","dose_mg":2},
@@ -29,8 +29,8 @@ final class MedsPlanHistoryTests: XCTestCase {
         XCTAssertEqual(notes, ["Started", "Switched from Tirzepatide", "Up from 2 mg", "Down from 3 mg"])
     }
 
-    func testActivePlanComesFirstAndEndedPlansAreSeparate() {
-        let rows: [DosePlanRow] = decode(#"""
+    func testActivePlanComesFirstAndEndedPlansAreSeparate() throws {
+        let rows: [DosePlanRow] = try decode(#"""
         [{"planned_on":"2026-10-01","compound":"tirzepatide","dose_mg":5},
          {"planned_on":"2026-10-08","compound":"tirzepatide","dose_mg":5},
          {"planned_on":"2026-12-06","compound":"retatrutide","dose_mg":2},
