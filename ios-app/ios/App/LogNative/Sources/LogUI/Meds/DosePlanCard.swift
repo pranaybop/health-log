@@ -15,13 +15,21 @@ struct MLDosePlanCard: View {
     var body: some View {
         let rows = Analytics.planRows(data)
         let open = Set(Analytics.openPlan(data))
-        let compounds = rows.compactMap { $0.compound?.lowercased() }.reduce(into: [String]()) {
-            if !$0.contains($1) { $0.append($1) }
-        }
-        LogCard("Dose plan") {
-            ForEach(compounds, id: \.self) { compound in
-                let plan = rows.filter { $0.compound?.lowercased() == compound }
-                compoundPlan(compound, rows: plan, open: open)
+        let groups = Analytics.planGroups(rows, today: LogTime.today(now))
+        // The screen title already says "Dose plan", so the card has none of its own.
+        LogCard {
+            ForEach(groups.active, id: \.self) { plan in
+                compoundPlan(plan.first?.compound?.lowercased() ?? "", rows: plan, open: open, ended: false)
+            }
+            if !groups.ended.isEmpty {
+                DisclosureGroup {
+                    ForEach(groups.ended, id: \.self) { plan in
+                        compoundPlan(plan.first?.compound?.lowercased() ?? "", rows: plan, open: open, ended: true)
+                    }
+                } label: {
+                    Text("Past plans · \(groups.ended.count)").font(.subheadline.weight(.semibold))
+                }
+                .accessibilityIdentifier("dose.plan.past")
             }
             if reminders.offersShotPrompt && open.contains(where: { ($0.slotStart ?? .distantPast) > now }) {
                 remindOffer
@@ -32,7 +40,7 @@ struct MLDosePlanCard: View {
     }
 
     @ViewBuilder
-    private func compoundPlan(_ compound: String, rows: [DosePlanRow], open: Set<DosePlanRow>) -> some View {
+    private func compoundPlan(_ compound: String, rows: [DosePlanRow], open: Set<DosePlanRow>, ended: Bool) -> some View {
         if let first = rows.first, let last = rows.last {
             let weeks = Analytics.planWeeks(rows)
             let frequency = Set(weeks.map { $0.rows.count })
@@ -41,7 +49,7 @@ struct MLDosePlanCard: View {
             let total = weeks.reduce(0) { $0 + $1.mg }
             Text(MLFmt.compound(compound)).font(.headline)
             Text("\(MLFmt.count(rows.count, "shot")) over \(MLFmt.count(weeks.count, "week"))\(cadence)").font(.subheadline)
-            PropRow("Plan ends", LogTime.weekdayDate(LogTime.noon(last.plannedOn)) + ", " + String(last.plannedOn.prefix(4)))
+            PropRow(ended ? "Plan ended" : "Plan ends", LogTime.weekdayDate(LogTime.noon(last.plannedOn)) + ", " + String(last.plannedOn.prefix(4)))
             PropRow("Planned total", "\(DosePlanRow.amount(total)) mg")
             PropRow("Logged as taken since plan start", "\(DosePlanRow.amount(used)) mg")
             if let next = rows.first(where: { open.contains($0) && $0.isUpcoming(at: now) }) {
@@ -49,7 +57,8 @@ struct MLDosePlanCard: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("dose.plan.next")
             }
-            if let overdue = rows.last(where: { open.contains($0) && !$0.isUpcoming(at: now) }) {
+            // A finished plan doesn't ask you to clear old entries.
+            if !ended, let overdue = rows.last(where: { open.contains($0) && !$0.isUpcoming(at: now) }) {
                 Text("Past entry without a log · \(overdue.when)")
                     .font(.footnote).accessibilityIdentifier("dose.plan.unlogged")
                 skipButton(overdue)
