@@ -73,7 +73,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Log connects to your WHOOP 5.0 strap over Bluetooth to read live heart rate, HRV, and battery level.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Log uses the camera so you can add a private progress photo after a weigh-in.</string>
+	<string>Log uses the camera to scan food barcodes and to add a private progress photo after a weigh-in.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Log uses your photo library so you can choose a private progress photo after a weigh-in.</string>
 	<key>UISupportedInterfaceOrientations</key>
