@@ -279,7 +279,8 @@ final class LogStoreWriteTests: XCTestCase {
             let first = try await nextJob()
             let sent = try requestPayload(first)
             first.finish(.failure(URLError(.timedOut)))
-            XCTAssertEqual(try await write.value["queued"] as? Bool, true, action)
+            let result = try await write.value
+            XCTAssertEqual(result["queued"] as? Bool, true, action)
             originals.append(try XCTUnwrap(sent["request_id"] as? String, action))
         }
         XCTAssertEqual(Set(originals).count, actions.count)
