@@ -198,11 +198,19 @@ struct RejectedSavesNotice: View {
         guard items.count > 1 else {
             let one = items.first.map(name) ?? "entry"
             let article = one.first.map { "aeiou".contains($0) } == true ? "An" : "A"
-            return "\(article) \(one) saved offline wasn’t accepted by your log, so it isn’t there. Log it again if you still need it."
+            let next = items.first.flatMap(reason) ?? "Log it again if you still need it."
+            return "\(article) \(one) saved offline wasn’t accepted by your log, so it isn’t there. \(next)"
         }
         let shown = items.prefix(3).map(name).joined(separator: ", ")
         let more = items.count > 3 ? " and \(items.count - 3) more" : ""
         return "\(items.count) entries saved offline weren’t accepted by your log, so they aren’t there: \(shown)\(more). Log them again if you still need them."
+    }
+
+    /// Why the log turned a save down, in plain words. Nil when it gave no specific reason.
+    static func reason(_ item: LogStore.RejectedSave) -> String? {
+        guard !item.reason.isEmpty, item.reason != "rejected" else { return nil }
+        let text = SaveText.failure(code: item.reason, action: item.action)
+        return text == SaveText.failure(code: "write_failed") ? nil : text
     }
 }
 
