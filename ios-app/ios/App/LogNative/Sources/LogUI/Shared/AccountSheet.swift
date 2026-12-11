@@ -21,6 +21,8 @@ struct AccountSheet: View {
     @State private var aiSaved = false
     @State private var hasAIKey = false
     @State private var mealModeError: String?
+    @State private var dayStartChoice: Int?
+    @State private var dayStartError: String?
     @State private var faceID = AppLock.enabled
     @State private var lockLabel = "Require Face ID"
     @State private var confirmSignOut = false
@@ -87,6 +89,19 @@ struct AccountSheet: View {
                     Text("AI: meal logging and Ask")
                 } footer: {
                     Text("Your key stays in this iPhone's Keychain and goes straight to the AI company when you estimate a meal or ask about your data on Trends › Ask. It's never sent to the log.")
+                }
+
+                Section {
+                    Picker("Day ends at", selection: Binding(get: { dayStartChoice ?? savedDayStart }, set: setDayStart)) {
+                        ForEach(0...6, id: \.self) { Text(DayStartLabel.text($0)).tag($0) }
+                    }
+                    if let dayStartError {
+                        Text(dayStartError).font(.footnote).foregroundStyle(LogColor.critInk)
+                    }
+                } header: {
+                    Text("Food day")
+                } footer: {
+                    Text(DayStartLabel.footer(dayStartChoice ?? savedDayStart))
                 }
 
                 Section {
@@ -166,6 +181,21 @@ struct AccountSheet: View {
         hasAIKey = true
         aiSaved = true
         NotificationCenter.default.post(name: .logAIConfigChanged, object: nil)
+    }
+
+    private var savedDayStart: Int { LogTime.clampDayStart(store.dashboard?.profile?.settings?.dayStartHour) }
+
+    private func setDayStart(_ hour: Int) {
+        dayStartError = nil
+        dayStartChoice = hour
+        Task {
+            do {
+                _ = try await store.write("account_setup", ["settings": ["day_start_hour": hour]])
+            } catch {
+                dayStartChoice = nil
+                dayStartError = (error as? LogError)?.message ?? "Couldn’t change when your day ends."
+            }
+        }
     }
 
     private func setMealMode(_ mode: String) {
@@ -257,5 +287,17 @@ public struct AppLockCover: View {
         unlocking = true
         defer { unlocking = false }
         if await AppLock.unlock() { onUnlock() } else { failed = true }
+    }
+}
+
+/// Words for the "Day ends at" choice in Account.
+enum DayStartLabel {
+    static func text(_ hour: Int) -> String { hour == 0 ? "Midnight" : "\(hour) AM" }
+
+    static func footer(_ hour: Int) -> String {
+        guard hour > 0 else {
+            return "Meals count for the day they were eaten. Up late? Pick a later time so a snack after midnight still counts for that night."
+        }
+        return "Meals before \(hour) AM count for the day before, so a late snack lands on the night you ate it. Weights, shots and sleep keep calendar days."
     }
 }

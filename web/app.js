@@ -10,7 +10,9 @@ import {
   chartDayPositions,
   snapshotTime,
   readAccountSession,
-} from "./dashboard-data.js?v=review-1";
+  dayStartHour,
+  foodDayKey,
+} from "./dashboard-data.js?v=day-start-1";
 
 (() => {
   const SUPABASE_FUNCTIONS = "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1";
@@ -219,6 +221,7 @@ import {
       startWeight: num(d.profile?.start_weight_lb) ?? num(d.weights?.[0]?.weight_lb),
       heightIn: num(d.profile?.height_in),
       tz: safeTimeZone(d.profile?.time_zone),
+      dayStart: dayStartHour(d.profile?.settings),
     };
   }
 
@@ -291,7 +294,8 @@ import {
 
   function computeAdaptiveMetrics(d) {
     const g = getGoals(d);
-    const todayKey = localDayKey(new Date(), g.tz);
+    // Food totals: the food day still going (a snack before the person's day start counts for yesterday).
+    const todayKey = foodDayKey(new Date(), g.tz, g.dayStart);
     const totals = d.daily_totals || [];
     const weights = d.weights || [];
 
@@ -770,7 +774,7 @@ import {
     const d = state.dashboard;
     const g = getGoals(d);
     const dayWeights = (d.weights || []).filter((w) => localDayKey(new Date(w.measured_at), g.tz) === dayStr);
-    const dayMeals = (d.meals || []).filter((m) => localDayKey(new Date(m.eaten_at), g.tz) === dayStr);
+    const dayMeals = (d.meals || []).filter((m) => foodDayKey(m.eaten_at, g.tz, g.dayStart) === dayStr);
     const dayTotals = (d.daily_totals || []).find((r) => String(r.date).slice(0, 10) === dayStr);
     const dayHealth = (d.daily_health || []).find((r) => String(r.day).slice(0, 10) === dayStr);
     const dayWorkouts = (d.workouts || []).filter((w) => localDayKey(new Date(w.started_at), g.tz) === dayStr);
@@ -1001,7 +1005,8 @@ import {
     const totalToLose = g.startWeight !== null && g.weight !== null ? g.startWeight - g.weight : 0;
     const pctGoal = lostLb !== null && totalToLose !== 0 ? Math.max(0, Math.min(100, (lostLb / totalToLose) * 100)) : null;
 
-    const todayTotals = (d.daily_totals || []).find((r) => String(r.date).slice(0, 10) === todayKey) || {};
+    const foodToday = foodDayKey(new Date(), g.tz, g.dayStart);
+    const todayTotals = (d.daily_totals || []).find((r) => String(r.date).slice(0, 10) === foodToday) || {};
     const todayCal = num(todayTotals.calories);
     const todayPro = num(todayTotals.protein_g);
 
@@ -1081,7 +1086,7 @@ import {
           </div>
         </div>
 
-        ${mealLogStrip(d.daily_totals, todayKey)}
+        ${mealLogStrip(d.daily_totals, foodToday)}
 
         <div class="grid grid-3">
           <div class="card card-interactive" role="button" tabindex="0" data-jump-view="weight">
@@ -1480,7 +1485,7 @@ import {
     const q = state.mealSearch.trim().toLowerCase();
     const visibleMeals = q
       ? [...(d.meals || [])].reverse().filter((m) => `${m.item} ${m.meal_type || ""} ${m.notes || ""}`.toLowerCase().includes(q)).slice(0, 60)
-      : (d.meals || []).filter((m) => localDayKey(m.eaten_at, g.tz) === state.selectedMealDay);
+      : (d.meals || []).filter((m) => foodDayKey(m.eaten_at, g.tz, g.dayStart) === state.selectedMealDay);
 
     const daySum = visibleMeals.reduce(
       (acc, m) => ({
@@ -1499,9 +1504,9 @@ import {
     return `${q ? `Matching ${visibleMeals.length} meals:` : "Day total:"} <strong>${fmt(daySum.cal)} kcal</strong> · P <strong>${fmt(daySum.pro)}g</strong> · C ${fmt(daySum.carb)}g · F ${fmt(daySum.fat)}g · Fiber ${fmt(daySum.fib)}g`;
   }
 
-  function renderMealRowsHtml(visibleMeals, tz) {
+  function renderMealRowsHtml(visibleMeals, tz, dayStart = 0) {
     return visibleMeals.map((m) => {
-      const dk = localDayKey(m.eaten_at, tz);
+      const dk = foodDayKey(m.eaten_at, tz, dayStart);
       return `
         <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(dk)}">
           <td class="muted">${esc(formatDateTime(m.eaten_at, tz))}</td>
@@ -1526,7 +1531,7 @@ import {
     const rowsEl = target.querySelector('[data-result="meals"]');
     if (titleEl) titleEl.textContent = q ? `Meal Log (Search: "${state.mealSearch}")` : "Meal Log";
     if (totalsEl) totalsEl.innerHTML = renderMealTotalsHtml(q, visibleMeals, daySum);
-    if (rowsEl) rowsEl.innerHTML = renderMealRowsHtml(visibleMeals, g.tz);
+    if (rowsEl) rowsEl.innerHTML = renderMealRowsHtml(visibleMeals, g.tz, g.dayStart);
   }
 
   function renderNutrition(d, target = $("view-nutrition")) {
@@ -1537,9 +1542,9 @@ import {
     const avgPro = filteredTotals.length ? filteredTotals.reduce((a, b) => a + (num(b.protein_g) || 0), 0) / filteredTotals.length : null;
     const proHitDays = g.protein ? filteredTotals.filter((r) => num(r.protein_g) >= g.protein).length : null;
 
-    const mealDays = Array.from(new Set((d.meals || []).map((m) => localDayKey(m.eaten_at, g.tz)).filter(Boolean))).sort().reverse();
+    const mealDays = Array.from(new Set((d.meals || []).map((m) => foodDayKey(m.eaten_at, g.tz, g.dayStart)).filter(Boolean))).sort().reverse();
     if (!state.selectedMealDay || !mealDays.includes(state.selectedMealDay)) {
-      state.selectedMealDay = mealDays[0] || localDayKey(new Date(), g.tz);
+      state.selectedMealDay = mealDays[0] || foodDayKey(new Date(), g.tz, g.dayStart);
     }
 
     const { q, visibleMeals, daySum } = getVisibleMeals(d, g);
@@ -1604,7 +1609,7 @@ import {
             <table>
               <thead><tr><th>Time</th><th>Meal</th><th>Item</th><th class="num">kcal</th><th class="num">P</th><th class="num">C</th><th class="num">F</th></tr></thead>
               <tbody data-result="meals">
-                ${renderMealRowsHtml(visibleMeals, g.tz)}
+                ${renderMealRowsHtml(visibleMeals, g.tz, g.dayStart)}
               </tbody>
             </table>
           </div>

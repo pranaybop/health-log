@@ -713,6 +713,7 @@ public final class LogStore {
         } else if d.account?.kind == "user" {
             LogTime.use(zone: .current)
         }
+        LogTime.use(foodDayStartHour: d.profile?.settings?.dayStartHour)
         // The original log keeps its built-in dates unless settings say otherwise.
         let s = d.profile?.settings
         guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else { return }

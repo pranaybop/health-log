@@ -170,7 +170,7 @@ struct TrFoodModel {
         thoughts = TrendsCalc.thoughtsCard(d, now: now)
         breakdown = CalorieBreakdown.average(d, days: 30, now: now)
         targetDensity = CalorieBreakdown.targetDensity(protein: targets.protein, calories: targets.calories)
-        bank = AdaptiveCoach.weeklyBank(d, on: LogTime.today(now), calorieTarget: targets.calories, proteinFloor: targets.protein, now: now)
+        bank = AdaptiveCoach.weeklyBank(d, on: LogTime.foodDayKey(now), calorieTarget: targets.calories, proteinFloor: targets.protein, now: now)
         checkIn = AdaptiveCoach.weeklyCheckIn(d, currentTarget: targets.calories, now: now)
     }
 }

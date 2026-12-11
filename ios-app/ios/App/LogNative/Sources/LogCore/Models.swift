@@ -297,15 +297,19 @@ public struct ProfileSettings: Codable, Hashable, Sendable {
     public var switchCompound: String?
     /// "bot" (the OpenBot Log bot) or "app" (describe a meal in the app with your own AI key).
     public var mealLogging: String?
+    /// When the food day ends, 0 (midnight) to 6 (6 AM). Meals before it count for the day before.
+    public var dayStartHour: Int?
 
-    public init(journeyStart: String? = nil, switchOn: String? = nil, switchCompound: String? = nil, mealLogging: String? = nil) {
+    public init(journeyStart: String? = nil, switchOn: String? = nil, switchCompound: String? = nil,
+                mealLogging: String? = nil, dayStartHour: Int? = nil) {
         self.journeyStart = journeyStart
         self.switchOn = switchOn
         self.switchCompound = switchCompound
         self.mealLogging = mealLogging
+        self.dayStartHour = dayStartHour
     }
 
-    enum CodingKeys: String, CodingKey { case journeyStart, switchOn, switchCompound, mealLogging }
+    enum CodingKeys: String, CodingKey { case journeyStart, switchOn, switchCompound, mealLogging, dayStartHour }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -313,6 +317,9 @@ public struct ProfileSettings: Codable, Hashable, Sendable {
         switchOn = try? c.decodeIfPresent(String.self, forKey: .switchOn)
         switchCompound = try? c.decodeIfPresent(String.self, forKey: .switchCompound)
         mealLogging = try? c.decodeIfPresent(String.self, forKey: .mealLogging)
+        // Same rule as the server: whole hours, kept in 0...6.
+        dayStartHour = (try? c.decodeIfPresent(Double.self, forKey: .dayStartHour))
+            .flatMap { $0.isFinite ? Int(min(6, max(0, $0.rounded(.down)))) : nil }
     }
 }
 

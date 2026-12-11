@@ -506,8 +506,11 @@ struct TodayModel {
         self.pace = s.pace
         self.caloriePlan = s.caloriePlan
         self.targets = s.targets
-        self.totals = Analytics.totals(on: key, s.d)
-        self.meals = Analytics.meals(on: key, s.d)
+        // Today's food is the food day still going (a 1 AM snack before a 2 AM day start counts
+        // for yesterday); other days are calendar days.
+        let foodKey = key == s.today ? LogTime.foodDayKey(s.now) : key
+        self.totals = Analytics.totals(on: foodKey, s.d)
+        self.meals = Analytics.meals(on: foodKey, s.d)
         self.checkin = s.d.checkins.first { $0.day == key }
         self.thoughts = s.d.foodThoughts.filter { $0.thoughtDate.map(LogTime.dayKey) == key }
         self.effects = s.d.sideEffects.filter { $0.recordedOn == key }

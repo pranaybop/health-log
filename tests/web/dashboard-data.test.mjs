@@ -14,6 +14,8 @@ import {
   chartDayPositions,
   snapshotTime,
   readAccountSession,
+  dayStartHour,
+  foodDayKey,
 } from "../../web/dashboard-data.js";
 
 test("sign-in and rotation consume the nested account session", () => {
@@ -181,4 +183,25 @@ test("sparse chart points are spaced by elapsed calendar days", () => {
   assert.deepEqual(chartDayPositions(["2026-11-18", "2026-11-19", "2026-12-07"]), [0, 1 / 19, 1]);
   assert.deepEqual(chartDayPositions(["2025-03-08", "2025-03-09", "2025-03-10"]), [0, 0.5, 1]);
   assert.deepEqual(chartDayPositions(["2026-12-07"]), [0.5]);
+});
+
+test("a late snack counts for the night before when the food day ends later", () => {
+  const tz = "America/Chicago";
+  assert.equal(foodDayKey("2026-11-24T01:15:00-06:00", tz, 0), "2026-11-24");
+  assert.equal(foodDayKey("2026-11-24T01:15:00-06:00", tz, 2), "2026-11-23");
+  assert.equal(foodDayKey("2026-11-24T01:59:00-06:00", tz, 2), "2026-11-23");
+  assert.equal(foodDayKey("2026-11-24T02:00:00-06:00", tz, 2), "2026-11-24");
+  assert.equal(foodDayKey("2026-11-24T05:00:00-06:00", tz, 99), "2026-11-23", "capped at 6 AM");
+  assert.equal(foodDayKey("not a date", tz, 2), "");
+  assert.equal(foodDayKey(null, tz, 2), "");
+});
+
+test("day start hour is read like the server: whole hours from 0 to 6, numbers only", () => {
+  assert.equal(dayStartHour(undefined), 0);
+  assert.equal(dayStartHour({}), 0);
+  assert.equal(dayStartHour({ day_start_hour: 3 }), 3);
+  assert.equal(dayStartHour({ day_start_hour: 2.7 }), 2);
+  assert.equal(dayStartHour({ day_start_hour: 9 }), 6);
+  assert.equal(dayStartHour({ day_start_hour: -1 }), 0);
+  assert.equal(dayStartHour({ day_start_hour: "2" }), 0);
 });

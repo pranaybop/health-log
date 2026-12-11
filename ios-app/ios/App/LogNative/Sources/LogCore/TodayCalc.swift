@@ -155,7 +155,7 @@ extension Analytics {
     public static func earliestDay(_ d: Dashboard, now: Date = Date()) -> String {
         var keys: [String] = []
         if let t = d.weights.first?.measuredDate { keys.append(LogTime.dayKey(t)) }
-        if let t = d.meals.first?.eatenDate { keys.append(LogTime.dayKey(t)) }
+        if let t = d.meals.first?.eatenDate { keys.append(LogTime.foodDayKey(t)) }
         if let h = d.dailyHealth.first, !h.day.isEmpty { keys.append(h.day) }
         if let c = d.checkins.first, !c.day.isEmpty { keys.append(c.day) }
         return keys.sorted().first ?? LogTime.today(now)
@@ -165,7 +165,7 @@ extension Analytics {
     public static func loggedDays(_ d: Dashboard) -> Set<String> {
         var set = Set<String>()
         for w in d.weights { if let t = w.measuredDate { set.insert(LogTime.dayKey(t)) } }
-        for m in d.meals { if let t = m.eatenDate { set.insert(LogTime.dayKey(t)) } }
+        for m in d.meals { if let t = m.eatenDate { set.insert(LogTime.foodDayKey(t)) } }
         for c in d.checkins where !c.day.isEmpty { set.insert(c.day) }
         return set
     }
@@ -271,7 +271,7 @@ extension Analytics {
 
     /// Protein left today and the days in a row at the target (today counts once it's hit).
     public static func proteinStreak(_ d: Dashboard, target: Double, now: Date = Date()) -> ProteinStreak {
-        let today = LogTime.today(now)
+        let today = LogTime.foodDayKey(now)
         let todayPro = totals(on: today, d)?.proteinG
         let hit = todayPro.map { $0 >= target } ?? false
         var streak = 0
