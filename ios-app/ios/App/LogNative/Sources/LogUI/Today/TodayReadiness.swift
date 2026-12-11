@@ -84,11 +84,6 @@ struct TodayReadiness: View {
                 .font(.subheadline)
                 .foregroundStyle(LogColor.ink2)
                 .fixedSize(horizontal: false, vertical: true)
-            SegmentedMeterBar(
-                share: day.score / 10,
-                color: Self.tone(day.score),
-                valueLabel: "\(Int((day.score * 10).rounded()))%"
-            )
             if week.count >= 2 { WeekStrip(days: week, selected: day.key) }
         }
         .accessibilityElement(children: .combine)
@@ -144,7 +139,7 @@ private struct SignalMeter: View {
         switch part.id {
         case "sleep": return "\(Fmt.num(part.value, 1)) h"
         case "stages": return "\(Fmt.num(part.value, 0)) min"
-        case "temp": return "\(Fmt.num(part.value, 2)) °F"
+        case "temp": return "\(Fmt.num(part.value, 1)) °F"
         case "resp": return "\(Fmt.num(part.value, 1))/min"
         case "spo2": return "\(Fmt.num(part.value, 1))%"
         default: return "\(Fmt.num(part.value, 0)) \(part.unit)"
