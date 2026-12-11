@@ -29,7 +29,7 @@ struct TrSection: Identifiable, Hashable {
         TrSection(id: "summary", label: "Summary"), TrSection(id: "biology", label: "Biology"),
         TrSection(id: "ask", label: "Ask"), TrSection(id: "weight", label: "Weight"), TrSection(id: "food", label: "Food"),
         TrSection(id: "meds", label: "Meds"), TrSection(id: "body", label: "Body"), TrSection(id: "training", label: "Training"),
-        TrSection(id: "more", label: "More"),
+        TrSection(id: "more", label: "Explore"),
     ]
 }
 
