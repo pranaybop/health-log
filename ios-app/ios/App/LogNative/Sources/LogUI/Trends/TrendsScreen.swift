@@ -31,9 +31,23 @@ public struct TrendsScreen: View {
                 }
                 .id("trends-top")
                 if let d = store.dashboard {
-                    section(d)
+                    if active == "summary", !d.hasTrendRecords {
+                        ContentUnavailableView("No trends yet", systemImage: "chart.xyaxis.line",
+                                               description: Text("Log a meal or weigh-in, or sync Apple Health, to start seeing trends."))
+                    } else {
+                        section(d)
+                    }
+                } else if let error = store.errorMessage {
+                    ContentUnavailableView {
+                        Label("Couldn’t load trends", systemImage: "arrow.clockwise.circle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Try again") { Task { await store.refresh() } }
+                            .disabled(store.isRefreshing)
+                    }
                 } else {
-                    LogCard { EmptyNote(store.errorMessage ?? "Loading the log…") }
+                    ProgressView("Loading trends…").frame(maxWidth: .infinity).padding()
                 }
             }
             .task(id: store.dataTime) { await debugScroll(proxy) }

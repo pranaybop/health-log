@@ -1,4 +1,5 @@
 import XCTest
+import Network
 
 /// UI tests on the made-up log. `-demo` loads `demo.json` from the app bundle (Debug only)
 /// through `LogStore.loadDemo`, so nothing here touches the network or HealthKit.
@@ -358,5 +359,38 @@ final class DemoFlowsUITests: XCTestCase {
         case let number as NSNumber: return number.intValue == 1
         default: return false
         }
+    }
+
+    func testTrendsRetriesAnUnavailableDashboardAndShowsEmptyState() throws {
+        let queue = DispatchQueue(label: "fixture.trends")
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        defer { listener.cancel() }
+        var unavailable = true
+        let started = expectation(description: "Fixture is listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { started.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                guard let data else { connection.cancel(); return }
+                let request = String(decoding: data, as: UTF8.self)
+                XCTAssertTrue(request.hasPrefix("GET /functions/v1/log-dashboard "))
+                XCTAssertFalse(request.lowercased().contains("authorization:"))
+                XCTAssertFalse(request.lowercased().contains("x-log-passcode:"))
+                let status = unavailable ? "503 Service Unavailable" : "200 OK"
+                let body = unavailable ? #"{"error":"Fixture unavailable"}"# : "{}"
+                let response = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+        wait(for: [started], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = launch("trends", ["-section", "summary", "-demoDashboardPort", String(port.rawValue)])
+        XCTAssertTrue(app.staticTexts["Fixture unavailable"].waitForExistence(timeout: 15))
+        queue.sync { unavailable = false }
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["No trends yet"].waitForExistence(timeout: 10))
     }
 }

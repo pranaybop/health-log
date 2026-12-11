@@ -53,22 +53,22 @@ public enum LogAPI {
     }
 
     public static func fetchDashboard(_ credential: LogCredential, ifNoneMatch: String?) async throws -> DashboardFetch {
-        let result: (Data?, String?) = try await withRetry(credential) { cred in
+        try await withRetry(credential) { cred in
             var req = URLRequest(url: dashboardURL)
             authorize(&req, cred)
             if let ifNoneMatch, !ifNoneMatch.isEmpty {
                 req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
             }
             let (data, response) = try await send(req)
-            if let http = response as? HTTPURLResponse, http.statusCode == 304 {
-                return (nil, http.value(forHTTPHeaderField: "ETag"))
-            }
-            try check(response, data)
-            let etag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
-            return (data, etag)
+            return try dashboardResponse(data, response)
         }
-        guard let data = result.0 else { return .notModified }
-        do { return .updated(try Dashboard.decode(data), data, etag: result.1) }
+    }
+
+    static func dashboardResponse(_ data: Data, _ response: URLResponse) throws -> DashboardFetch {
+        if let http = response as? HTTPURLResponse, http.statusCode == 304 { return .notModified }
+        try check(response, data)
+        let etag = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+        do { return .updated(try Dashboard.decode(data), data, etag: etag) }
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
