@@ -97,7 +97,7 @@ struct TodaySummaryModel: Equatable {
             let lost = j.startLb - cur.lb
             headline = lost > 0 ? "Down \(Fmt.num(lost, 1)) lb so far" : "Tracking your baseline"
             if let rp = m.pace {
-                lines.append("Your 4-week trend is moving \(Fmt.signed(rp.weekly)) lb/week at \(Fmt.num(cur.lb, 1)) lb.")
+                lines.append("Over the last 4 weeks you’re moving \(Fmt.signed(rp.weekly)) lb a week. Last weigh-in: \(Fmt.num(cur.lb, 1)) lb.")
             } else {
                 lines.append("Last weigh-in was \(Fmt.num(cur.lb, 1)) lb.")
             }

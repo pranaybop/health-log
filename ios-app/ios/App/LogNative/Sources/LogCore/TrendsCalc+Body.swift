@@ -247,10 +247,11 @@ extension Analytics.Trends {
         var tiles: [SummaryTile] = []
 
         let sm = Analytics.smoothWeights(d)
-        let rate = Analytics.trendRate(sm, days: 28)
+        // The same 4-week pace as Today and the Weight card, so every screen shows one number.
+        let rate = Analytics.recentPace(sm, days: 28)?.weekly
         tiles.append(SummaryTile(section: "weight", label: "Weight trend",
                                  value: sm.last.map { "\(num($0.trend, 1)) lb" } ?? "—",
-                                 sub: rate.map { "\(signed($0, 1)) lb a week, 4-week trend" } ?? "Needs more weigh-ins",
+                                 sub: rate.map { "\(signed($0, 1)) lb a week, last 4 weeks" } ?? "Needs more weigh-ins",
                                  spark: sm.filter { $0.at >= t30 }.map { Point(at: $0.at, value: $0.trend) }, sparkFrom: t30, sparkTo: now))
 
         let week = LogTime.lastDays(7, now: now).compactMap { Analytics.totals(on: $0, d) }.filter { $0.calories != nil }

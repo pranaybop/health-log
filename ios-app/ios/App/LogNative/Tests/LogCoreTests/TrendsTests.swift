@@ -89,10 +89,18 @@ final class TrendsTests: XCTestCase {
         ])
     }
 
+    /// Today and the Trends summary used to disagree (−2.8 vs −1.5 lb a week) for the same weigh-ins.
+    func testTrendsSummaryUsesTheSamePaceAsToday() throws {
+        let sm = Analytics.smoothWeights(d)
+        let pace = try XCTUnwrap(Analytics.recentPace(sm, days: 28))
+        let tile = try XCTUnwrap(T.summary(d, now: now, calorieTarget: nil, proteinTarget: nil).first { $0.label == "Weight trend" })
+        XCTAssertEqual(tile.sub, "\(T.signed(pace.weekly, 1)) lb a week, last 4 weeks")
+    }
+
     func testWeightPaceAndProjection() {
         let sm = Analytics.smoothWeights(d)
-        XCTAssertEqual(T.recentPace(sm, days: 28)?.weekly ?? 0, -2.817939543419389, accuracy: 1e-6)
-        XCTAssertEqual(T.recentPace(sm, days: 28)?.n, 23)
+        XCTAssertEqual(Analytics.recentPace(sm, days: 28)?.weekly ?? 0, -2.817939543419389, accuracy: 1e-6)
+        XCTAssertEqual(Analytics.recentPace(sm, days: 28)?.count, 23)
         XCTAssertEqual(T.weightProjection(sm)?.weekly ?? 0, -2.9673597206806246, accuracy: 1e-6)
         XCTAssertEqual(Analytics.trendRate(sm, days: 28) ?? 0, -1.4504321324328018, accuracy: 1e-6)
         XCTAssertEqual(T.firstGlp1At(d), LogTime.parse("2026-11-02T16:00:00Z"))
