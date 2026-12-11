@@ -31,7 +31,7 @@ struct WeightEditSheet: View {
                 VStack(alignment: .leading, spacing: LogMetric.stack) {
                     LogCard("Weigh-in") {
                         VStack(alignment: .leading, spacing: 16) {
-                            MLInput(label: "Weight (lb)", text: $weight, placeholder: "0.0", keyboard: .decimalPad, big: true)
+                            MLInput(label: "Weight (lb)", text: $weight, placeholder: MLWeighInCard.hint(lastWeight: entry.weightLb), keyboard: .decimalPad, big: true)
                             MLField("Weighed") {
                                 DatePicker("Weighed", selection: $measuredAt, in: ...Date(),
                                            displayedComponents: [.date, .hourAndMinute])

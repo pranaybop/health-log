@@ -40,9 +40,16 @@ struct MLWeighInCard: View {
         return top.map(\.1)
     }
 
+    /// Placeholder for the weight field: the last weigh-in as a gray hint, or nothing.
+    /// A "0.0" placeholder looked like a real value.
+    static func hint(lastWeight: Double?) -> String {
+        guard let lb = lastWeight, lb > 0 else { return "" }
+        return Fmt.num(lb, 1)
+    }
+
     var body: some View {
         LogCard("Weigh-in") {
-            MLInput(label: "Weight (lb)", text: $weight, placeholder: "0.0", keyboard: .decimalPad, big: true, identifier: "weigh.weight")
+            MLInput(label: "Weight (lb)", text: $weight, placeholder: Self.hint(lastWeight: recentWeights.first?.weightLb), keyboard: .decimalPad, big: true, identifier: "weigh.weight")
             MLInput(label: "Notes", text: $notes, maxLength: 200)
             MLSaveButton(title: "Save weigh-in", busy: busy, identifier: "weigh.save", action: save)
             MLMessageView(message: message)
@@ -422,9 +429,27 @@ struct MLMeasurementForm: View {
         MLOption(value: "waist", label: "Waist"), MLOption(value: "chest", label: "Chest"),
         MLOption(value: "hip", label: "Hip"), MLOption(value: "neck", label: "Neck"),
         MLOption(value: "thigh", label: "Thigh"), MLOption(value: "arm", label: "Arm"),
-        MLOption(value: "body_fat_pct", label: "Body fat %"), MLOption(value: "lean_mass_lb", label: "Lean mass (lb)"),
+        MLOption(value: "body_fat_pct", label: "Body fat"), MLOption(value: "lean_mass_lb", label: "Lean mass"),
     ]
-    static let units = ["in", "cm", "lb", "kg", "%"]
+
+    /// Units that make sense for a metric. Body measurements are lengths; body fat is a
+    /// percentage; lean mass is stored and charted in pounds, so it only takes lb.
+    static func units(for metric: String) -> [String] {
+        switch metric {
+        case "body_fat_pct": return ["%"]
+        case "lean_mass_lb": return ["lb"]
+        default: return ["in", "cm"]
+        }
+    }
+
+    /// "Waist: 38.5 in", "Body fat: 35.2%", "Lean mass: 154.6 lb".
+    static func rowTitle(metric: String?, value: Double?, unit: String?) -> String {
+        let label = metrics.first { $0.value == metric }?.label ?? MLFmt.cap(metric)
+        let number = Fmt.num(value, 1)
+        let u = (unit ?? "").trimmingCharacters(in: .whitespaces)
+        if u.isEmpty { return "\(label): \(number)" }
+        return u == "%" ? "\(label): \(number)%" : "\(label): \(number) \(u)"
+    }
 
     var body: some View {
         MLFold("Measurement", hint: "Waist, chest, hip and more", icon: "ruler", open: $open) {
@@ -438,12 +463,15 @@ struct MLMeasurementForm: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(MLInputStyle())
                 }
-                MLInput(label: "Value", text: $value, keyboard: .decimalPad)
-                MLField("Unit") {
-                    Picker("Unit", selection: $unit) {
-                        ForEach(Self.units, id: \.self) { u in Text(u).tag(u) }
+                let units = Self.units(for: metric)
+                MLInput(label: units.count == 1 ? "Value (\(units[0]))" : "Value", text: $value, keyboard: .decimalPad)
+                if units.count > 1 {
+                    MLField("Unit") {
+                        Picker("Unit", selection: $unit) {
+                            ForEach(units, id: \.self) { u in Text(u).tag(u) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                 }
                 MLSaveButton(title: "Save measurement", busy: busy, action: save)
                 MLMessageView(message: message)
@@ -451,9 +479,7 @@ struct MLMeasurementForm: View {
                     MLHairline()
                     VStack(spacing: 0) {
                         ForEach(recentMeasurements, id: \.id) { row in
-                            let label = Self.metrics.first { $0.value == row.metric }?.label ?? MLFmt.cap(row.metric)
-                            let val = "\(Fmt.num(row.value, 1)) \(row.unit ?? "")".trimmingCharacters(in: .whitespaces)
-                            RemovableEntryRow(title: "\(label): \(val)", subtitle: row.measuredDate.map(MLFmt.day), busy: busy) {
+                            RemovableEntryRow(title: Self.rowTitle(metric: row.metric, value: row.value, unit: row.unit), subtitle: row.measuredDate.map(MLFmt.day), busy: busy) {
                                 deleting = row
                             }
                         }
@@ -474,21 +500,29 @@ struct MLMeasurementForm: View {
                 }
             }
         }
+        .onChange(of: metric) { _, new in unit = Self.unit(unit, for: new) }
         .modifier(MLAutoClear(message: $message))
+    }
+
+    /// Keeps the chosen unit when it fits the metric (in or cm across body measurements),
+    /// otherwise falls back to the metric's first unit.
+    static func unit(_ current: String, for metric: String) -> String {
+        let allowed = units(for: metric)
+        return allowed.contains(current) ? current : allowed[0]
     }
 
     private func save() {
         guard !busy else { return }
         let v = MLNum.text(value)
         if v.isEmpty { withAnimation { message = MLMessage(ok: false, text: "Enter a measurement.") }; return }
-        let payload: [String: Any] = ["metric": metric, "value": v, "unit": unit]
+        let payload: [String: Any] = ["metric": metric, "value": v, "unit": Self.unit(unit, for: metric)]
         busy = true
         message = nil
         Task {
             let m = await MLWrite.send(store, "measurement", payload, success: "Saved measurement.")
             busy = false
             withAnimation { message = m }
-            if m.ok { metric = "waist"; value = ""; unit = "in" }
+            if m.ok { metric = "waist"; value = ""; unit = Self.unit(unit, for: "waist") }
         }
     }
 }
