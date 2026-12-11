@@ -29,9 +29,8 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log", ["-scrollTo", "health"])
-        waitHittable(app.buttons["Apple Health"]).tap()
-        let status = app.staticTexts["health.status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        // The Apple Health card is always open in Data sources; there is no header button to tap.
+        let status = reveal(app.staticTexts["health.status"], in: app)
         XCTAssertEqual(status.label, "Apple Health sync is off in demo mode.")
 
         let sync = app.buttons["health.sync"]
