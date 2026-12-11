@@ -1,6 +1,8 @@
 import Foundation
 import LogCore
-import Whoop5Protocol
+// Whoop5Reassembler is a plain value type (a byte buffer and a counter) that the package hasn't
+// marked Sendable yet.
+@preconcurrency import Whoop5Protocol
 import WhoopRS
 
 /// A single decoded live heart-rate sample from a WHOOP 5.0 / MG strap.
