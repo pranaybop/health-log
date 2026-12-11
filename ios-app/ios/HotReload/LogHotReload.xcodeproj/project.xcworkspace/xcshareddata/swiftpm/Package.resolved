@@ -1,0 +1,67 @@
+{
+  "originHash" : "20c4d758e6c069ade1dc8eb2a55f4dd1e02aa6db64664e2614392520bbf91041",
+  "pins" : [
+    {
+      "identity" : "dlkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/johnno1962/DLKit",
+      "state" : {
+        "revision" : "b62413f5676b2957fd8e8bf0d295ed2053b212c7",
+        "version" : "3.6.1"
+      }
+    },
+    {
+      "identity" : "fishhook",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/johnno1962/fishhook",
+      "state" : {
+        "revision" : "adc337e921bd1ce6ed2e298156a1316cc2f0bd96",
+        "version" : "1.2.3"
+      }
+    },
+    {
+      "identity" : "injectionlite",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/johnno1962/InjectionLite",
+      "state" : {
+        "revision" : "6deabedc623793c611275bf7ff5be7a1e27b4979"
+      }
+    },
+    {
+      "identity" : "popen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/johnno1962/Popen",
+      "state" : {
+        "revision" : "8767ec3adf8001959e690a5a2f1cc27fc2331ee0",
+        "version" : "2.2.4"
+      }
+    },
+    {
+      "identity" : "swiftregex5",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/johnno1962/SwiftRegex5",
+      "state" : {
+        "revision" : "84c3fa9a180b2c02e65e9a61287445b0482a5efe",
+        "version" : "6.3.0"
+      }
+    },
+    {
+      "identity" : "whoop-ble-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Asherlc/whoop-ble-swift.git",
+      "state" : {
+        "revision" : "21f13caf5021445a535c746693d61901c98f518b",
+        "version" : "0.1.44"
+      }
+    },
+    {
+      "identity" : "whoop5-protocol",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Rudra5417/whoop5-protocol.git",
+      "state" : {
+        "revision" : "769b8c3707e426c55516cd90a790bf0bb6dffb95"
+      }
+    }
+  ],
+  "version" : 3
+}

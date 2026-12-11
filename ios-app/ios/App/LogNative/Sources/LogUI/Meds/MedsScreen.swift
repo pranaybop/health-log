@@ -33,6 +33,9 @@ private enum MedsSection: String {
 }
 
 public struct MedsScreen: View {
+    #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
+    @ObservedObject private var hotReload = HotReload.shared
+    #endif
     @Environment(LogStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selection: MedsSection?

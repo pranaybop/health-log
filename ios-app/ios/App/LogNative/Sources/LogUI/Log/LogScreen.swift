@@ -2,6 +2,9 @@ import SwiftUI
 import LogCore
 
 public struct LogScreen: View {
+    #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
+    @ObservedObject private var hotReload = HotReload.shared
+    #endif
     @Environment(LogStore.self) private var store
     @State private var open: [String: Bool] = LogScreen.initialOpen
     @State private var checkInOpen = TodayDebug.value("-checkinDay") != nil || TodayDebug.scrollTo == "checkin"

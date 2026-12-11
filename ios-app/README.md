@@ -78,6 +78,22 @@ The snapshot sent to the model is built by `DataDigest` in `LogCore/AskData.swif
 
 Edit the screen in `ios/App/LogNative`. Because `LogNative` is an iOS-only Swift package, run its package tests in an iOS Simulator with `xcodebuild test -scheme LogNative-Package -destination "platform=iOS Simulator,name=iPhone 16 Pro" CODE_SIGNING_ALLOWED=NO` (from `ios/App/LogNative`, or via the CI workflow) rather than `swift test`. The simulator screenshots run on made-up data in `ios/screenshots/demo.json` (never real data: this repo is public). Bump `VERSION` for a release you want to tell apart. The build number goes up by one on every build.
 
+### SwiftUI hot reload in the simulator
+
+From the repo root, choose an iPhone UDID from `xcrun simctl list devices available` and run:
+
+```sh
+ios-app/ios/HotReload/run.sh <simulator-UDID> today
+```
+
+The first launch builds a Debug-only copy of Log from the app sources and opens the selected tab with the demo fixture. Choose `today`, `meds`, `trends`, or `log`. To start on the check-in sheet, append `-todayOpen checkin` after `today`.
+
+Wait for “Watching for source changes,” then save a text, style, or view-body edit. The launcher streams the result and keeps the latest session log in `ios-app/ios/HotReload/DerivedData/hot-reload.log`. Confirm the change on screen. Stop the session with Control-C.
+
+The four tab views and Today’s weight card observe reloads. For an independently updating child view, copy the guarded `@ObservedObject` declaration from `TodayHero` before starting the session. Relaunch the script after adding stored properties, changing a type or function signature, editing assets, or changing dependencies. The regular App project and release workflow have their own dependency graph.
+
+The simulator host uses [InjectionLite](https://github.com/johnno1962/InjectionLite).
+
 ## Versions
 
 Each build is **version** (from `VERSION`) plus **build** (the workflow's run number). It's set as the app's version in iOS (**Settings > General > iPhone Storage > Log** shows it), in the file name, the artifact name, and at the bottom of the app's Log tab with the build date.
