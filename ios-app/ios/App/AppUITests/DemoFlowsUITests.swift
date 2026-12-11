@@ -102,7 +102,7 @@ final class DemoFlowsUITests: XCTestCase {
 
     func testPlanWeekExpandsToBothIndividualEntries() {
         let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
-        let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch
+        let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 3 · 2 shots")).firstMatch
         reveal(week, in: app).tap()
         let amount = app.staticTexts["Retatrutide 1.75 mg (17.5 units)"].firstMatch
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
@@ -138,11 +138,11 @@ final class DemoFlowsUITests: XCTestCase {
 
         let shot = app.switches["reminder.shot"]
         reveal(shot, in: app).tap()
-        scheduled = waitProbe(app, contains: "log.shot.tirzepatide.2026-11-29")
+        scheduled = waitProbe(app, contains: "log.shot.retatrutide.2026-11-29")
         let ids = Set(scheduled.split(separator: " ").map(String.init))
         XCTAssertTrue(ids.contains("log.weigh.2026-11-25"))
         XCTAssertTrue(ids.contains("log.checkin.2026-11-25"))
-        XCTAssertTrue(ids.contains("log.shot.tirzepatide.2026-11-29"))
+        XCTAssertTrue(ids.contains("log.shot.retatrutide.2026-11-29"))
         XCTAssertTrue(turnedOn(shot))
         XCTAssertFalse(app.staticTexts["reminders.denied"].exists)
     }
@@ -295,12 +295,13 @@ final class DemoFlowsUITests: XCTestCase {
         let select = app.buttons["meds.vials.select"]
         for _ in 0..<4 where !(select.exists && select.isHittable) { app.swipeUp() }
         waitHittable(select).tap()
-        let rowB = app.buttons["meds.vial.row.v2"]
+        // Vial B is open since the Nov 22 switch, so the sealed pair is C and D.
         let rowC = app.buttons["meds.vial.row.v3"]
-        for _ in 0..<4 where !(rowB.exists && rowB.isHittable) { app.swipeUp() }
-        waitHittable(rowB).tap()
-        for _ in 0..<2 where !(rowC.exists && rowC.isHittable) { app.swipeUp() }
+        let rowD = app.buttons["meds.vial.row.v4"]
+        for _ in 0..<4 where !(rowC.exists && rowC.isHittable) { app.swipeUp() }
         waitHittable(rowC).tap()
+        for _ in 0..<2 where !(rowD.exists && rowD.isHittable) { app.swipeUp() }
+        waitHittable(rowD).tap()
         let bulkDelete = app.buttons["meds.vials.deleteSelected"]
         for _ in 0..<3 where !(bulkDelete.exists && bulkDelete.isHittable) { app.swipeDown() }
         waitHittable(bulkDelete)
