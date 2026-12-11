@@ -7,6 +7,7 @@ import LogWhoop
 public struct SleepScreen: View {
     @Environment(LogStore.self) private var store
     @State private var showResearchNotes = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init() {}
 
@@ -165,7 +166,7 @@ public struct SleepScreen: View {
 
     private func researchGrid(_ r: SleepCalc.Report) -> some View {
         LogCard("Sleep metrics") {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 metricTile(
                     title: "7-day sleep debt",
                     value: "\(Fmt.num(r.debt7dHours, 1)) h",
