@@ -191,7 +191,7 @@ public enum AdaptiveCoach {
             delta = nil
         }
 
-        let observedWeekly = Analytics.Trends.recentPace(sm, days: 28)?.weekly
+        let observedWeekly = Analytics.recentPace(sm, days: 28)?.weekly
         let roundedTDEE = (tdee / 10).rounded() * 10
 
         let explanation: String

@@ -13,17 +13,6 @@ extension Analytics.Trends {
         return LineFit(slope: fit.slope, intercept: fit.intercept)
     }
 
-    public struct Pace: Hashable, Sendable {
-        public var weekly: Double
-        public var n: Int
-    }
-
-    /// Straight-line pace through the last `days` days of weigh-ins (one a day).
-    public static func recentPace(_ parsed: [WeightPoint], days: Double = 28) -> Pace? {
-        guard let pace = Analytics.recentPace(parsed, days: days) else { return nil }
-        return Pace(weekly: pace.weekly, n: pace.count)
-    }
-
     public struct LossRate: Hashable, Sendable {
         public var weekly: Double
         public var pct: Double
