@@ -415,16 +415,16 @@ def generate_prediction(raw_df: pd.DataFrame, days: int | None = None) -> dict[s
                 else:
                     sleep_level = "high"
 
-    # 2. Next-day HRV forecast using CV-selected model
+    # 2. Next-day HRV: the model predicts the change from the 28-day baseline
     pred_hrv: float | None = None
     hrv_base = _finite(latest.get("hrv_28d_mean"))
     hrv_entry = fitted_models.get("next_day_hrv")
-    if hrv_entry and hrv_entry.get("beats_baseline"):
+    if hrv_entry and hrv_entry.get("beats_baseline") and hrv_base is not None:
         reg = hrv_entry["model"]
         hrv_feats = hrv_entry["features"]
-        raw_hrv = _finite(reg.predict(latest_row_df[hrv_feats])[0])
-        if raw_hrv is not None:
-            pred_hrv = round(raw_hrv, 1)
+        pred_delta = _finite(reg.predict(latest_row_df[hrv_feats])[0])
+        if pred_delta is not None:
+            pred_hrv = round(hrv_base + pred_delta, 1)
 
     # 3. 7-day weight delta forecast using CV-selected model
     pred_wt_delta: float | None = None

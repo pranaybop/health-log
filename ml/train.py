@@ -22,6 +22,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
@@ -29,6 +30,7 @@ from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
+    brier_score_loss,
     mean_absolute_error,
     mean_squared_error,
     r2_score,
@@ -42,48 +44,31 @@ from ml.data_loader import load_from_file, load_from_postgres
 from ml.features import build_features, slice_recent_days
 
 HRV_FEATURES = [
-    "hrv_ms",
-    "hrv_7d_mean",
-    "hrv_28d_mean",
     "hrv_delta_vs_28d",
-    "resting_hr",
-    "rhr_7d_mean",
     "rhr_delta_vs_28d",
+    "resting_hr",
     "sleep_hours",
-    "sleep_7d_mean",
     "sleep_debt_7d",
-    "steps",
     "active_kcal",
     "training_load_ewm7",
-    "training_load_ratio",
-    "recovery_zscore",
+    "temp_mean_f",
     "dow_sin",
     "dow_cos",
-    "is_weekend",
-    "temp_mean_f",
-    "pressure_delta_24h_hpa",
-    "est_serum_mg",
 ]
 
 SLEEP_CRASH_FEATURES = [
-    "sleep_hours",
-    "sleep_7d_mean",
-    "sleep_28d_mean",
-    "sleep_debt_7d",
+    "active_kcal",
     "hrv_ms",
     "hrv_delta_vs_28d",
+    "sleep_hours",
+    "sleep_28d_mean",
+    "sleep_debt_7d",
     "resting_hr",
     "rhr_delta_vs_28d",
-    "steps",
-    "active_kcal",
-    "training_load_ewm7",
+    "temp_mean_f",
+    "is_thu_fri",
     "dow_sin",
     "dow_cos",
-    "is_weekend",
-    "is_thu_fri",
-    "temp_mean_f",
-    "pressure_delta_24h_hpa",
-    "est_serum_mg",
 ]
 
 WEIGHT_DELTA_FEATURES = [
@@ -349,6 +334,22 @@ def _eval_classification_task(
                 random_state=42,
             )),
         ]),
+        # Platt-scaled boosting so the reported crash probability is a calibrated rate.
+        "calibrated_hist_gbc": CalibratedClassifierCV(
+            estimator=Pipeline([
+                ("drop_all_nan", DropAllNaNColumns()),
+                ("model", HistGradientBoostingClassifier(
+                    max_iter=150,
+                    max_depth=3,
+                    learning_rate=0.05,
+                    min_samples_leaf=15,
+                    l2_regularization=1.0,
+                    random_state=42,
+                )),
+            ]),
+            method="sigmoid",
+            cv=3,
+        ),
     }
 
     cv_scores: dict[str, list[dict[str, float]]] = {name: [] for name in models}
@@ -368,12 +369,16 @@ def _eval_classification_task(
 
         last_fold = (X_tr, y_tr, X_te, y_te)
         for name, est in models.items():
+            # Platt scaling needs at least 3 examples of each class in the training fold.
+            if isinstance(est, CalibratedClassifierCV) and np.bincount(y_tr).min() < 3:
+                continue
             fold_est = clone(est)
             fold_est.fit(X_tr, y_tr)
             preds = fold_est.predict(X_te)
             proba = fold_est.predict_proba(X_te)[:, 1]
             cv_scores[name].append({
                 "roc_auc": float(roc_auc_score(y_te, proba)),
+                "brier": float(brier_score_loss(y_te, proba)),
                 "accuracy": float(accuracy_score(y_te, preds)),
             })
 
@@ -383,6 +388,7 @@ def _eval_classification_task(
     summary = {
         name: {
             "roc_auc": round(float(np.mean([f["roc_auc"] for f in folds])), 3),
+            "brier": round(float(np.mean([f["brier"] for f in folds])), 3),
             "accuracy": round(float(np.mean([f["accuracy"] for f in folds])), 3),
         }
         for name, folds in cv_scores.items()
@@ -415,7 +421,7 @@ def _eval_classification_task(
 
     best_est = clone(models[best_name])
     best_est.fit(X, y)
-    if "drop_all_nan" in best_est.named_steps:
+    if "drop_all_nan" in getattr(best_est, "named_steps", {}):
         active_features = list(best_est.named_steps["drop_all_nan"].keep_columns_)
     else:
         active_features = [c for c in features if X[c].notna().any()]
@@ -447,7 +453,7 @@ def run_training(
 
     results = {
         "next_day_hrv": _eval_regression_task(
-            feat_df, "target_next_day_hrv", HRV_FEATURES, persistence_col="hrv_ms", horizon=1
+            feat_df, "target_next_day_hrv_delta", HRV_FEATURES, persistence_col="hrv_delta_vs_28d", horizon=1
         ),
         "sleep_crash_next_day": _eval_classification_task(
             feat_df, "target_sleep_crash_next_day", SLEEP_CRASH_FEATURES, horizon=1
