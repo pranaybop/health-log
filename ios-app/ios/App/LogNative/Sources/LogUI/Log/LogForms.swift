@@ -155,7 +155,7 @@ struct MLEarnItCard: View {
         }
         .modifier(MLAutoClear(message: $message))
         .onAppear {
-            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Could not save: Couldn’t reach the log. Check your connection.") }
+            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Couldn’t reach the log. Check your connection.") }
         }
     }
 
