@@ -539,9 +539,7 @@ private final class ScriptedURL: URLProtocol, @unchecked Sendable {
             }
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                lock.lock()
-                waiters.removeAll { $0 === waiter }
-                lock.unlock()
+                lock.withLock { waiters.removeAll { $0 === waiter } }
                 if once.take() { cont.resume(returning: nil) }
             }
         }

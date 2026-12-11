@@ -4,7 +4,9 @@ import LogCore
 
 public enum NativeScreens {
     @MainActor
-    public static func make(_ tab: String, store: LogStore = .shared) -> UIViewController? {
+    public static func make(_ tab: String, store: LogStore? = nil) -> UIViewController? {
+        // A default of `.shared` would be read outside the main actor; resolve it here instead.
+        let store = store ?? .shared
         let root: AnyView
         switch tab {
         case "today": root = AnyView(TodayScreen())
@@ -21,7 +23,8 @@ public enum NativeScreens {
 
     /// Sign-in, then first-run setup for a new account, full screen over everything.
     @MainActor
-    public static func makeLockScreen(store: LogStore = .shared) -> UIViewController {
+    public static func makeLockScreen(store: LogStore? = nil) -> UIViewController {
+        let store = store ?? .shared
         let host = UIHostingController(rootView: GateView().environment(store).tint(LogColor.link))
         host.modalPresentationStyle = .fullScreen
         return host
