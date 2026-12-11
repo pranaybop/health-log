@@ -88,6 +88,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION="$APP_VERSION" \
             CURRENT_PROJECT_VERSION="$APP_BUILD" \
+            LOG_GIT_COMMIT="${GITHUB_SHA::7}" \
             build
 
       - name: Package the .ipa
