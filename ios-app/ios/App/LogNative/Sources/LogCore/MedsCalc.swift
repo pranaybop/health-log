@@ -237,6 +237,39 @@ extension Analytics {
         return steps
     }
 
+    /// Only the doses where the strength or compound changed: the first dose, then 2 → 3 mg and so
+    /// on. Skipped doses and repeats at the same strength are left to Dosing history.
+    public static func strengthChanges(_ doses: [Dose]) -> [TitrationStep] {
+        var kept: [TitrationStep] = []
+        var last: (compound: String?, mg: Double)?
+        for step in titrationHistory(doses) {
+            guard step.dose.skipped != true, let mg = step.mg else { continue }
+            let compound = step.dose.compound?.lowercased()
+            if let last, last.compound == compound, last.mg == mg { continue }
+            kept.append(step)
+            last = (compound, mg)
+        }
+        return kept
+    }
+
+    /// Plans grouped by compound. Plans with a dose today or later come first (soonest first);
+    /// plans whose last planned day is already past come back separately as `ended`, newest first.
+    public static func planGroups(_ rows: [DosePlanRow], today: String) -> (active: [[DosePlanRow]], ended: [[DosePlanRow]]) {
+        var order: [String] = []
+        var byCompound: [String: [DosePlanRow]] = [:]
+        for row in rows.sorted(by: { $0.plannedOn < $1.plannedOn }) {
+            let key = row.compound?.lowercased() ?? ""
+            if byCompound[key] == nil { order.append(key) }
+            byCompound[key, default: []].append(row)
+        }
+        let plans = order.compactMap { byCompound[$0] }
+        func nextDay(_ plan: [DosePlanRow]) -> String { plan.first { $0.plannedOn >= today }?.plannedOn ?? "" }
+        let active = plans.filter { ($0.last?.plannedOn ?? "") >= today }.sorted { nextDay($0) < nextDay($1) }
+        let ended = plans.filter { ($0.last?.plannedOn ?? "") < today }
+            .sorted { ($0.last?.plannedOn ?? "") > ($1.last?.plannedOn ?? "") }
+        return (active, ended)
+    }
+
     public static func planRows(_ d: Dashboard) -> [DosePlanRow] {
         d.dosePlan.filter { !$0.plannedOn.isEmpty && $0.doseMg != nil }.sorted { $0.plannedOn < $1.plannedOn }
     }
