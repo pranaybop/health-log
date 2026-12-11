@@ -40,6 +40,23 @@ export function localDayKey(input = new Date(), tz = DEFAULT_TIME_ZONE) {
   return `${year}-${month}-${day}`;
 }
 
+// When the food day ends (profile.settings.day_start_hour): 0 (midnight) up to 6 (6 AM), whole
+// hours, the same rule as the app and the daily_totals view.
+export function dayStartHour(settings) {
+  const raw = settings?.day_start_hour;
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+  return Math.min(6, Math.max(0, Math.floor(raw)));
+}
+
+// The food day a meal belongs to: with a 2 AM day start, a 1 AM snack counts for the day before.
+export function foodDayKey(input = new Date(), tz = DEFAULT_TIME_ZONE, startHour = 0) {
+  if (input == null || input === "") return "";
+  const date = input instanceof Date ? input : new Date(input);
+  if (!Number.isFinite(date.getTime())) return "";
+  const hours = dayStartHour({ day_start_hour: Number(startHour) });
+  return localDayKey(new Date(date.getTime() - hours * 3600000), tz);
+}
+
 export function shiftDay(dayStr, deltaDays) {
   const [y, m, d] = String(dayStr).slice(0, 10).split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));

@@ -79,12 +79,12 @@ public struct CalorieBreakdown: Hashable, Sendable {
 
     /// The average logged day over the last `days` days (days with nothing logged don't count).
     public static func average(_ d: Dashboard, days: Int = 30, now: Date = Date()) -> CalorieBreakdown? {
-        let today = LogTime.today(now)
+        let today = LogTime.foodDayKey(now)
         let from = LogTime.shift(today, -(days - 1))
         let totals = d.dailyTotals.filter { $0.date >= from && $0.date <= today && ($0.calories ?? 0) > 0 }
         guard !totals.isEmpty else { return nil }
         let keys = Set(totals.map(\.date))
-        let meals = d.meals.filter { m in m.eatenDate.map { keys.contains(LogTime.dayKey($0)) } ?? false }
+        let meals = d.meals.filter { m in m.eatenDate.map { keys.contains(LogTime.foodDayKey($0)) } ?? false }
         let n = Double(totals.count)
         func avg(_ k: KeyPath<DailyTotal, Double?>) -> Double? {
             let v = totals.compactMap { $0[keyPath: k] }

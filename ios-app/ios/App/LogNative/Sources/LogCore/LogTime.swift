@@ -80,6 +80,7 @@ public enum LogTime {
         state.withLock { s in
             s = State.make(zone: defaultZone)
         }
+        foodStart.withLock { $0 = 0 }
     }
 
     private static func makeCalendar(_ z: TimeZone) -> Calendar {
@@ -119,6 +120,30 @@ public enum LogTime {
     }
 
     public static func today(_ now: Date = Date()) -> String { dayKey(now) }
+
+    // MARK: Food day
+
+    /// When the person's food day ends: 0 (midnight) up to 6 (6 AM). A 1 AM snack with 2 counts
+    /// for the day before. Only meals use it; weights, shots and sleep keep calendar days.
+    private static let foodStart = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+    public static var foodDayStartHour: Int { foodStart.withLock { $0 } }
+
+    /// Keep the hour in 0...6; anything else (or none) is midnight.
+    public static func clampDayStart(_ hour: Int?) -> Int {
+        guard let hour else { return 0 }
+        return min(6, max(0, hour))
+    }
+
+    public static func use(foodDayStartHour hour: Int?) {
+        let h = clampDayStart(hour)
+        foodStart.withLock { $0 = h }
+    }
+
+    /// The food day a meal eaten at `date` belongs to (the calendar day when the day ends at midnight).
+    public static func foodDayKey(_ date: Date) -> String {
+        dayKey(date.addingTimeInterval(-Double(foodDayStartHour) * 3600))
+    }
 
     /// Noon standard time on the key's date in the person's zone (18:00 UTC for Central).
     public static func noon(_ key: String) -> Date {
