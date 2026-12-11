@@ -43,6 +43,10 @@ from sklearn.preprocessing import StandardScaler
 from ml.data_loader import load_from_file, load_from_postgres
 from ml.features import build_features, slice_recent_days
 
+# A sleep-crash model must reach at least this cross-validated ROC AUC before the app shows
+# its risk. 0.5 is a coin flip; 0.55 is a small but real edge.
+MIN_USEFUL_AUC = 0.55
+
 HRV_FEATURES = [
     "hrv_delta_vs_28d",
     "rhr_delta_vs_28d",
@@ -397,7 +401,10 @@ def _eval_classification_task(
 
     non_dummy = {k: v for k, v in summary.items() if k != "dummy_prior"}
     best_non_dummy = max(non_dummy, key=lambda k: non_dummy[k]["roc_auc"])
-    if non_dummy[best_non_dummy]["roc_auc"] > summary["dummy_prior"]["roc_auc"]:
+    best_auc = non_dummy[best_non_dummy]["roc_auc"]
+    # Beating the always-"no" guess isn't enough: an AUC near 0.5 is a coin flip, and a
+    # coin-flip "61% high risk" on the app reads like real news. Require a useful edge.
+    if best_auc > summary["dummy_prior"]["roc_auc"] and best_auc >= MIN_USEFUL_AUC:
         best_name = best_non_dummy
         beats_baseline = True
     else:
@@ -438,6 +445,7 @@ def _eval_classification_task(
         "metrics_cv": summary,
         "best_model": best_name,
         "beats_baseline": beats_baseline,
+        "min_useful_auc": MIN_USEFUL_AUC,
         "top_features": top_features,
         "fitted_model": best_est,
     }

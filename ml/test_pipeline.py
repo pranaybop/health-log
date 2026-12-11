@@ -263,6 +263,28 @@ class MLPipelineTests(unittest.TestCase):
                 elif task_name == "weight_delta_7d":
                     self.assertIsNone(pred["predicted_weight_delta_7d"])
 
+    def test_sleep_crash_needs_a_useful_auc_not_just_a_win_over_dummy(self) -> None:
+        """A coin-flip sleep model must not publish a risk, even if it edges past the dummy."""
+        df = _synthetic_days(240)
+        with patch("ml.train.MIN_USEFUL_AUC", 1.01):
+            report = run_training(df, out_dir=None)
+            pred = generate_prediction(df)
+        sleep = report["sleep_crash_next_day"]
+        self.assertFalse(sleep["beats_baseline"])
+        self.assertEqual(sleep["best_model"], "dummy_prior")
+        self.assertEqual(sleep["min_useful_auc"], 1.01)
+        self.assertIsNone(pred["sleep_crash_prob"])
+        self.assertIsNone(pred["sleep_crash_level"])
+        self.assertEqual(pred["model_metrics"]["sleep_crash_next_day"]["note"], "did_not_beat_baseline")
+
+        with patch("ml.train.MIN_USEFUL_AUC", 0.0):
+            loose = run_training(df, out_dir=None)["sleep_crash_next_day"]
+        auc = loose["metrics_cv"][loose["best_model"]]["roc_auc"]
+        dummy_auc = loose["metrics_cv"]["dummy_prior"]["roc_auc"]
+        self.assertEqual(loose["beats_baseline"], loose["best_model"] != "dummy_prior")
+        if loose["beats_baseline"]:
+            self.assertGreater(auc, dummy_auc)
+
     def test_benjamini_hochberg_fdr(self) -> None:
         q = _benjamini_hochberg([0.001, 0.04, 0.20, 0.80])
         self.assertAlmostEqual(q[0], 0.004, places=6)
