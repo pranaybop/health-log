@@ -390,7 +390,8 @@ public final class LogStore {
             center.removePendingNotificationRequests(withIdentifiers: ["log.progress.recap"])
             center.getPendingNotificationRequests { requests in
                 let ids = requests.map(\.identifier).filter { $0.hasPrefix("log.progress.") }
-                if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+                // Look the center up again: it isn't Sendable, so it can't be captured here.
+                if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
             }
         }
         #endif
