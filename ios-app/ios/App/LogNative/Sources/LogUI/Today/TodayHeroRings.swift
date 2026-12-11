@@ -38,6 +38,8 @@ struct TodayHeroMetrics {
         let unit: String?
         let fill: Double
         let accessibilityValue: String
+        /// Shown in place of a bare "—" so an empty tile says what it needs.
+        var hint: String? = nil
     }
 
     let greeting: String
@@ -70,7 +72,7 @@ struct TodayHeroMetrics {
                 accessibilityValue: "\(Fmt.num(calValue, 0)) calories"
             )
         } else {
-            calItem = RingItem(label: "Calories", primary: "—", unit: nil, fill: 0, accessibilityValue: "No calories logged")
+            calItem = RingItem(label: "Calories", primary: "—", unit: nil, fill: 0, accessibilityValue: "No calories logged", hint: "Not logged")
         }
 
         // 2. Readiness ring (0-100% from Readiness.Day score out of 10)
@@ -85,7 +87,7 @@ struct TodayHeroMetrics {
                 accessibilityValue: "\(pct) percent readiness"
             )
         } else {
-            readItem = RingItem(label: "Readiness", primary: "—", unit: nil, fill: 0, accessibilityValue: "No readiness score")
+            readItem = RingItem(label: "Readiness", primary: "—", unit: nil, fill: 0, accessibilityValue: "No readiness score", hint: "Needs Apple Health data")
         }
 
         // 3. Sleep ring (hours asleep against 8-hour baseline)
@@ -102,7 +104,7 @@ struct TodayHeroMetrics {
                 accessibilityValue: "\(Fmt.num(sleepHours, 1)) hours of sleep, \(pct) percent of 8 hour goal"
             )
         } else {
-            sleepItem = RingItem(label: "Sleep", primary: "—", unit: nil, fill: 0, accessibilityValue: "No sleep logged")
+            sleepItem = RingItem(label: "Sleep", primary: "—", unit: nil, fill: 0, accessibilityValue: "No sleep logged", hint: "Not logged")
         }
 
         // 4. Drug level ring (estimated mg remaining on this day relative to recent peak)
@@ -125,7 +127,7 @@ struct TodayHeroMetrics {
                 accessibilityValue: "\(Fmt.num(level, 1)) milligrams estimated in system"
             )
         } else {
-            drugItem = RingItem(label: "Est. medication", primary: "—", unit: nil, fill: 0, accessibilityValue: "No active medication level")
+            drugItem = RingItem(label: "Est. medication", primary: "—", unit: nil, fill: 0, accessibilityValue: "No active medication level", hint: "None active")
         }
 
         return TodayHeroMetrics(
@@ -201,8 +203,16 @@ private struct HeroRingButton: View {
                     Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(LogColor.ink2)
                 }
                 Text(item.label).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.ink2)
-                (Text(item.primary).font(.title2.bold().monospacedDigit())
-                    + Text(item.unit.map { " " + $0 } ?? "").font(.subheadline))
+                if let hint = item.hint {
+                    Text(hint)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LogColor.ink2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    (Text(item.primary).font(.title2.bold().monospacedDigit())
+                        + Text(item.unit.map { " " + $0 } ?? "").font(.subheadline))
+                }
             }
             .foregroundStyle(LogColor.ink)
             .frame(maxWidth: .infinity, alignment: .leading)

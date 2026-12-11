@@ -122,17 +122,17 @@ public enum AdaptiveCoach {
                 cycleNote = "GLP-1 Day \(dd) peak — bank any low-appetite room for \(reboundSpan) and \(pfText)."
             } else {
                 if banked >= 150 {
-                    cycleNote = "GLP-1 Day \(dd) rebound — you banked +\(Int(banked.rounded())) kcal earlier this week."
+                    cycleNote = "GLP-1 Day \(dd) rebound — you banked +\(Fmt.num(banked, 0)) kcal earlier this week."
                 } else {
-                    cycleNote = "GLP-1 Day \(dd) rebound — aim for ~\(Int(rebalanced.rounded())) kcal/day to stay calmly on pace."
+                    cycleNote = "GLP-1 Day \(dd) rebound — aim for ~\(Fmt.num(rebalanced, 0)) kcal/day to stay calmly on pace."
                 }
             }
         } else if banked >= 150 {
-            cycleNote = "Banked +\(Int(banked.rounded())) kcal this week — ~\(Int(rebalanced.rounded())) kcal/day keeps you on pace."
+            cycleNote = "Banked +\(Fmt.num(banked, 0)) kcal this week — ~\(Fmt.num(rebalanced, 0)) kcal/day keeps you on pace."
         } else if banked <= -150 {
-            cycleNote = "+\(Int(abs(banked).rounded())) kcal over pace — ~\(Int(rebalanced.rounded())) kcal/day over the next \(denomDays)d rebalances cleanly."
+            cycleNote = "+\(Fmt.num(abs(banked), 0)) kcal over pace — ~\(Fmt.num(rebalanced, 0)) kcal/day over the next \(denomDays)d rebalances cleanly."
         } else {
-            cycleNote = "Right on weekly pace — ~\(Int(rebalanced.rounded())) kcal/day remaining."
+            cycleNote = "Right on weekly pace — ~\(Fmt.num(rebalanced, 0)) kcal/day remaining."
         }
 
         return WeeklyBank(
@@ -196,10 +196,10 @@ public enum AdaptiveCoach {
 
         let explanation: String
         if let dlt = delta, abs(dlt) >= 25 {
-            let dir = dlt > 0 ? "+\(Int(dlt))" : "\(Int(dlt))"
-            explanation = "Estimated burn is ~\(Int(roundedTDEE)) kcal/day. A \(dir) kcal/day check-in nudge keeps you near \(String(format: "%.1f", abs(plan.suggestedWeekly))) lb/wk."
+            let dir = Fmt.signed(dlt, 0)
+            explanation = "Estimated burn is ~\(Fmt.num(roundedTDEE, 0)) kcal/day. A \(dir) kcal/day check-in nudge keeps you near \(String(format: "%.1f", abs(plan.suggestedWeekly))) lb/wk."
         } else {
-            explanation = "Estimated burn is ~\(Int(roundedTDEE)) kcal/day. Your current target already matches your pace — no change needed."
+            explanation = "Estimated burn is ~\(Fmt.num(roundedTDEE, 0)) kcal/day. Your current target already matches your pace — no change needed."
         }
 
         return WeeklyCheckIn(

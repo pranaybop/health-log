@@ -30,7 +30,7 @@ struct TodayTargetCoach: View {
                     calories: moves ? Int(c.target) : nil, protein: proteinOff ? Int(protein) : nil,
                     done: c.week)
             } else if targets.protein == nil {
-                box("Protein: about \(Fmt.num(protein, 0)) g a day, 1.4 g per kg of your \(Fmt.num(plan.goalLb, 0)) lb goal, helps keep muscle while you lose.",
+                box("Protein: about \(Fmt.num(protein, 0)) g a day, about 0.64 g per lb of your \(Fmt.num(plan.goalLb, 0)) lb goal, helps keep muscle while you lose.",
                     calories: nil, protein: Int(protein), done: nil)
             }
         }
@@ -89,7 +89,7 @@ struct TodayTargetCoach: View {
             let when = plan.suggestedETA.map { ", reaching \(goal) lb around \(TrendsCalc.dateYear($0, now: m.now))" } ?? ""
             s = "To reach \(goal) lb: about \(kcal) kcal a day, \(Fmt.num(plan.maintenance - plan.suggested, 0)) under your \(Fmt.num(plan.maintenance, 0)) kcal maintenance. That’s about \(Fmt.num(-plan.suggestedWeekly, 1)) lb a week\(when)."
         }
-        if let protein { s += " Protein: about \(Fmt.num(protein, 0)) g a day (1.4 g per kg of goal weight) to keep muscle." }
+        if let protein { s += " Protein: about \(Fmt.num(protein, 0)) g a day (about 0.64 g per lb of goal weight) to keep muscle." }
         return s
     }
 
