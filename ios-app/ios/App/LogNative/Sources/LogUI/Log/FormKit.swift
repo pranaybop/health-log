@@ -28,28 +28,15 @@ enum MLWrite {
                 ? try await store.recordDose(payload, now: TodayDebug.now ?? Date())
                 : try await store.write(action, payload)
             if r.isEmpty {
-                outcome = MLWriteOutcome(message: MLMessage(ok: false, text: "Could not save: write_failed"), body: r)
+                outcome = MLWriteOutcome(message: MLMessage(ok: false, text: SaveText.failure(code: "write_failed")), body: r)
             } else if let ok = r["ok"] as? Bool, ok == false {
-                let err = (r["error"] as? String) ?? "write_failed"
-                let field = (r["field"] as? String).map { " (\($0))" } ?? ""
-                outcome = MLWriteOutcome(message: MLMessage(ok: false, text: "Could not save: \(err)\(field)"), body: r)
+                let text = SaveText.failure(code: (r["error"] as? String) ?? "write_failed", field: r["field"] as? String, action: action)
+                outcome = MLWriteOutcome(message: MLMessage(ok: false, text: text), body: r)
             } else {
-                let detail: String
-                switch r["vial_inventory"] as? String {
-                case "updated": detail = " Vial inventory updated."
-                case "unassigned": detail = " Inventory unchanged. Check the available vials in Meds."
-                default: detail = action == "dose_log" && r["queued"] as? Bool == true
-                    ? " Saved offline. Inventory will be checked after sync." : ""
-                }
-                outcome = MLWriteOutcome(message: MLMessage(ok: true, text: success + detail), body: r)
+                outcome = MLWriteOutcome(message: MLMessage(ok: true, text: successText(success, action: action, result: r)), body: r)
             }
-        } catch let e as LogError {
-            let text = e == .unauthorized
-                ? "Passcode was rejected. Lock and unlock again."
-                : "Could not save: \(e.message)"
-            outcome = MLWriteOutcome(message: MLMessage(ok: false, text: text), body: [:])
         } catch {
-            outcome = MLWriteOutcome(message: MLMessage(ok: false, text: "Could not save: \(error.localizedDescription)"), body: [:])
+            outcome = MLWriteOutcome(message: MLMessage(ok: false, text: SaveText.failure(error, action: action)), body: [:])
         }
         let msg = outcome.message
         UIAccessibility.post(notification: .announcement, argument: msg.text)
@@ -59,6 +46,18 @@ enum MLWrite {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
         return outcome
+    }
+
+    /// A queued save says it is still on this iPhone; a sent dose says what happened to the vial.
+    static func successText(_ success: String, action: String, result r: [String: Any]) -> String {
+        if r["queued"] as? Bool == true {
+            return action == "dose_log" ? SaveText.queued + " Vial inventory is checked after it sends." : SaveText.queued
+        }
+        switch r["vial_inventory"] as? String {
+        case "updated": return success + " Vial inventory updated."
+        case "unassigned": return success + " Inventory unchanged. Check the available vials in Meds."
+        default: return success
+        }
     }
 }
 
