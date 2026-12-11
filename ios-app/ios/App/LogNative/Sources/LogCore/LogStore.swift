@@ -495,10 +495,13 @@ public final class LogStore {
         switch action {
         case "food_thought": timeField = "at"
         case "weigh_in": timeField = "measured_at"
-        case "dose_log":
-            timeField = "taken_at"
-            if submission["request_id"] == nil { submission["request_id"] = UUID().uuidString }
+        case "dose_log": timeField = "taken_at"
         default: timeField = nil
+        }
+        // A timeout counts as offline, so a save the server already stored can be queued and
+        // sent again. The server keeps one receipt per request_id, so the replay is a no-op.
+        if Self.queueable.contains(action), submission["request_id"] == nil {
+            submission["request_id"] = UUID().uuidString
         }
         if let timeField, submission[timeField] == nil {
             submission[timeField] = ISO8601DateFormatter().string(from: Date())

@@ -265,6 +265,53 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 0)
     }
 
+    /// A timeout can hide a save the server already stored. Every queued action carries one
+    /// request_id from the first try through the replay, so the server can drop the repeat.
+    func testEveryQueuedActionReplaysWithTheOriginalRequestID() async throws {
+        let actions: [(String, [String: Any])] = [
+            ("food_thought", ["text": "Wanted chips"]),
+            ("meal_log", ["items": [["item": "Eggs", "calories": 140]]]),
+            ("measurement", ["metric": "waist", "value": "38.5", "unit": "in"]),
+        ]
+        var originals: [String] = []
+        for (action, payload) in actions {
+            let write = Task { try await store.write(action, payload) }
+            let first = try await nextJob()
+            let sent = try requestPayload(first)
+            first.finish(.failure(URLError(.timedOut)))
+            XCTAssertEqual(try await write.value["queued"] as? Bool, true, action)
+            originals.append(try XCTUnwrap(sent["request_id"] as? String, action))
+        }
+        XCTAssertEqual(Set(originals).count, actions.count)
+        XCTAssertTrue(originals.allSatisfy { UUID(uuidString: $0) != nil })
+
+        let refresh = Task { await store.refresh() }
+        var replayed: [String] = []
+        for _ in actions {
+            let replay = try await nextJob()
+            replayed.append(try XCTUnwrap(requestPayload(replay)["request_id"] as? String))
+            replay.finish(.success((200, Data(#"{"ok":true}"#.utf8))))
+        }
+        let dash = try await nextJob()
+        dash.finish(.success((200, dashboard("2026-11-28T04:00:00Z"))))
+        await refresh.value
+
+        XCTAssertEqual(replayed, originals)
+        XCTAssertEqual(store.pendingCount, 0)
+    }
+
+    func testEditsThatNeverQueueSendNoRequestID() async throws {
+        let write = Task { try await store.write("weight_update", ["id": "w1", "weight_lb": "238"]) }
+        let job = try await nextJob()
+        XCTAssertNil(try requestPayload(job)["request_id"])
+        job.finish(.success((200, Data(#"{"ok":true}"#.utf8))))
+        _ = try await write.value
+        // A saved edit refreshes in the background; answer it so it doesn't spill into later tests.
+        if let dash = await ScriptedURL.next(timeout: 1) {
+            dash.finish(.success((200, dashboard("2026-11-28T04:00:00Z"))))
+        }
+    }
+
     func testDelayedFailureAfterSignInChangesDoesNotQueue() async throws {
         let write = Task { try await store.write("weigh_in", ["weight_lb": 238]) }
         let previousAccountRequest = try await nextJob()
