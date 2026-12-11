@@ -75,6 +75,9 @@ struct TodayFoodCard: View {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
                 }
+                if let p = ProteinMeals.make(meals: m.meals, weightLb: m.points.last?.trend) {
+                    ProteinMealsLine(p: p, today: m.isToday)
+                }
                 if m.isToday, let target = t.protein {
                     ProteinLine(s: Analytics.proteinStreak(m.d, target: target, now: m.now))
                 }
@@ -177,6 +180,52 @@ private struct ProteinLine: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(s.hitToday || s.streak >= 3 ? LogColor.goodInk : LogColor.ink)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "2 protein meals so far (36 g or more). 3 or 4 a day helps keep muscle on a cut."
+/// One dot per meal toward the goal of 3, filled when that meal hit the mark.
+struct ProteinMealsLine: View {
+    let p: ProteinMeals
+    let today: Bool
+
+    static func text(_ p: ProteinMeals, today: Bool) -> String {
+        let n = p.hits
+        let grams = "\(Fmt.num(p.perMeal, 0)) g or more"
+        if n >= ProteinMeals.goal {
+            return "\(MLFmt.count(n, "protein meal"))\(today ? " today" : ""), each \(grams). That spread helps keep muscle on a cut."
+        }
+        let count = n == 0 ? "No protein meals" : MLFmt.count(n, "protein meal")
+        return "\(count)\(today ? " so far" : "") (\(grams)). 3 or 4 a day helps keep muscle on a cut."
+    }
+
+    static func footnote(_ p: ProteinMeals) -> String {
+        p.fromWeight
+            ? "\(Fmt.num(p.perMeal, 0)) g is about 0.4 g per kg of your weight."
+            : "Using 30 g until you log a weight."
+    }
+
+    var body: some View {
+        let good = p.hits >= ProteinMeals.goal
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(0..<max(ProteinMeals.goal, min(4, p.hits)), id: \.self) { i in
+                    Circle()
+                        .fill(i < p.hits ? LogColor.s2 : Color.clear)
+                        .overlay(Circle().stroke(LogColor.s2, lineWidth: 1.5))
+                        .frame(width: 10, height: 10)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(Self.text(p, today: today))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(good ? LogColor.goodInk : LogColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.footnote(p))
+                .font(.footnote).foregroundStyle(LogColor.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
