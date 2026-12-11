@@ -110,7 +110,7 @@ private struct WhoopSyncPanelBody: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .disabled(client.isOffloading)
+            .disabled(client.isOffloading || !strapPaired)
             .accessibilityIdentifier("whoop.offload")
 
             Toggle(isOn: Binding(
@@ -125,6 +125,7 @@ private struct WhoopSyncPanelBody: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .disabled(!strapPaired)
             .accessibilityIdentifier("whoop.autoOffload")
 
             if let error = client.errorMessage {
@@ -237,7 +238,14 @@ private struct WhoopSyncPanelBody: View {
         return "Last synced \(LogTime.shortDate(date)), \(LogTime.time(date))"
     }
 
+    /// History offload talks to a bonded strap, so both history controls stay off until one
+    /// is paired (saved) or a connection is already under way.
+    private var strapPaired: Bool {
+        client.hasSavedStrap || client.state != .disconnected
+    }
+
     private var autoOffloadSubtitle: String {
+        if !strapPaired { return "Connect a strap first." }
         if let last = client.lastOffloadAt {
             return "On open & hourly in background · last \(LogTime.time(last))"
         }
