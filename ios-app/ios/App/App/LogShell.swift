@@ -24,13 +24,14 @@ enum LogTab: Int, CaseIterable {
 
 // MARK: - Tabs
 
-final class ShellTabBarController: UITabBarController {
+final class ShellTabBarController: UITabBarController, UITabBarControllerDelegate {
     private var store: LogStore { LogStore.shared }
     private weak var lockScreen: UIViewController?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
+        delegate = self
 
         let hosts: [UIViewController] = LogTab.allCases.map { tab in
             let host = NativeScreens.make(tab.id, store: store)!
@@ -77,6 +78,12 @@ final class ShellTabBarController: UITabBarController {
         center.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+    }
+
+    // Tapping the tab you're on goes back to its main page, then to the top.
+    func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+        if viewController === selectedViewController { TabReselect.handle(viewController) }
+        return true
     }
 
     private var refreshTimer: Timer?
