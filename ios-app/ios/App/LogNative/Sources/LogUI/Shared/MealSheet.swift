@@ -15,6 +15,8 @@ struct MealSheet: View {
     @State private var busy = false
     @State private var message: String?
     @State private var config: MealAIConfig?
+    @State private var scanning = false
+    @State private var scanned = false
     @FocusState private var describing: Bool
 
     private static let types = ["breakfast", "lunch", "dinner", "snack"]
@@ -55,6 +57,12 @@ struct MealSheet: View {
                 }
 
                 Section {
+                    if BarcodeScanSheet.isAvailable {
+                        Button { describing = false; scanning = true } label: {
+                            Label(busy && scanned ? "Looking it up…" : "Scan a barcode", systemImage: "barcode.viewfinder")
+                        }
+                        .disabled(busy)
+                    }
                     Button { items.append(MealItem(item: "")) } label: { Label("Add an item by hand", systemImage: "plus") }
                     Picker("Meal", selection: $mealType) {
                         Text("Not set").tag(String?.none)
@@ -62,6 +70,10 @@ struct MealSheet: View {
                     }
                     DatePicker("Eaten", selection: $eatenAt, in: Date().addingTimeInterval(-6 * 86400)...Date())
                         .environment(\.timeZone, LogTime.zone)
+                } footer: {
+                    if scanned {
+                        Text("Barcode foods come from Open Food Facts (open data); only the barcode number is sent. Check the amount and numbers before you save.")
+                    }
                 }
 
                 if let message {
@@ -84,6 +96,9 @@ struct MealSheet: View {
             .onAppear {
                 config = MealAIConfig.load()
                 describing = true
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                BarcodeScanSheet { code in lookUp(code) }
             }
         }
     }
@@ -110,6 +125,24 @@ struct MealSheet: View {
                 usedAI = true
             } catch {
                 message = (error as? LogError)?.message ?? "Couldn’t estimate that."
+            }
+        }
+    }
+
+    private func lookUp(_ code: FoodBarcode.Code) {
+        guard !busy else { return }
+        busy = true
+        scanned = true
+        message = nil
+        Task {
+            defer { busy = false }
+            do {
+                let found = try await FoodBarcode.lookup(code)
+                items.append(found.item)
+                message = found.warning
+                if mealType == nil { mealType = Self.guessType(eatenAt) }
+            } catch {
+                message = (error as? LogError)?.message ?? "Couldn’t look that barcode up."
             }
         }
     }
