@@ -21,8 +21,7 @@ public enum TabReselect {
         // height it gives back, so it opens again as it does on a status-bar tap.
         let growth = navigationController(in: root).map(largeTitleGrowth) ?? 0
         for (index, scroll) in targets.enumerated() {
-            var point = top(of: scroll)
-            if index == 0 { point.y -= growth }
+            let point = Math.top(x: scroll.contentOffset.x, insetTop: scroll.adjustedContentInset.top, growth: index == 0 ? growth : 0)
             scroll.setContentOffset(point, animated: animated)
         }
         return targets.isEmpty ? .none : .scrolled(targets.count)
@@ -51,13 +50,12 @@ public enum TabReselect {
 
     static func scrollsVertically(_ scroll: UIScrollView) -> Bool {
         let inset = scroll.adjustedContentInset
-        return scroll.contentSize.height + inset.top + inset.bottom > scroll.bounds.height + 1
+        return Math.scrollsVertically(contentHeight: scroll.contentSize.height, insets: inset.top + inset.bottom, height: scroll.bounds.height)
     }
 
     static func isOnScreen(_ view: UIView) -> Bool {
         guard let window = view.window else { return false }
-        let visible = view.convert(view.bounds, to: window).intersection(window.bounds)
-        return !visible.isNull && visible.width > 1 && visible.height > 1
+        return Math.isVisible(view.convert(view.bounds, to: window), on: window.bounds)
     }
 
     /// How much taller the bar gets with its big title open; 0 when it is open, hidden or not used.
@@ -66,10 +64,28 @@ public enum TabReselect {
         guard !nav.isNavigationBarHidden, bar.prefersLargeTitles,
               nav.topViewController?.navigationItem.largeTitleDisplayMode != .never else { return 0 }
         let open = bar.sizeThatFits(CGSize(width: bar.bounds.width, height: 1000)).height
-        return max(0, open - bar.bounds.height)
+        return Math.growth(open: open, current: bar.bounds.height)
     }
 
-    static func top(of scroll: UIScrollView) -> CGPoint {
-        CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top)
+    /// The decisions as plain numbers, so tests need no UIKit views: in the package tests there is
+    /// no app, and the first view made waits on the simulator's system services, which can stall CI.
+    enum Math {
+        static func scrollsVertically(contentHeight: CGFloat, insets: CGFloat, height: CGFloat) -> Bool {
+            contentHeight + insets > height + 1
+        }
+
+        static func isVisible(_ frame: CGRect, on screen: CGRect) -> Bool {
+            let visible = frame.intersection(screen)
+            return !visible.isNull && visible.width > 1 && visible.height > 1
+        }
+
+        static func growth(open: CGFloat, current: CGFloat) -> CGFloat {
+            max(0, open - current)
+        }
+
+        /// The top of a list: just under the bars, plus the room a shrunken big title takes back.
+        static func top(x: CGFloat, insetTop: CGFloat, growth: CGFloat) -> CGPoint {
+            CGPoint(x: x, y: -insetTop - growth)
+        }
     }
 }

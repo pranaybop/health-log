@@ -1,116 +1,38 @@
-import UIKit
+import CoreGraphics
 import XCTest
 @testable import LogUI
 
-@MainActor
+/// Plain numbers only. Making a UIKit view here (no app around the package tests) can stall on the
+/// CI simulator; the real taps are covered by testTappingTheCurrentTabGoesBackToTheTop.
 final class TabReselectTests: XCTestCase {
-    private var window: UIWindow?
+    private typealias Math = TabReselect.Math
+    private let screen = CGRect(x: 0, y: 0, width: 400, height: 800)
 
-    override func tearDown() {
-        window?.isHidden = true
-        window = nil
-        super.tearDown()
+    func testOnlyListsTallerThanTheScreenScroll() {
+        XCTAssertTrue(Math.scrollsVertically(contentHeight: 3000, insets: 0, height: 800))
+        XCTAssertTrue(Math.scrollsVertically(contentHeight: 760, insets: 116, height: 800), "content hidden under the bars still scrolls")
+        XCTAssertFalse(Math.scrollsVertically(contentHeight: 800, insets: 0, height: 800), "Today's sideways pager")
+        XCTAssertFalse(Math.scrollsVertically(contentHeight: 200, insets: 0, height: 300))
     }
 
-    private func host(_ build: (UIView) -> Void) -> UIViewController {
-        let controller = UIViewController()
-        let win = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
-        win.rootViewController = controller
-        win.isHidden = false
-        window = win
-        controller.view.frame = win.bounds
-        build(controller.view)
-        return controller
+    func testOnlyTheDayShowingIsOnScreen() {
+        XCTAssertTrue(Math.isVisible(CGRect(x: 0, y: 0, width: 400, height: 800), on: screen))
+        XCTAssertFalse(Math.isVisible(CGRect(x: -416, y: 0, width: 400, height: 800), on: screen), "yesterday, parked to the left")
+        XCTAssertFalse(Math.isVisible(CGRect(x: 400, y: 0, width: 400, height: 800), on: screen), "touching the edge isn't showing")
+        XCTAssertTrue(Math.isVisible(CGRect(x: 200, y: 0, width: 400, height: 800), on: screen), "half-swiped")
     }
 
-    private func list(_ frame: CGRect, content: CGSize, offset: CGPoint = .zero) -> UIScrollView {
-        let scroll = UIScrollView(frame: frame)
-        scroll.contentInsetAdjustmentBehavior = .never
-        scroll.contentSize = content
-        scroll.contentOffset = offset
-        return scroll
+    func testTopSitsUnderTheBars() {
+        XCTAssertEqual(Math.top(x: 0, insetTop: 116, growth: 0), CGPoint(x: 0, y: -116))
+        XCTAssertEqual(Math.top(x: 832, insetTop: 0, growth: 0), CGPoint(x: 832, y: 0), "keeps the sideways position")
     }
 
-    func testScrolledListGoesBackToTop() {
-        let feed = list(CGRect(x: 0, y: 0, width: 400, height: 800), content: CGSize(width: 400, height: 3000), offset: CGPoint(x: 0, y: 1200))
-        let root = host { $0.addSubview(feed) }
-
-        XCTAssertEqual(TabReselect.handle(root, animated: false), .scrolled(1))
-        XCTAssertEqual(feed.contentOffset.y, 0)
-    }
-
-    func testTopRespectsTheInsetUnderTheTitleBar() {
-        let feed = list(CGRect(x: 0, y: 0, width: 400, height: 800), content: CGSize(width: 400, height: 3000), offset: CGPoint(x: 0, y: 600))
-        feed.contentInset.top = 96
-        _ = host { $0.addSubview(feed) }
-
-        XCTAssertEqual(TabReselect.top(of: feed), CGPoint(x: 0, y: -96))
-    }
-
-    func testSidewaysPagerKeepsItsDayButThePageShowingScrollsUp() {
-        let pager = list(CGRect(x: 0, y: 0, width: 400, height: 800), content: CGSize(width: 1248, height: 800), offset: CGPoint(x: 832, y: 0))
-        let yesterday = list(CGRect(x: 416, y: 0, width: 400, height: 800), content: CGSize(width: 400, height: 3000), offset: CGPoint(x: 0, y: 500))
-        let today = list(CGRect(x: 832, y: 0, width: 400, height: 800), content: CGSize(width: 400, height: 3000), offset: CGPoint(x: 0, y: 900))
-        let root = host { view in
-            view.addSubview(pager)
-            pager.addSubview(yesterday)
-            pager.addSubview(today)
-        }
-
-        XCTAssertEqual(TabReselect.scrollTargets(in: root.view), [today])
-        TabReselect.handle(root, animated: false)
-        XCTAssertEqual(pager.contentOffset.x, 832, "the day shown stays put")
-        XCTAssertEqual(today.contentOffset.y, 0)
-        XCTAssertEqual(yesterday.contentOffset.y, 500, "off-screen pages are left alone")
-    }
-
-    func testShortListsHiddenListsAndTextBoxesAreLeftAlone() {
-        let short = list(CGRect(x: 0, y: 0, width: 400, height: 300), content: CGSize(width: 400, height: 200))
-        let hidden = list(CGRect(x: 0, y: 300, width: 400, height: 300), content: CGSize(width: 400, height: 900), offset: CGPoint(x: 0, y: 200))
-        hidden.isHidden = true
-        let note = UITextView(frame: CGRect(x: 0, y: 600, width: 400, height: 100))
-        note.text = String(repeating: "line\n", count: 80)
-        let root = host { view in
-            view.addSubview(short)
-            view.addSubview(hidden)
-            view.addSubview(note)
-        }
-
-        XCTAssertEqual(TabReselect.handle(root, animated: false), .none)
-        XCTAssertEqual(hidden.contentOffset.y, 200)
-    }
-
-    func testOpenPageClosesBeforeAnyScrolling() {
-        let main = UIViewController()
-        let detail = UIViewController()
-        let nav = UINavigationController(rootViewController: main)
-        nav.pushViewController(detail, animated: false)
-        let root = UIViewController()
-        root.addChild(nav)
-        nav.didMove(toParent: root)
-
-        XCTAssertTrue(TabReselect.navigationController(in: root) === nav)
-        XCTAssertEqual(TabReselect.handle(root, animated: false), .popped)
-        XCTAssertEqual(nav.viewControllers.count, 1)
-    }
-
-    func testBarsWithoutABigTitleNeedNoExtraScroll() {
-        let plain = UINavigationController(rootViewController: UIViewController())
-        XCTAssertEqual(TabReselect.largeTitleGrowth(plain), 0)
-
-        let hidden = UINavigationController(rootViewController: UIViewController())
-        hidden.navigationBar.prefersLargeTitles = true
-        hidden.setNavigationBarHidden(true, animated: false)
-        XCTAssertEqual(TabReselect.largeTitleGrowth(hidden), 0, "Today hides its bar")
-
-        let inline = UIViewController()
-        inline.navigationItem.largeTitleDisplayMode = .never
-        let detail = UINavigationController(rootViewController: inline)
-        detail.navigationBar.prefersLargeTitles = true
-        XCTAssertEqual(TabReselect.largeTitleGrowth(detail), 0)
-    }
-
-    func testNothingLoadedDoesNothing() {
-        XCTAssertEqual(TabReselect.handle(UIViewController(), animated: false), .none)
+    func testShrunkenBigTitleOpensAgain() {
+        // Measured on iOS 26: the bar is 54 pt with the title shrunk and 106 pt with it open.
+        let growth = Math.growth(open: 106, current: 54)
+        XCTAssertEqual(growth, 52)
+        XCTAssertEqual(Math.top(x: 0, insetTop: 116, growth: growth), CGPoint(x: 0, y: -168))
+        XCTAssertEqual(Math.growth(open: 106, current: 106), 0, "already open")
+        XCTAssertEqual(Math.growth(open: 44, current: 54), 0, "never negative")
     }
 }
