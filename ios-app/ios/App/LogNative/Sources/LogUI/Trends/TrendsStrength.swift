@@ -3,6 +3,7 @@ import SwiftUI
 import LogCore
 
 struct TrStrengthCard: View {
+    @Environment(LogStore.self) private var store
     let scope: String
     let workouts: [Workout]
     @Binding var hevy: [HevyWorkout]
@@ -81,6 +82,11 @@ struct TrStrengthCard: View {
         }.count
         Text("\(count) strength \(count == 1 ? "session" : "sessions") this week")
             .font(.headline)
+
+        let points = store.dashboard.map { Analytics.smoothWeights($0) } ?? []
+        if let cut = StrengthOnCut.make(hevy, weights: points, now: now) {
+            StrengthOnCutView(s: cut)
+        }
 
         let lifts = HevyHistory.lifts(hevy)
         if let lift = lifts.first(where: { $0.id == selectedLift }) ?? lifts.first {
