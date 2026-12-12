@@ -129,7 +129,7 @@ struct MealSheet: View {
         }
     }
 
-    private func lookUp(_ code: String) {
+    private func lookUp(_ code: FoodBarcode.Code) {
         guard !busy else { return }
         busy = true
         scanned = true
@@ -137,7 +137,9 @@ struct MealSheet: View {
         Task {
             defer { busy = false }
             do {
-                items.append(try await FoodBarcode.lookup(code))
+                let found = try await FoodBarcode.lookup(code)
+                items.append(found.item)
+                message = found.warning
                 if mealType == nil { mealType = Self.guessType(eatenAt) }
             } catch {
                 message = (error as? LogError)?.message ?? "Couldn’t look that barcode up."
