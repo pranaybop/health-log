@@ -1,59 +1,69 @@
+// Ported from openNutrition by Duarte Santos (https://github.com/DuarteSantos8/openNutrition):
+// the StrengthCard in src/app/(app)/checkin/page.tsx and its English text in src/i18n/en.ts.
+// openNutrition, Copyright (C) 2026 Duarte Santos, is licensed under the GNU AGPL v3.0 or later.
+// This file is a work based on it and is under the same licence.
+
 import SwiftUI
 import LogCore
 
-/// "Strength is holding on this cut." with each main lift's estimated max, last 2 weeks vs the
-/// 3 weeks before, next to the weight change over the same stretch.
+/// Hevy lifts next to the diet: is strength holding on this cut? Only lifts trained in both windows.
 struct StrengthOnCutView: View {
     let s: StrengthOnCut
 
+    static let title = "Strength on this diet"
+    static let how = "Estimated one-rep max from Hevy, last 2 weeks against the 3 before."
+
+    /// Losing weight over the same 5 weeks (openNutrition uses the planned pace; we use the trend).
     static func cutting(_ s: StrengthOnCut) -> Bool { (s.weightChange ?? 0) <= -0.005 }
 
-    static func headline(_ s: StrengthOnCut) -> String {
+    static func line(_ s: StrengthOnCut) -> String {
+        let cut = cutting(s)
         switch s.verdict {
-        case .holding: return cutting(s) ? "Strength is holding on this cut." : "Strength is holding."
-        case .climbing: return cutting(s) ? "Strength is climbing, even on a cut." : "Strength is climbing."
-        case .slipping: return "Strength is slipping."
+        case .slipping:
+            return cut
+                ? "Your lifts are slipping on this cut. A slower pace usually protects strength, and the scale still moves."
+                : "Your lifts are down, but the diet is not cutting hard. Sleep, stress or a tough block?"
+        case .climbing:
+            return "Your lifts are going up. Whatever is on your plate, it works."
+        case .holding:
+            return cut ? "Strength is holding while the weight comes off. That is exactly the goal." : "Strength is holding steady."
         }
-    }
-
-    static func detail(_ s: StrengthOnCut) -> String {
-        let pct = Fmt.num(abs(s.change) * 100, 0)
-        let lifts = s.lifts.count == 1 ? "Your top lift is" : "Your top lifts are"
-        var text = pct == Fmt.num(0, 0)
-            ? "\(lifts) level with the 3 weeks before"
-            : "\(lifts) \(s.change > 0 ? "up" : "down") \(pct)%\(s.lifts.count == 1 ? "" : " on average") vs the 3 weeks before"
-        if let w = s.weightChange, abs(w) >= 0.005 {
-            text += ", while your weight is \(w < 0 ? "down" : "up") \(Fmt.num(abs(w) * 100, 1))% over 5 weeks"
-        }
-        text += "."
-        if s.verdict == .slipping {
-            text += " Hitting your protein target and keeping the weights heavy usually helps."
-        }
-        return text
     }
 
     static func row(_ l: StrengthOnCut.LiftChange) -> String {
-        "\(Fmt.num(l.before, 0)) → \(Fmt.num(l.recent, 0)) lb (\(Fmt.signed(l.change * 100, 0))%)"
+        "Best estimate \(Fmt.num(l.before, 0)) lb → \(Fmt.num(l.recent, 0)) lb"
+    }
+
+    /// +1.2% · −3.9% · ±0.0%
+    static func pct(_ l: StrengthOnCut.LiftChange) -> String {
+        "\(l.pct > 0 ? "+" : l.pct < 0 ? "−" : "±")\(Fmt.num(abs(l.pct), 1))%"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(Self.headline(s))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(s.verdict == .slipping ? LogColor.ink : LogColor.goodInk)
-            Text(Self.detail(s))
-                .font(.subheadline).foregroundStyle(LogColor.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.title).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
             ForEach(s.lifts) { l in
                 HStack(alignment: .firstTextBaseline) {
-                    Text(l.title).foregroundStyle(LogColor.ink2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.title).font(.subheadline).foregroundStyle(LogColor.ink)
+                        Text(Self.row(l)).font(.footnote).foregroundStyle(LogColor.ink2)
+                    }
                     Spacer(minLength: 8)
-                    Text(Self.row(l)).monospacedDigit()
+                    Text(Self.pct(l))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(l.pct <= -1 ? LogColor.critInk : l.pct >= 1 ? LogColor.goodInk : LogColor.ink2)
                 }
-                .font(.footnote)
                 .accessibilityElement(children: .combine)
             }
-            Caption("Estimated 1-rep max (weight × (1 + reps ÷ 30)) from your best working set of 1 to 12 reps. Last 2 weeks vs the 3 weeks before.")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: s.verdict == .slipping ? "info.circle" : "dumbbell")
+                    .foregroundStyle(s.verdict == .slipping ? LogColor.warnInk : LogColor.ink2)
+                    .accessibilityHidden(true)
+                Text(Self.line(s))
+                    .font(.subheadline).foregroundStyle(LogColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Caption(Self.how)
         }
         .padding(.vertical, 2)
     }

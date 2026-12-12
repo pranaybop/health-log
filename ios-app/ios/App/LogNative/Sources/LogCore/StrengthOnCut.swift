@@ -1,20 +1,24 @@
+// Ported from openNutrition by Duarte Santos (https://github.com/DuarteSantos8/openNutrition):
+// e1rm, liftTrends and strengthVerdict in src/lib/training.ts.
+// openNutrition, Copyright (C) 2026 Duarte Santos, is licensed under the GNU AGPL v3.0 or later.
+// This file is a work based on it and is under the same licence.
+
 import Foundation
 
-/// Is strength holding while weight comes down? Compares each main lift's best estimated
-/// one-rep max over the last 2 weeks with the 3 weeks before. Strength that holds on a cut
-/// is the simplest sign muscle is being kept; a steady slide is the cue to look at protein
-/// and training, not a reason to panic over one bad session.
+/// Strength next to the diet: each lift's best estimate in the last 14 days against the three weeks
+/// before that. Only lifts trained in both windows count; the three trained most often come first.
+/// Lifts are Hevy exercises, in lb; warmup sets are left out.
 public struct StrengthOnCut: Hashable, Sendable {
     public enum Verdict: String, Hashable, Sendable { case climbing, holding, slipping }
 
     public struct LiftChange: Hashable, Sendable, Identifiable {
         public var id: String
         public var title: String
-        /// Best estimated one-rep max, lb.
+        /// Best estimated one-rep max, lb, to 0.1.
         public var before: Double
         public var recent: Double
-        /// recent / before - 1.
-        public var change: Double { before > 0 ? recent / before - 1 : 0 }
+        /// Change in percent, one decimal.
+        public var pct: Double
     }
 
     /// Up to 3 lifts, the ones trained most often.
@@ -22,67 +26,86 @@ public struct StrengthOnCut: Hashable, Sendable {
     /// Trend weight change over the same 5 weeks (fraction), when there are weigh-ins.
     public var weightChange: Double?
 
-    public var change: Double { lifts.isEmpty ? 0 : lifts.map(\.change).reduce(0, +) / Double(lifts.count) }
-    public var verdict: Verdict {
-        if change <= Self.slipping { return .slipping }
-        if change >= Self.climbing { return .climbing }
+    /// The lifts' average change, percent.
+    public var pct: Double { lifts.isEmpty ? 0 : lifts.map(\.pct).reduce(0, +) / Double(lifts.count) }
+    public var verdict: Verdict { Self.verdict(lifts) ?? .holding }
+
+    /// strengthVerdict: an average of 3% or more either way is a change; nil without lifts.
+    public static func verdict(_ lifts: [LiftChange]) -> Verdict? {
+        guard !lifts.isEmpty else { return nil }
+        let avg = lifts.map(\.pct).reduce(0, +) / Double(lifts.count)
+        if avg <= -3 { return .slipping }
+        if avg >= 3 { return .climbing }
         return .holding
     }
 
-    static let slipping = -0.03
-    static let climbing = 0.02
-    static let recentDays = 14
-    static let windowDays = 35
-    static let maxLifts = 3
+    static let lbPerKg = 2.2046226218
 
-    /// Epley: weight x (1 + reps / 30), for 1 to 12 reps (higher reps estimate poorly).
+    /// Epley, as openGym's default; refuses to guess above 12 reps (openGym's REP_CAP).
     public static func oneRepMax(weightLb: Double, reps: Int) -> Double? {
-        guard weightLb > 0, weightLb.isFinite, (1...12).contains(reps) else { return nil }
+        guard weightLb > 0, weightLb.isFinite, reps >= 1, reps <= 12 else { return nil }
         return reps == 1 ? weightLb : weightLb * (1 + Double(reps) / 30)
     }
 
-    /// nil without at least one lift trained in both windows.
-    public static func make(_ workouts: [HevyWorkout], weights: [WeightPoint], now: Date = Date()) -> StrengthOnCut? {
-        let day: TimeInterval = 86_400
-        let from = now.addingTimeInterval(-Double(windowDays) * day)
-        let split = now.addingTimeInterval(-Double(recentDays) * day)
+    /// One Hevy session as liftTrends sees it: its day and each exercise's best estimate.
+    struct Session {
+        var day: String
+        var lifts: [(id: String, title: String, e1rm: Double)]
+    }
 
-        var title: [String: String] = [:]
-        var sessions: [String: Int] = [:]
-        var before: [String: Double] = [:]
-        var recent: [String: Double] = [:]
-        for workout in workouts {
-            guard let start = workout.start, start >= from, start <= now else { continue }
-            var best: [String: Double] = [:]
-            for exercise in workout.exercises {
+    static func sessions(_ workouts: [HevyWorkout]) -> [Session] {
+        workouts.compactMap { w in
+            guard let start = w.start else { return nil }
+            var order: [String] = []
+            var best: [String: (title: String, e1rm: Double)] = [:]
+            for exercise in w.exercises {
                 for set in exercise.sets where set.type != "warmup" {
                     guard let kg = set.weightKg, let reps = set.reps,
-                          let e1rm = oneRepMax(weightLb: kg * 2.2046226218, reps: reps) else { continue }
-                    best[exercise.exerciseTemplateId] = max(best[exercise.exerciseTemplateId] ?? 0, e1rm)
-                    title[exercise.exerciseTemplateId] = title[exercise.exerciseTemplateId] ?? exercise.title
+                          let e = oneRepMax(weightLb: kg * lbPerKg, reps: reps) else { continue }
+                    let id = exercise.exerciseTemplateId
+                    if best[id] == nil { order.append(id) }
+                    best[id] = (best[id]?.title ?? exercise.title, max(best[id]?.e1rm ?? 0, e))
                 }
             }
-            for (id, value) in best {
-                sessions[id, default: 0] += 1
-                if start >= split {
-                    recent[id] = max(recent[id] ?? 0, value)
-                } else {
-                    before[id] = max(before[id] ?? 0, value)
-                }
-            }
+            return Session(day: LogTime.dayKey(start), lifts: order.compactMap { id in best[id].map { (id, $0.title, $0.e1rm) } })
         }
+    }
 
-        let both = sessions.keys.filter { recent[$0] != nil && before[$0] != nil }
-        let top = both.sorted {
-            let a = sessions[$0] ?? 0, b = sessions[$1] ?? 0
-            if a != b { return a > b }
-            let ta = title[$0] ?? $0, tb = title[$1] ?? $1
-            return ta == tb ? $0 < $1 : ta.localizedStandardCompare(tb) == .orderedAscending
-        }.prefix(maxLifts)
-        guard !top.isEmpty else { return nil }
-        let lifts = top.map { id in
-            LiftChange(id: id, title: title[id] ?? id, before: before[id] ?? 0, recent: recent[id] ?? 0)
+    /// liftTrends: the last 14 calendar days (today included) against the 21 before them.
+    static func liftTrends(_ sessions: [Session], today: String) -> [LiftChange] {
+        let nowFrom = LogTime.shift(today, -13)
+        let beforeFrom = LogTime.shift(today, -34)
+        var order: [String] = []
+        var by: [String: (title: String, before: Double, now: Double, n: Int)] = [:]
+        for s in sessions where s.day >= beforeFrom && s.day <= today {
+            for l in s.lifts {
+                var cur = by[l.id] ?? (l.title, 0, 0, 0)
+                if by[l.id] == nil { order.append(l.id) }
+                if s.day >= nowFrom { cur.now = max(cur.now, l.e1rm) } else { cur.before = max(cur.before, l.e1rm) }
+                cur.n += 1
+                by[l.id] = cur
+            }
         }
+        let both = order.enumerated().compactMap { i, id in
+            by[id].flatMap { $0.before > 0 && $0.now > 0 ? (i: i, id: id, v: $0) : nil }
+        }
+        // A stable sort by how often each lift was trained, first seen first on a tie.
+        let top = both.sorted { $0.v.n != $1.v.n ? $0.v.n > $1.v.n : $0.i < $1.i }.prefix(3)
+        return top.map { t in
+            LiftChange(id: t.id, title: t.v.title, before: jsRound(t.v.before * 10) / 10, recent: jsRound(t.v.now * 10) / 10,
+                       pct: jsRound((t.v.now - t.v.before) / t.v.before * 1000) / 10)
+        }
+    }
+
+    /// JavaScript's Math.round: halves go up, also below zero (-38.5 -> -38).
+    static func jsRound(_ x: Double) -> Double { (x + 0.5).rounded(.down) }
+
+    /// nil without at least one lift trained in both windows.
+    public static func make(_ workouts: [HevyWorkout], weights: [WeightPoint], now: Date = Date()) -> StrengthOnCut? {
+        let today = LogTime.today(now)
+        let lifts = liftTrends(sessions(workouts), today: today)
+        guard !lifts.isEmpty else { return nil }
+        let from = LogTime.startOfDay(LogTime.shift(today, -34))
         return StrengthOnCut(lifts: lifts, weightChange: weightChange(weights, from: from, now: now))
     }
 
