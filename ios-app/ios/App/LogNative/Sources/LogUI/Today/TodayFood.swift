@@ -75,8 +75,9 @@ struct TodayFoodCard: View {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
                 }
-                if let p = ProteinMeals.make(meals: m.meals, weightLb: m.points.last?.trend) {
-                    ProteinMealsLine(p: p, today: m.isToday)
+                if let p = ProteinMeals.make(meals: m.meals, weightLb: m.points.last?.trend, proteinTarget: t.protein,
+                                             lifted: ProteinMeals.lifted(m.d.workouts, on: m.key)) {
+                    ProteinMealsLine(p: p)
                 }
                 if m.isToday, let target = t.protein {
                     ProteinLine(s: Analytics.proteinStreak(m.d, target: target, now: m.now))
@@ -183,44 +184,41 @@ private struct ProteinLine: View {
     }
 }
 
-/// "2 protein meals so far (36 g or more). 3 or 4 a day helps keep muscle on a cut."
-/// One dot per meal toward the goal of 3, filled when that meal hit the mark.
+/// "Protein meals ●●○○ 2 of 4", then "A meal counts from 36 g. …". Laid out like openNutrition's
+/// ProteinMeals card (src/app/(app)/page.tsx, AGPL v3.0 or later, see ProteinMeals.swift):
+/// one dot per meal toward the goal, filled when that meal reached the mark.
 struct ProteinMealsLine: View {
     let p: ProteinMeals
-    let today: Bool
 
-    static func text(_ p: ProteinMeals, today: Bool) -> String {
-        let n = p.hits
-        let grams = "\(Fmt.num(p.perMeal, 0)) g or more"
-        if n >= ProteinMeals.goal {
-            return "\(MLFmt.count(n, "protein meal"))\(today ? " today" : ""), each \(grams). That spread helps keep muscle on a cut."
-        }
-        let count = n == 0 ? "No protein meals" : MLFmt.count(n, "protein meal")
-        return "\(count)\(today ? " so far" : "") (\(grams)). 3 or 4 a day helps keep muscle on a cut."
+    static let title = "Protein meals"
+
+    static func count(_ p: ProteinMeals) -> String {
+        "\(p.shown) of \(p.goal)"
     }
 
     static func footnote(_ p: ProteinMeals) -> String {
-        p.fromWeight
-            ? "\(Fmt.num(p.perMeal, 0)) g is about 0.4 g per kg of your weight."
-            : "Using 30 g until you log a weight."
+        let per = "A meal counts from \(Fmt.num(p.perMeal, 0)) g. Spread over the day, protein builds more than one big dinner."
+        return p.lifted && p.hits < p.goal ? "\(per) Lift day: make one of them soon after training." : per
     }
 
     var body: some View {
-        let good = p.hits >= ProteinMeals.goal
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(0..<max(ProteinMeals.goal, min(4, p.hits)), id: \.self) { i in
-                    Circle()
-                        .fill(i < p.hits ? LogColor.s2 : Color.clear)
-                        .overlay(Circle().stroke(LogColor.s2, lineWidth: 1.5))
-                        .frame(width: 10, height: 10)
+            HStack(spacing: 8) {
+                Text(Self.title).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+                HStack(spacing: 5) {
+                    ForEach(0..<p.goal, id: \.self) { i in
+                        Circle()
+                            .fill(i < p.hits ? LogColor.s2 : Color.clear)
+                            .overlay(Circle().stroke(LogColor.s2, lineWidth: 1.5))
+                            .frame(width: 10, height: 10)
+                    }
                 }
+                .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Text(Self.count(p))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(p.hits >= p.goal ? LogColor.goodInk : LogColor.ink2)
             }
-            .accessibilityHidden(true)
-            Text(Self.text(p, today: today))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(good ? LogColor.goodInk : LogColor.ink)
-                .fixedSize(horizontal: false, vertical: true)
             Text(Self.footnote(p))
                 .font(.footnote).foregroundStyle(LogColor.ink2)
                 .fixedSize(horizontal: false, vertical: true)
