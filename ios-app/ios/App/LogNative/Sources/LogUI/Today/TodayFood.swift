@@ -75,6 +75,10 @@ struct TodayFoodCard: View {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
                 }
+                if let p = ProteinMeals.make(meals: m.meals, weightLb: m.points.last?.trend, proteinTarget: t.protein,
+                                             lifted: ProteinMeals.lifted(m.d.workouts, on: m.key)) {
+                    ProteinMealsLine(p: p)
+                }
                 if m.isToday, let target = t.protein {
                     ProteinLine(s: Analytics.proteinStreak(m.d, target: target, now: m.now))
                 }
@@ -177,6 +181,49 @@ private struct ProteinLine: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(s.hitToday || s.streak >= 3 ? LogColor.goodInk : LogColor.ink)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "Protein meals ●●○○ 2 of 4", then "A meal counts from 36 g. …". Laid out like openNutrition's
+/// ProteinMeals card (src/app/(app)/page.tsx, AGPL v3.0 or later, see ProteinMeals.swift):
+/// one dot per meal toward the goal, filled when that meal reached the mark.
+struct ProteinMealsLine: View {
+    let p: ProteinMeals
+
+    static let title = "Protein meals"
+
+    static func count(_ p: ProteinMeals) -> String {
+        "\(p.shown) of \(p.goal)"
+    }
+
+    static func footnote(_ p: ProteinMeals) -> String {
+        let per = "A meal counts from \(Fmt.num(p.perMeal, 0)) g. Spread over the day, protein builds more than one big dinner."
+        return p.lifted && p.hits < p.goal ? "\(per) Lift day: make one of them soon after training." : per
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(Self.title).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+                HStack(spacing: 5) {
+                    ForEach(0..<p.goal, id: \.self) { i in
+                        Circle()
+                            .fill(i < p.hits ? LogColor.s2 : Color.clear)
+                            .overlay(Circle().stroke(LogColor.s2, lineWidth: 1.5))
+                            .frame(width: 10, height: 10)
+                    }
+                }
+                .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Text(Self.count(p))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(p.hits >= p.goal ? LogColor.goodInk : LogColor.ink2)
+            }
+            Text(Self.footnote(p))
+                .font(.footnote).foregroundStyle(LogColor.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
