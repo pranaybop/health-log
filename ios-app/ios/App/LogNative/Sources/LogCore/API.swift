@@ -102,7 +102,7 @@ public enum LogAPI {
         do { return try await run(credential) }
         catch LogError.unauthorized {
             try Task.checkCancellation()
-            guard let fresh = await LogCredentials.shared.forceRefresh(for: credential) else { throw LogError.unauthorized }
+            guard let fresh = try await LogCredentials.shared.forceRefresh(for: credential) else { throw LogError.unauthorized }
             try Task.checkCancellation()
             return try await run(fresh)
         }

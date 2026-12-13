@@ -145,12 +145,12 @@ extension AuthSession {
 public actor LogCredentials {
     public static let shared = LogCredentials()
 
-    private var refreshing: (source: AuthSession, task: Task<AuthSession?, Never>)?
+    private var refreshing: (source: AuthSession, task: Task<AuthSession?, Error>)?
 
     public func current() async -> LogCredential? {
         if let session = SessionStore.read() {
             if !session.expiresSoon() { return session.credential }
-            _ = await refreshed(session)
+            _ = try? await refreshed(session)
             // A transient failure keeps the existing session usable for offline saves.
             // A new sign-in or a rejected refresh must not change the request's identity.
             guard let current = SessionStore.read(), current.matches(session.credential) else { return nil }
@@ -161,31 +161,37 @@ public actor LogCredentials {
     }
 
     /// Refresh after a 401 for this request's original session, or reuse a token already rotated.
-    public func forceRefresh(for credential: LogCredential) async -> LogCredential? {
+    public func forceRefresh(for credential: LogCredential) async throws -> LogCredential? {
         guard case let .session(token, _) = credential,
               let session = SessionStore.read(), session.matches(credential) else { return nil }
         if session.accessToken != token { return session.credential }
-        guard let fresh = await refreshed(session),
+        guard let fresh = try await refreshed(session),
               let current = SessionStore.read(), current.matches(fresh.credential) else { return nil }
         return current.credential
     }
 
-    private func refreshed(_ session: AuthSession) async -> AuthSession? {
-        if let refreshing, refreshing.source == session { return await refreshing.task.value }
-        let task = Task<AuthSession?, Never> {
-            do {
-                let result = try await LogAuth.refresh(session.refreshToken)
-                return SessionStore.applyRefresh(result.session, replacing: session)
-            } catch LogError.unauthorized {
-                return SessionStore.applyRefresh(nil, replacing: session)
-            } catch {
-                return nil
-            }
+    // nil is reserved for a confirmed rejection. Losing the network while the app
+    // renews a credential should behave exactly like losing it during the request.
+    static func renewal(_ request: () async throws -> LogAuth.Result) async throws -> AuthSession? {
+        do {
+            return try await request().session
+        } catch LogError.unauthorized {
+            return nil
+        } catch let error as LogError {
+            if case .network = error { throw error }
+            throw LogError.transientServer("Couldn’t renew sign-in. Try again shortly.")
+        }
+    }
+
+    private func refreshed(_ session: AuthSession) async throws -> AuthSession? {
+        if let refreshing, refreshing.source == session { return try await refreshing.task.value }
+        let task = Task<AuthSession?, Error> {
+            let result = try await Self.renewal { try await LogAuth.refresh(session.refreshToken) }
+            return SessionStore.applyRefresh(result, replacing: session)
         }
         refreshing = (session, task)
-        let value = await task.value
-        if refreshing?.source == session { refreshing = nil }
-        return value
+        defer { if refreshing?.source == session { refreshing = nil } }
+        return try await task.value
     }
 }
 
@@ -272,7 +278,8 @@ public enum LogAuth {
         guard let http = response as? HTTPURLResponse else { throw LogError.network("No response.") }
         if (200..<300).contains(http.statusCode) { return json }
         let message = (json["message"] as? String) ?? (json["error"] as? String) ?? "That didn’t work (\(http.statusCode))."
-        if http.statusCode == 401 && body["action"] as? String == "refresh" { throw LogError.unauthorized }
+        if http.statusCode == 401, body["action"] as? String == "refresh",
+           json["error"] as? String == "session_expired" { throw LogError.unauthorized }
         throw LogError.server(message)
     }
 }

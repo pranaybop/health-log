@@ -11,6 +11,7 @@ import {
   resolveCaller,
 } from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
+import { refreshFailureStatus } from "./refresh-status.ts";
 
 // Sign-in for the app and web dashboard. Clients never hold a Supabase key: they post here,
 // and this function talks to Supabase Auth with the project's anon key server side.
@@ -186,7 +187,15 @@ Deno.serve(async (req: Request) => {
       if (!token) return json(400, { ok: false, error: "missing_refresh_token" }, cors);
       const r = await auth("token?grant_type=refresh_token", { refresh_token: token });
       if (r.status !== 200) {
-        return json(401, { ok: false, error: "session_expired", message: "Sign in again." }, cors);
+        const status = refreshFailureStatus(r.status, r.data);
+        if (status === 401) {
+          return json(401, { ok: false, error: "session_expired", message: "Sign in again." }, cors);
+        }
+        return json(status, {
+          ok: false,
+          error: status === 429 ? "rate_limited" : "auth_unavailable",
+          message: "Couldn’t renew sign-in. Try again shortly.",
+        }, cors);
       }
       return await session(r.data);
     }
