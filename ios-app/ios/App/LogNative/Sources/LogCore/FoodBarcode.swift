@@ -310,22 +310,8 @@ public enum FoodBarcode {
         let title = brand.isEmpty || name.localizedCaseInsensitiveContains(brand) ? name : "\(brand) \(name)"
 
         var item = MealItem(item: title)
-        let n: Nutrients
-        if product.basisUnit == "serving" {
-            item.quantity = product.serving?.label ?? "1 serving"
-            n = product.nutrients
-        } else if let s = product.serving {
-            item.quantity = s.label
-            n = product.nutrients.scaled(s.quantity / 100)
-        } else {
-            item.quantity = "100 \(product.basisUnit)"
-            n = product.nutrients
-        }
-        item.calories = n.energy.map { $0.rounded() }
-        item.proteinG = n.protein.map(round1)
-        item.carbsG = n.carbohydrate.map(round1)
-        item.fatG = n.fat.map(round1)
-        item.fiberG = n.fibre.map(round1)
+        item.label = product
+        item.quantity = product.serving?.label ?? (product.basisUnit == "serving" ? "1 serving" : "100 \(product.basisUnit)")
         return item
     }
 
@@ -384,4 +370,66 @@ public enum FoodBarcode {
 
     static let notFound = LogError.server("That barcode isn’t in Open Food Facts yet. Add the item by hand.")
     static let noCalories = LogError.server("Open Food Facts has this product but no calories for it. Add the item by hand.")
+}
+
+extension MealItem {
+    public var portionUnits: [String] {
+        guard let label else { return [] }
+        if label.basisUnit == "serving" { return ["serving"] }
+        return label.serving == nil ? [label.basisUnit] : [label.basisUnit, "serving"]
+    }
+
+    public var packageServing: String? { label?.serving?.label }
+
+    private var originalServing: Bool {
+        guard let quantity, let serving = label?.serving else { return false }
+        // A plain label such as “30 g” is also a valid editable measurement.
+        // Keep the measurement unit selected when the user returns to 30 g.
+        return quantity == serving.label && quantity != "\(FoodBarcode.plain(serving.quantity)) \(serving.unit)"
+    }
+
+    public var portionUnit: String {
+        if originalServing { return "serving" }
+        return quantity?.split(separator: " ").last.map(String.init) ?? (portionUnits.first ?? "")
+    }
+
+    public var portionAmount: String {
+        if originalServing { return "1" }
+        guard let quantity, let space = quantity.lastIndex(of: " ") else { return "" }
+        return String(quantity[..<space])
+    }
+
+    // Edit the original label's units or the number of its advertised servings.
+    // A blank or unknown amount must never leave the old numbers in the payload.
+    private var labelAmount: Double? {
+        let value = portionAmount.replacingOccurrences(of: ",", with: ".")
+        guard portionUnits.contains(portionUnit),
+              value.range(of: #"^(?:[0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil,
+              let amount = Double(value), amount.isFinite, amount > 0 else { return nil }
+        if portionUnit != "serving" { return amount }
+        let converted = amount * (label?.serving?.quantity ?? 1)
+        return converted.isFinite ? converted : nil
+    }
+
+    public var invalidPortion: Bool { label != nil && labelAmount == nil }
+
+    public mutating func changeUnit(_ unit: String) {
+        guard unit != portionUnit, portionUnits.contains(unit) else { return }
+        guard let amount = labelAmount, let serving = label?.serving else {
+            quantity = " \(unit)"
+            return
+        }
+        let value = unit == "serving" ? amount / serving.quantity : amount
+        quantity = "\(FoodBarcode.plain((value * 10000).rounded() / 10000)) \(unit)"
+    }
+
+    mutating func updatePortion() {
+        guard let label else { return }
+        let n = labelAmount.map { label.nutrients.scaled(label.basisUnit == "serving" ? $0 : $0 / 100) }
+        if !edited.contains(.calories) { calories = n?.energy?.rounded() }
+        if !edited.contains(.protein) { proteinG = n?.protein.map(FoodBarcode.round1) }
+        if !edited.contains(.carbs) { carbsG = n?.carbohydrate.map(FoodBarcode.round1) }
+        if !edited.contains(.fat) { fatG = n?.fat.map(FoodBarcode.round1) }
+        if !edited.contains(.fiber) { fiberG = n?.fibre.map(FoodBarcode.round1) }
+    }
 }

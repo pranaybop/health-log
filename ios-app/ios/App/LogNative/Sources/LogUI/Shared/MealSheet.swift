@@ -8,18 +8,28 @@ struct MealSheet: View {
     @Environment(LogStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    @State private var items: [MealItem] = []
-    @State private var mealType: String?
+    @State private var draft = MealDraft()
+    @State private var proposal: MealEstimate?
+    @State private var confirmReplacement = false
+    @State private var opened = false
+    private let initialScan: Bool
+    private let initialManual: Bool
     @State private var eatenAt = Date()
-    @State private var usedAI = false
+    @State private var saving = false
     @State private var busy = false
     @State private var message: String?
     @State private var config: MealAIConfig?
     @State private var scanning = false
     @State private var scanned = false
+    @State private var estimating = false
     @FocusState private var describing: Bool
 
     private static let types = ["breakfast", "lunch", "dinner", "snack"]
+
+    init(initialScan: Bool = false, initialManual: Bool = false) {
+        self.initialScan = initialScan
+        self.initialManual = initialManual
+    }
 
     var body: some View {
         NavigationStack {
@@ -30,28 +40,37 @@ struct MealSheet: View {
                         .focused($describing)
                     if let config {
                         Button(action: estimate) {
-                            Label(busy ? "Estimating…" : "Estimate with \(config.provider.name)", systemImage: "sparkles")
+                            Label(estimating ? "Estimating…" : "Estimate with \(config.provider.name)", systemImage: "sparkles")
                         }
-                        .disabled(busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(busy || proposal != nil || text.trimmingCharacters(in: .whitespaces).isEmpty)
                     } else {
                         Text("Add an AI key in Account to estimate meals from a description. You can still add items by hand.")
                             .font(.footnote).foregroundStyle(LogColor.ink2)
                     }
                 } footer: {
-                    if config != nil { Text("The description goes to \(config!.provider.name) with your key. Nothing is saved until you tap Save.") }
+                    if let config { Text("The description goes to \(config.provider.name) with your key. Nothing is saved until you tap Save.") }
                 }
 
-                if !items.isEmpty {
+                if let proposal { estimatePreview(proposal) }
+                if draft.canUndo {
+                    Button("Undo estimate", systemImage: "arrow.uturn.backward") { draft.undo() }
+                }
+                if !draft.items.isEmpty {
                     Section("Items") {
-                        ForEach($items) { $it in ItemRow(item: $it) }
-                            .onDelete { items.remove(atOffsets: $0) }
+                        ForEach($draft.items) { $it in ItemRow(item: $it) }
+                            .onDelete { draft.items.remove(atOffsets: $0) }
                     }
                     Section {
-                        HStack {
-                            Text("Total").font(.headline)
-                            Spacer()
-                            Text("\(Fmt.num(total(\.calories), 0)) cal · \(Fmt.num(total(\.proteinG), 0)) g protein")
+                        LabeledContent("Total") {
+                            Text("\(Fmt.num(MealItem.total(.calories, in: draft.items))) cal · \(Fmt.num(MealItem.total(.protein, in: draft.items))) g protein")
                                 .font(.subheadline.weight(.semibold))
+                        }
+                        if draft.items.contains(where: \.incomplete) {
+                            Text("Incomplete nutrition. A dash means at least one item is missing that value.")
+                                .font(.footnote).foregroundStyle(LogColor.ink2)
+                        }
+                        if draft.items.count > 30 {
+                            Text("Save up to 30 items at a time.").foregroundStyle(LogColor.critInk)
                         }
                     }
                 }
@@ -59,20 +78,21 @@ struct MealSheet: View {
                 Section {
                     if BarcodeScanSheet.isAvailable {
                         Button { describing = false; scanning = true } label: {
-                            Label(busy && scanned ? "Looking it up…" : "Scan a barcode", systemImage: "barcode.viewfinder")
+                            Label(busy && !estimating && !saving ? "Looking it up…" : "Scan a barcode", systemImage: "barcode.viewfinder")
                         }
                         .disabled(busy)
                     }
-                    Button { items.append(MealItem(item: "")) } label: { Label("Add an item by hand", systemImage: "plus") }
-                    Picker("Meal", selection: $mealType) {
+                    Button { draft.items.append(MealItem(item: "")) } label: { Label("Add an item by hand", systemImage: "plus") }
+                    Picker("Meal", selection: $draft.mealType) {
                         Text("Not set").tag(String?.none)
                         ForEach(Self.types, id: \.self) { Text($0.capitalized).tag(String?.some($0)) }
                     }
                     DatePicker("Eaten", selection: $eatenAt, in: Date().addingTimeInterval(-6 * 86400)...Date())
                         .environment(\.timeZone, LogTime.zone)
+                    LabeledContent("Counts toward", value: LogTime.weekdayDate(LogTime.noon(LogTime.foodDayKey(eatenAt))))
                 } footer: {
                     if scanned {
-                        Text("Barcode foods come from Open Food Facts (open data); only the barcode number is sent. Check the amount and numbers before you save.")
+                        Text("Only the barcode number goes to Open Food Facts (open data). Check the amount and numbers before you save.")
                     }
                 }
 
@@ -80,11 +100,13 @@ struct MealSheet: View {
                     Section { Text(message).foregroundStyle(LogColor.critInk) }
                 }
             }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Log a meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(busy || !canSave)
                 }
@@ -94,8 +116,17 @@ struct MealSheet: View {
                 }
             }
             .onAppear {
+                guard !opened else { return }
+                opened = true
                 config = MealAIConfig.load()
-                describing = true
+                if initialScan && BarcodeScanSheet.isAvailable {
+                    scanning = true
+                } else if initialManual || initialScan {
+                    draft.items = [MealItem(item: "")]
+                    if initialScan { message = "Scanning is unavailable. Add the item by hand." }
+                } else {
+                    describing = true
+                }
             }
             .fullScreenCover(isPresented: $scanning) {
                 BarcodeScanSheet { code in lookUp(code) }
@@ -104,25 +135,53 @@ struct MealSheet: View {
     }
 
     private var canSave: Bool {
-        !items.isEmpty && items.allSatisfy { !$0.item.trimmingCharacters(in: .whitespaces).isEmpty }
+        proposal == nil && (1...30).contains(draft.items.count) && draft.items.allSatisfy { item in
+            let name = item.item.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !name.isEmpty && name.utf16.count <= 200 && !item.invalidPortion && item.invalidField == nil
+        }
     }
 
-    private func total(_ key: KeyPath<MealItem, Double?>) -> Double {
-        items.reduce(0) { $0 + ($1[keyPath: key] ?? 0) }
+    private func estimatePreview(_ estimate: MealEstimate) -> some View {
+        Section("Review estimate") {
+            ForEach(estimate.items) { row in
+                VStack(alignment: .leading) {
+                    Text(row.item).font(.headline)
+                    Text([row.quantity, "\(Fmt.num(row.calories)) cal", "\(Fmt.num(row.proteinG)) g protein"]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(LogColor.ink2)
+                    if row.incomplete {
+                        Text("Needs review").font(.caption).foregroundStyle(LogColor.critInk)
+                    }
+                }
+            }
+            Button("Add to meal") {
+                draft.use(estimate, replacing: false)
+                proposal = nil
+            }.disabled(draft.items.count + estimate.items.count > 30)
+            if !draft.items.isEmpty {
+                Button("Replace current items", role: .destructive) { confirmReplacement = true }
+                    .confirmationDialog("Replace all current items with the estimate?", isPresented: $confirmReplacement, titleVisibility: .visible) {
+                        Button("Replace items", role: .destructive) {
+                            draft.use(estimate, replacing: true)
+                            proposal = nil
+                        }
+                    }
+            }
+            Button("Discard estimate") { proposal = nil }
+        }
     }
 
     private func estimate() {
-        guard !busy, let config else { return }
+        guard !busy, let config, proposal == nil else { return }
+        let description = text
+        estimating = true
         busy = true
         message = nil
         describing = false
         Task {
-            defer { busy = false }
+            defer { busy = false; estimating = false }
             do {
-                let e = try await MealAI.estimate(text, config: config)
-                items = e.items
-                if mealType == nil { mealType = e.mealType ?? Self.guessType(eatenAt) }
-                usedAI = true
+                proposal = try await MealAI.estimate(description, config: config)
             } catch {
                 message = (error as? LogError)?.message ?? "Couldn’t estimate that."
             }
@@ -138,9 +197,9 @@ struct MealSheet: View {
             defer { busy = false }
             do {
                 let found = try await FoodBarcode.lookup(code)
-                items.append(found.item)
+                draft.items.append(found.item)
                 message = found.warning
-                if mealType == nil { mealType = Self.guessType(eatenAt) }
+                if draft.mealType == nil { draft.mealType = Self.guessType(eatenAt) }
             } catch {
                 message = (error as? LogError)?.message ?? "Couldn’t look that barcode up."
             }
@@ -148,16 +207,18 @@ struct MealSheet: View {
     }
 
     private func save() {
-        guard !busy else { return }
+        guard !busy, canSave else { return }
+        saving = true
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         busy = true
         message = nil
         Task {
-            defer { busy = false }
+            defer { busy = false; saving = false }
             await Task.yield()
-            let clean = items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
+            guard canSave else { return }
+            let clean = draft.items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
             do {
-                let r = try await store.write("meal_log", MealAI.payload(clean, mealType: mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: usedAI))
+                let r = try await store.write("meal_log", MealAI.payload(clean, mealType: draft.mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: draft.usedAI))
                 if (r["ok"] as? Bool) == false {
                     message = "Couldn’t save (\((r["error"] as? String) ?? "error"))."
                 } else {
@@ -182,28 +243,76 @@ struct MealSheet: View {
 private struct ItemRow: View {
     @Binding var item: MealItem
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Food", text: $item.item).font(.headline)
-            TextField("Amount", text: Binding(get: { item.quantity ?? "" }, set: { item.quantity = $0.isEmpty ? nil : $0 }))
-                .font(.subheadline).foregroundStyle(LogColor.ink2)
-            HStack(spacing: 10) {
-                num("Cal", \.calories)
-                num("Protein g", \.proteinG)
-                num("Carbs g", \.carbsG)
-                num("Fat g", \.fatG)
+            if item.item.utf16.count > 200 {
+                Text("Shorten the food name to 200 characters.").foregroundStyle(LogColor.critInk)
+            }
+            if item.portionUnits.isEmpty {
+                TextField("Amount", text: Binding(get: { item.quantity ?? "" }, set: { item.quantity = $0.isEmpty ? nil : $0 }))
+                    .font(.subheadline).foregroundStyle(LogColor.ink2)
+            } else {
+                scannedPortion
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                     count: typeSize.isAccessibilitySize ? 2 : 3), alignment: .leading, spacing: 10) {
+                ForEach(MealItem.Field.allCases, id: \.self) { field in
+                    nutrient(field)
+                }
+            }
+            if let field = item.invalidField {
+                Text("Check the value for \(field.rawValue).").foregroundStyle(LogColor.critInk)
+            }
+            if !item.edited.isEmpty {
+                Text("Edited values stay fixed when the amount changes.").font(.footnote)
+                Button("Restore package values") { item.restoreLabel() }
+                    .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 4)
     }
 
-    private func num(_ label: String, _ key: WritableKeyPath<MealItem, Double?>) -> some View {
+    private var scannedPortion: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let label = item.packageServing {
+                Text("One serving · \(label)").font(.footnote).foregroundStyle(LogColor.ink2)
+            }
+            HStack {
+                TextField("Amount", text: Binding(
+                    get: { item.portionAmount },
+                    set: { item.quantity = "\($0) \(item.portionUnit)" }))
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Amount in \(item.portionUnit)")
+                if item.portionUnits.count > 1 {
+                    Picker("Unit", selection: Binding(get: { item.portionUnit }, set: { item.changeUnit($0) })) {
+                        ForEach(item.portionUnits, id: \.self) { unit in
+                            Text(unit == "serving" ? "Servings" : unit).tag(unit)
+                        }
+                    }.labelsHidden().pickerStyle(.menu)
+                } else {
+                    Text(item.portionUnit == "serving" ? "Servings" : item.portionUnit)
+                }
+            }
+            if item.invalidPortion {
+                Text("Enter a positive amount.").font(.footnote).foregroundStyle(LogColor.critInk)
+            }
+        }
+    }
+
+    private func nutrient(_ field: MealItem.Field) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(LogColor.ink2)
-            TextField("0", value: Binding(get: { item[keyPath: key] }, set: { item[keyPath: key] = $0 }),
+            Text(field.rawValue).font(.caption2).foregroundStyle(LogColor.ink2)
+            TextField("—", value: Binding(get: { item[keyPath: field.key] }, set: { item.edit(field, value: $0) }),
                       format: .number.precision(.fractionLength(0...1)))
                 .keyboardType(.decimalPad)
                 .font(.subheadline.monospacedDigit())
+                .foregroundStyle(item.edited.contains(field) ? LogColor.accent : LogColor.ink)
+                .accessibilityLabel(field.rawValue)
+                .accessibilityValue(item.edited.contains(field) ? "\(Fmt.num(item[keyPath: field.key], 1)), edited" : Fmt.num(item[keyPath: field.key], 1))
         }
     }
 }

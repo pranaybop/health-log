@@ -69,12 +69,70 @@ public struct MealAIConfig: Codable, Sendable, Equatable {
 public struct MealItem: Codable, Sendable, Hashable, Identifiable {
     public var id = UUID()
     public var item: String
-    public var quantity: String?
+    public var quantity: String? {
+        didSet { if quantity != oldValue { updatePortion() } }
+    }
     public var calories: Double?
     public var proteinG: Double?
     public var carbsG: Double?
     public var fatG: Double?
     public var fiberG: Double?
+
+    // Transient scan state. Neither the label nor draft overrides belong in meal_log.
+    var label: FoodBarcode.Product?
+    public private(set) var edited: Set<Field> = []
+    public enum Field: String, Hashable, Sendable, CaseIterable {
+        case calories = "Cal", protein = "Protein g", carbs = "Carbs g", fat = "Fat g", fiber = "Fiber g"
+
+        public var key: WritableKeyPath<MealItem, Double?> {
+            switch self {
+            case .calories: return \.calories
+            case .protein: return \.proteinG
+            case .carbs: return \.carbsG
+            case .fat: return \.fatG
+            case .fiber: return \.fiberG
+            }
+        }
+
+        var limit: Double {
+            switch self {
+            case .calories: return 5000
+            case .protein, .fat: return 500
+            case .carbs: return 1000
+            case .fiber: return 200
+            }
+        }
+    }
+
+    public mutating func edit(_ field: Field, value: Double?) {
+        self[keyPath: field.key] = value
+        if label != nil { edited.insert(field) }
+    }
+
+    public mutating func restoreLabel() {
+        edited.removeAll()
+        updatePortion()
+    }
+
+    public var invalidField: Field? {
+        Field.allCases.first { field in
+            guard let value = self[keyPath: field.key] else { return false }
+            return !value.isFinite || value < 0 || value > field.limit
+        }
+    }
+
+    public var incomplete: Bool {
+        calories == nil || proteinG == nil || carbsG == nil || fatG == nil
+    }
+
+    public static func total(_ field: Field, in foods: [MealItem]) -> Double? {
+        var sum = 0.0
+        for food in foods {
+            guard let amount = food[keyPath: field.key] else { return nil }
+            sum += amount
+        }
+        return sum
+    }
 
     public init(item: String, quantity: String? = nil, calories: Double? = nil, proteinG: Double? = nil,
                 carbsG: Double? = nil, fatG: Double? = nil, fiberG: Double? = nil) {
@@ -229,18 +287,32 @@ public enum MealAI {
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             return MealEstimate(items: [], mealType: nil)
         }
-        func num(_ v: Any?) -> Double? {
-            if let d = v as? Double { return d.isFinite && d >= 0 ? d : nil }
-            if let s = v as? String { return Double(s.filter { "0123456789.".contains($0) }) }
-            return nil
+        func num(_ raw: Any?, _ field: MealItem.Field) -> Double? {
+            let value: Double
+            if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+                value = number.doubleValue
+            } else if let string = raw as? String {
+                var text = string.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                let units = field == .calories ? ["kcal", "cal", "calories"] : ["grams", "gram", "g"]
+                if let unit = units.first(where: { text.hasSuffix($0) }) {
+                    text.removeLast(unit.count)
+                    text = text.trimmingCharacters(in: .whitespaces)
+                }
+                // A single decimal separator is allowed. Never combine separate values.
+                guard text.range(of: #"^[0-9]+(?:[.,][0-9]+)?$"#, options: .regularExpression) != nil,
+                      !(text.contains(",") && text.split(separator: ",").last?.count == 3),
+                      let parsed = Double(text.replacingOccurrences(of: ",", with: ".")) else { return nil }
+                value = parsed
+            } else { return nil }
+            return value.isFinite && value >= 0 && value <= field.limit ? value : nil
         }
         let rows = (json["items"] as? [[String: Any]]) ?? []
         let items: [MealItem] = rows.prefix(30).compactMap { r in
             guard let name = (r["item"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
             return MealItem(item: String(name.prefix(200)), quantity: (r["quantity"] as? String).map { String($0.prefix(100)) },
-                            calories: num(r["calories"]).map { min($0, 5000) }, proteinG: num(r["protein_g"]).map { min($0, 500) },
-                            carbsG: num(r["carbs_g"]).map { min($0, 1000) }, fatG: num(r["fat_g"]).map { min($0, 500) },
-                            fiberG: num(r["fiber_g"]).map { min($0, 200) })
+                            calories: num(r["calories"], .calories), proteinG: num(r["protein_g"], .protein),
+                            carbsG: num(r["carbs_g"], .carbs), fatG: num(r["fat_g"], .fat),
+                            fiberG: num(r["fiber_g"], .fiber))
         }
         let type = (json["meal_type"] as? String)?.lowercased()
         let mealType = ["breakfast", "lunch", "dinner", "snack"].contains(type ?? "") ? type : nil
@@ -254,5 +326,31 @@ public enum MealAI {
         let f = ISO8601DateFormatter()
         p["eaten_at"] = f.string(from: eatenAt)
         return p
+    }
+}
+
+/// An estimate is a proposal. It never owns the live rows while a request is in flight.
+public struct MealDraft {
+    public var items: [MealItem] = [] { didSet { previous = nil } }
+    public var mealType: String? { didSet { previous = nil } }
+    public private(set) var usedAI = false
+    private var previous: (items: [MealItem], type: String?, usedAI: Bool)?
+    public init() {}
+    public var canUndo: Bool { previous != nil }
+
+    public mutating func use(_ estimate: MealEstimate, replacing: Bool) {
+        let original = (items, mealType, usedAI)
+        items = replacing ? estimate.items : items + estimate.items
+        if mealType == nil { mealType = estimate.mealType }
+        usedAI = true
+        previous = original
+    }
+
+    public mutating func undo() {
+        guard let previous else { return }
+        items = previous.items
+        mealType = previous.type
+        usedAI = previous.usedAI
+        self.previous = nil
     }
 }
