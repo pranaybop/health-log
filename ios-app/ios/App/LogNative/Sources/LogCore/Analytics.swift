@@ -215,8 +215,9 @@ public enum Analytics {
 
     // MARK: Food
 
+    /// The meals of one food day (a late snack before the person's day start counts for the day before).
     public static func meals(on key: String, _ d: Dashboard) -> [Meal] {
-        d.meals.filter { $0.eatenDate.map(LogTime.dayKey) == key }
+        d.meals.filter { $0.eatenDate.map(LogTime.foodDayKey) == key }
     }
 
     /// The day's totals: the daily_totals row, else summed from that day's meals.
