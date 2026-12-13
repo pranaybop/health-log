@@ -196,6 +196,15 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [promptGone], timeout: 8), .completed)
     }
 
+    func testCustomReportExportIsAvailable() {
+        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
+        waitHittable(app.buttons["trends.report"]).tap()
+        waitHittable(app.buttons["30 days"].firstMatch).tap()
+        waitHittable(app.buttons["report.view"]).tap()
+        XCTAssertTrue(app.navigationBars["Your report"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reveal(app.buttons["report.csv"], in: app).isHittable)
+    }
+
     func testWeighInOffersAPhotoPrompt() {
         let app = launch("log", ["-scrollTo", "weigh", "-now", "2026-11-24T23:20:00-06:00"])
         let field = app.textFields["weigh.weight"]

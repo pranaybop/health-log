@@ -33,6 +33,7 @@ public struct TrendsScreen: View {
                     }
                 }
                 .id("trends-top")
+                DiaryReportButton()
                 if let d = store.dashboard {
                     if active == "summary", !d.hasTrendRecords {
                         ContentUnavailableView("No trends yet", systemImage: "chart.xyaxis.line",
