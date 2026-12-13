@@ -239,6 +239,46 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
 
+    func testTappingTheCurrentTabGoesBackToTheTop() {
+        let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
+        let weigh = waitHittable(app.buttons["quick.weigh"])
+        let title = app.navigationBars["Log"]
+        for _ in 0..<4 { app.swipeUp() }
+        XCTAssertFalse(weigh.isHittable, "Log should be scrolled past its quick actions")
+        let shrunk = title.frame.height
+        reselect(app.tabBars.buttons["Log"], until: weigh)
+        XCTAssertGreaterThan(title.frame.height, shrunk + 30, "the big Log title should open again")
+        shot(app, "tab-reselect-top")
+
+        // Today scrolls the day showing, without paging to another day.
+        let todayTab = waitHittable(app.tabBars.buttons["Today"])
+        todayTab.tap()
+        let meal = waitHittable(app.buttons["quick.meal"])
+        for _ in 0..<4 { app.swipeUp() }
+        XCTAssertFalse(meal.isHittable, "Today should be scrolled past its quick actions")
+        reselect(todayTab, until: meal)
+
+        // An open Meds page closes first, and can be opened again afterwards.
+        let medsTab = waitHittable(app.tabBars.buttons["Meds"])
+        medsTab.tap()
+        let history = app.buttons["meds.section.history"]
+        waitHittable(history).tap()
+        let page = app.navigationBars["History & protocols"]
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+        medsTab.tap()
+        waitHittable(history).tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+    }
+
+    /// iOS 26 shrinks the tab bar while scrolling, so the first tap may only bring it back.
+    private func reselect(_ tab: XCUIElement, until element: XCUIElement) {
+        for _ in 0..<2 where !element.isHittable {
+            waitHittable(tab).tap()
+            sleep(1)
+        }
+        waitHittable(element)
+    }
+
     func testAddTenSealedVialsAndAnInUseVialFromMeds() {
         let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
         waitHittable(app.buttons["meds.section.vials"]).tap()
