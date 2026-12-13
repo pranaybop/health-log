@@ -63,7 +63,7 @@ struct TodayReadiness: View {
             else { showDay = true }
         } label: { card }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("today.readiness.detail")
+        .accessibilityIdentifier("today.readiness.detail." + day.key)
         .accessibilityHint(isToday ? "Opens readiness on Trends" : "Shows this day’s readiness details")
         .sheet(isPresented: $showDay) {
             NavigationStack {
@@ -72,7 +72,7 @@ struct TodayReadiness: View {
                         .padding(LogMetric.gutter)
                 }
                 .background(LogColor.bg.ignoresSafeArea())
-                .navigationTitle(LogTime.longDate(LogTime.noon(day.key)))
+                .navigationTitle(LogTime.longDate(LogTime.noon(day.key), now: TodayDebug.now ?? Date()))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { showDay = false } }
             }
