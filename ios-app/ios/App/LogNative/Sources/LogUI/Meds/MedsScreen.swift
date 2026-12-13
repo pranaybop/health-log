@@ -45,6 +45,7 @@ public struct MedsScreen: View {
     public var body: some View {
         ScreenScaffold("Meds") {
             if let data = store.medicationDashboard {
+                receiptNotice
                 let now = TodayDebug.now ?? Date()
                 let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: now))
                 let due = groups.filter { $0.0.dueToday && !$0.0.loggedToday }
@@ -81,7 +82,10 @@ public struct MedsScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: LogMetric.stack) {
-                        if let data = store.medicationDashboard { detail(section, data: data) }
+                        if let data = store.medicationDashboard {
+                            receiptNotice
+                            detail(section, data: data)
+                        }
                         else { ProgressView() }
                     }
                     .padding(LogMetric.gutter)
@@ -98,6 +102,15 @@ public struct MedsScreen: View {
             if !store.isDemo && !store.isRefreshing { await store.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openReminder() }
+    }
+
+    @ViewBuilder private var receiptNotice: some View {
+        if store.awaitingMedicationRefresh {
+            Label("Recorded · waiting for refresh", systemImage: "checkmark.circle")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(LogColor.ink2)
+                .accessibilityIdentifier("meds.awaitingRefresh")
+        }
     }
 
     private func tile(_ section: MedsSection, title: String, detail: String) -> some View {

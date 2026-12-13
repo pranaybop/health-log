@@ -152,7 +152,6 @@ public final class LogStore {
                 return
             }
             guard epoch == sessionEpoch, !isLocked else { return }
-            let receiptsBeforeFetch = doseReceipts
             await flushQueue(cred, epoch: epoch)
             guard epoch == sessionEpoch, !isLocked else { return }
             do {
@@ -171,7 +170,6 @@ public final class LogStore {
                     refreshFailed = false
                     errorMessage = nil
                 }
-                doseReceipts.removeAll { receiptsBeforeFetch.contains($0) }
             } catch LogError.unauthorized {
                 guard epoch == sessionEpoch else { return }
                 if case .session = cred {
@@ -340,7 +338,7 @@ public final class LogStore {
         ReminderSettings.storageKey,
     ]
 
-    /// Forget the sign-in, the passcode and all saved account data on this phone, including logs
+    /// Forget this sign-in, the passcode and its local data on this phone, including logs
     /// that haven't been sent yet. For Sign out and Lock, which the person chose.
     public func lock() {
         endSession(keepUnsent: false)
@@ -357,17 +355,14 @@ public final class LogStore {
         guard !isDemo else { return }
         sessionEpoch += 1
         changingSignIn = false
+        // Resolve the owner before clearing the Keychain. Never guess when it is unavailable.
+        if !keepUnsent, let owner = currentQueueOwner { clearOfflineQueue(owner: owner) }
         SessionStore.clear()
         PasscodeStore.clear()
         MealAIConfig.clear()
-        if keepUnsent {
-            pendingCount = 0
-            unassignedPendingCount = 0
-            queuedDoses = []
-            rejectedSaves = []
-        } else {
-            clearOfflineQueue()
-        }
+        pendingCount = 0
+        unassignedPendingCount = 0
+        rejectedSaves = []
         hasAccount = false
         accountEmail = nil
         office = nil
@@ -417,18 +412,22 @@ public final class LogStore {
     private var doseReceipts: [Dose] = []
     private var queuedDoses: [Dose] = []
 
+    public var awaitingMedicationRefresh: Bool { !doseReceipts.isEmpty }
+
+    private static func containsDose(_ dose: Dose, in data: Dashboard) -> Bool {
+        let rows = Dose.isGLP1(dose.compound) ? data.doses : data.peptideDoses
+        return rows.contains { existing in
+            if let id = dose.id, let other = existing.id { return id == other }
+            guard let time = dose.takenDate else { return false }
+            return existing.takenDate == time &&
+                Analytics.compoundKey(existing.compound) == Analytics.compoundKey(dose.compound)
+        }
+    }
+
     public var medicationDashboard: Dashboard? {
         guard var data = dashboard else { return nil }
-        for dose in doseReceipts + queuedDoses {
-            let isGLP1 = Dose.isGLP1(dose.compound)
-            let existing = isGLP1 ? data.doses : data.peptideDoses
-            let found = existing.contains {
-                if let id = dose.id, id == $0.id { return true }
-                return $0.takenDate == dose.takenDate && Analytics.compoundKey($0.compound) == Analytics.compoundKey(dose.compound)
-            }
-            if !found {
-                if isGLP1 { data.doses.append(dose) } else { data.peptideDoses.append(dose) }
-            }
+        for dose in doseReceipts + queuedDoses where !Self.containsDose(dose, in: data) {
+            if Dose.isGLP1(dose.compound) { data.doses.append(dose) } else { data.peptideDoses.append(dose) }
         }
         return data
     }
@@ -439,10 +438,6 @@ public final class LogStore {
         if submission["taken_at"] == nil { submission["taken_at"] = ISO8601DateFormatter().string(from: now) }
         let result = try await write("dose_log", submission)
         if !isDemo { try checkWriteSession(epoch) }
-        if result["ok"] as? Bool == true {
-            submission.merge(result) { _, returned in returned }
-            if let dose = Self.localDose(submission) { doseReceipts.append(dose) }
-        }
         return result
     }
 
@@ -529,6 +524,9 @@ public final class LogStore {
         do {
             let result = try await LogAPI.write(action, payload: submission, credential: code)
             try checkWriteSession(epoch)
+            if action == "dose_log", result["ok"] as? Bool == true, let owner = queueOwner(for: code) {
+                _ = keepReceipt(submission, result: result, owner: owner)
+            }
             Task { [weak self] in
                 guard let self, self.sessionEpoch == epoch else { return }
                 await self.refresh()
@@ -571,13 +569,16 @@ public final class LogStore {
     public private(set) var unassignedPendingCount = 0
 
     func reloadPendingCount() {
-        if let owner = currentQueueOwner {
+        let current = currentQueueOwner
+        if let owner = current {
             updatePending(readQueue(), owner: owner)
+            doseReceipts = readQueue(at: receiptURL).compactMap { Self.receiptDose($0, owner: owner) }
         } else {
             pendingCount = 0
             queuedDoses = []
+            doseReceipts = []
         }
-        updateRejected(readQueue(at: rejectedURL), owner: currentQueueOwner)
+        updateRejected(readQueue(at: rejectedURL), owner: current)
         stashLegacyQueue()
     }
 
@@ -585,6 +586,7 @@ public final class LogStore {
     private var queueURL: URL? { queueDirectory?.appendingPathComponent("pending-v2.json") }
     private var legacyQueueURL: URL? { queueDirectory?.appendingPathComponent("pending.json") }
     private var unassignedQueueURL: URL? { queueDirectory?.appendingPathComponent("pending-unassigned.json") }
+    private var receiptURL: URL? { queueDirectory?.appendingPathComponent("confirmed-doses.json") }
     private var rejectedURL: URL? { queueDirectory?.appendingPathComponent("pending-rejected.json") }
 
     private static let passcodeQueueOwner = "passcode-owner"
@@ -625,6 +627,15 @@ public final class LogStore {
             changed = true
         }
         if changed, writeList(rejected, to: rejectedURL) { updateRejected(rejected, owner: owner) }
+        var receipts = readQueue(at: receiptURL)
+        changed = false
+        for index in receipts.indices where receipts[index]["owner"] as? String == Self.passcodeQueueOwner {
+            receipts[index]["owner"] = owner
+            changed = true
+        }
+        if changed, writeList(receipts, to: receiptURL) {
+            doseReceipts = receipts.compactMap { Self.receiptDose($0, owner: owner) }
+        }
     }
 
     private func readQueue(at file: URL? = nil) -> [[String: Any]] {
@@ -651,14 +662,45 @@ public final class LogStore {
         unassignedPendingCount = readQueue(at: old).count + readQueue(at: held).count
     }
 
-    private func clearOfflineQueue() {
-        for file in [queueURL, legacyQueueURL, unassignedQueueURL, rejectedURL].compactMap({ $0 }) {
-            try? FileManager.default.removeItem(at: file)
+    private func clearOfflineQueue(owner: String) {
+        for file in [queueURL, rejectedURL, receiptURL].compactMap({ $0 }) {
+            let rows = readQueue(at: file)
+            let kept = rows.filter { $0["owner"] as? String != owner }
+            if kept.count != rows.count { _ = writeList(kept, to: file) }
         }
-        pendingCount = 0
-        unassignedPendingCount = 0
-        queuedDoses = []
-        rejectedSaves = []
+        // Legacy and unassigned saves have no verified owner. Leave them quarantined.
+    }
+
+    private static func receiptDose(_ row: [String: Any], owner: String) -> Dose? {
+        guard row["owner"] as? String == owner, let payload = row["payload"] as? [String: Any] else { return nil }
+        return localDose(payload)
+    }
+
+    // These records are never replayed. Persist before dropping the queued request so that
+    // a crash between the two leaves at least one copy, keyed by the original request ID.
+    private func keepReceipt(_ payload: [String: Any], result: [String: Any], owner: String) -> Bool {
+        let fields: Set<String> = ["id", "compound", "taken_at", "dose_mg", "site", "skipped", "units"]
+        let saved = payload.merging(result) { _, returned in returned }.filter { fields.contains($0.key) }
+        guard let dose = Self.localDose(saved), dose.takenDate != nil else { return false }
+        let id = payload["request_id"] as? String ?? dose.id ?? UUID().uuidString
+        var rows = readQueue(at: receiptURL)
+        rows.removeAll { $0["owner"] as? String == owner && $0["id"] as? String == id }
+        rows.append(["owner": owner, "id": id, "payload": saved])
+        if !doseReceipts.contains(dose) { doseReceipts.append(dose) }
+        return writeList(rows, to: receiptURL)
+    }
+
+    // Only a successfully cached dashboard containing this record supersedes its receipt.
+    // A stale 200, an error or a 304 must never reopen a slot after the server accepted it.
+    private func reconcileReceipts(with data: Dashboard) {
+        guard !doseReceipts.isEmpty, let owner = currentQueueOwner else { return }
+        doseReceipts.removeAll { Self.containsDose($0, in: data) }
+        let rows = readQueue(at: receiptURL)
+        let kept = rows.filter { row in
+            guard let dose = Self.receiptDose(row, owner: owner) else { return true }
+            return !Self.containsDose(dose, in: data)
+        }
+        if kept.count != rows.count { _ = writeList(kept, to: receiptURL) }
     }
 
     @discardableResult
@@ -697,6 +739,21 @@ public final class LogStore {
     private func flushQueue(_ cred: LogCredential, epoch: Int) async {
         guard let owner = queueOwner(for: cred) else { return }
         var list = readQueue()
+        // If the process stopped between persisting a receipt and retiring its queue row,
+        // finish that handoff locally instead of making a second write.
+        if !doseReceipts.isEmpty, !list.isEmpty {
+            let accepted = Set(readQueue(at: receiptURL).compactMap { row -> String? in
+                guard row["owner"] as? String == owner else { return nil }
+                return row["id"] as? String
+            })
+            let prior = list.count
+            list.removeAll { row in
+                guard row["owner"] as? String == owner, row["action"] as? String == "dose_log",
+                      let payload = row["payload"] as? [String: Any], let id = payload["request_id"] as? String else { return false }
+                return accepted.contains(id)
+            }
+            if prior != list.count, !writeQueue(list, owner: owner) { return }
+        }
         updatePending(list, owner: owner)
         while let index = list.firstIndex(where: { $0["owner"] as? String == owner }) {
             guard epoch == sessionEpoch, !isLocked, !changingSignIn, queueOwner(for: cred) == owner else { return }
@@ -708,8 +765,9 @@ public final class LogStore {
                 continue
             }
             var rejection: String?
+            var result: [String: Any] = [:]
             do {
-                _ = try await LogAPI.write(action, payload: payload, credential: cred)
+                result = try await LogAPI.write(action, payload: payload, credential: cred)
             } catch LogError.network, LogError.unauthorized, LogError.transientServer {
                 return
             } catch is CancellationError {
@@ -721,7 +779,11 @@ public final class LogStore {
             guard epoch == sessionEpoch, !isLocked, queueOwner(for: cred) == owner else { return }
             list = readQueue()
             guard let sent = list.firstIndex(where: { $0["id"] as? String == id }) else { return }
-            if let rejection { keepRejected(list[sent], reason: rejection, owner: owner) }
+            if let rejection {
+                keepRejected(list[sent], reason: rejection, owner: owner)
+            } else if action == "dose_log" {
+                guard result["ok"] as? Bool == true, keepReceipt(payload, result: result, owner: owner) else { return }
+            }
             list.remove(at: sent)
             guard writeQueue(list, owner: owner) else { return }
         }
@@ -864,8 +926,14 @@ public final class LogStore {
 
     private func saveCache(_ data: Data) {
         guard let url = cacheURL else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if let dashboard { reconcileReceipts(with: dashboard) }
+        } catch {
+            // Keep receipts for the next successful cache write.
+            lastETag = nil
+        }
     }
 
     private func clearCache() {
