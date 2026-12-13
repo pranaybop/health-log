@@ -196,6 +196,17 @@ test("a late snack counts for the night before when the food day ends later", ()
   assert.equal(foodDayKey(null, tz, 2), "");
 });
 
+test("meal boundaries stay at the local hour when clocks change", () => {
+  const tz = "America/Chicago";
+  assert.equal(foodDayKey("2026-03-08T01:59:00-06:00", tz, 3), "2026-03-07");
+  assert.equal(foodDayKey("2026-03-08T03:00:00-05:00", tz, 3), "2026-03-08");
+  assert.equal(foodDayKey("2026-03-08T03:30:00-05:00", tz, 3), "2026-03-08");
+  assert.equal(foodDayKey("2026-11-01T01:30:00-05:00", tz, 3), "2026-10-31");
+  assert.equal(foodDayKey("2026-11-01T01:30:00-06:00", tz, 3), "2026-10-31");
+  assert.equal(foodDayKey("2026-11-01T02:30:00-06:00", tz, 3), "2026-10-31");
+  assert.equal(foodDayKey("2026-11-01T03:00:00-06:00", tz, 3), "2026-11-01");
+});
+
 test("day start hour is read like the server: whole hours from 0 to 6, numbers only", () => {
   assert.equal(dayStartHour(undefined), 0);
   assert.equal(dayStartHour({}), 0);

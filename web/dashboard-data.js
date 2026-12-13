@@ -54,7 +54,9 @@ export function foodDayKey(input = new Date(), tz = DEFAULT_TIME_ZONE, startHour
   const date = input instanceof Date ? input : new Date(input);
   if (!Number.isFinite(date.getTime())) return "";
   const hours = dayStartHour({ day_start_hour: Number(startHour) });
-  return localDayKey(new Date(date.getTime() - hours * 3600000), tz);
+  const {year, month, day, hour} = dateParts(date, tz);
+  const key = `${year}-${month}-${day}`;
+  return Number(hour) < hours ? shiftDay(key, -1) : key;
 }
 
 export function shiftDay(dayStr, deltaDays) {
