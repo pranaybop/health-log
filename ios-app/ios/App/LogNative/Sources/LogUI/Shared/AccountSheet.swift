@@ -43,6 +43,20 @@ struct AccountSheet: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        ScrollView {
+                            LogSettingsPanel().padding(.horizontal, LogMetric.gutter).padding(.vertical)
+                        }
+                        .background(LogColor.bg.ignoresSafeArea())
+                        .navigationTitle("Settings")
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("Layout, reminders & data sources", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("account.settings")
+                }
+
                 if store.hasAccount && !store.isOwner {
                     Section {
                         SecureField("Passcode", text: $passcode)

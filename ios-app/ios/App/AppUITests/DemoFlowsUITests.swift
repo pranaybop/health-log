@@ -239,14 +239,34 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
 
+    func testPastReadinessKeepsItsDate() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00", "-dayOffset", "-1"])
+        reveal(app.buttons["today.readiness.detail"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["Monday, November 23"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["Done"]).tap()
+        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
+    }
+
+    func testTrendsAllSectionsPicker() {
+        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
+        waitHittable(app.buttons["trends.allSections"]).tap()
+        XCTAssertTrue(app.buttons["Training"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testManualMealEntryAlwaysAvailable() {
+        let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meal.manual"]).tap()
+        XCTAssertTrue(app.textFields["Food"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testTappingTheCurrentTabGoesBackToTheTop() {
         let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
-        let weigh = waitHittable(app.buttons["quick.weigh"])
+        let mealEntry = waitHittable(app.buttons["meal.manual"])
         let title = app.navigationBars["Log"]
         for _ in 0..<4 { app.swipeUp() }
-        XCTAssertFalse(weigh.isHittable, "Log should be scrolled past its quick actions")
+        XCTAssertFalse(mealEntry.isHittable, "Log should be scrolled past its quick actions")
         let shrunk = title.frame.height
-        reselect(app.tabBars.buttons["Log"], until: weigh)
+        reselect(app.tabBars.buttons["Log"], until: mealEntry)
         XCTAssertGreaterThan(title.frame.height, shrunk + 30, "the big Log title should open again")
         shot(app, "tab-reselect-top")
 

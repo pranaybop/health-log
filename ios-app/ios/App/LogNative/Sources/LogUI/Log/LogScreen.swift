@@ -9,6 +9,9 @@ public struct LogScreen: View {
     @State private var open: [String: Bool] = LogScreen.initialOpen
     @State private var checkInOpen = TodayDebug.value("-checkinDay") != nil || TodayDebug.scrollTo == "checkin"
 
+    @State private var showSettings = ["settings", "customize", "reminders", "health", "whoop", "version"]
+        .contains(TodayDebug.scrollTo ?? "")
+
     public init() {}
 
     static let folds = ["workout", "dose", "side", "measure", "vial", "recon"]
@@ -25,12 +28,7 @@ public struct LogScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Log") {
-                LogQuickActions(weigh: {
-                    withAnimation { proxy.scrollTo("weigh", anchor: .top) }
-                }, checkIn: {
-                    checkInOpen = true
-                    withAnimation { proxy.scrollTo("checkin", anchor: .top) }
-                })
+                MealEntryShortcuts()
                 MLWeighInCard().id("weigh")
                 MLFold("Today’s check-in", hint: "Mood, appetite, energy and sleep", open: $checkInOpen) {
                     CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
@@ -47,30 +45,12 @@ public struct LogScreen: View {
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
-                TodaySectionHeader("Settings")
-                    .id("settings")
-                LogCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        DisclosureGroup("Customize layout & sensors", isExpanded: folded("set-customize")) {
-                            CustomizeSettingsCard().padding(.top, 8)
-                        }
-                        .font(.headline)
-                        .id("customize")
-                        Rectangle().fill(LogColor.hairline).frame(height: 1)
-                        DisclosureGroup("Reminders", isExpanded: folded("set-reminders")) {
-                            ReminderSettingsCard().padding(.top, 8)
-                        }
-                        .font(.headline)
-                        .id("reminders")
-                    }
+                DisclosureGroup("Settings & data sources", isExpanded: $showSettings) {
+                    LogSettingsPanel()
                 }
-                DataSourcesSettings()
-                Text(MLAppVersion.text)
-                    .font(.footnote)
-                    .foregroundStyle(LogColor.ink2)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                    .id("version")
+                .font(.headline)
+                .padding(.vertical, 8)
+                .id("settings")
             }
             .environment(\.mlKeyboardDoneShown, true)
             .modifier(MLKeyboardDoneOverlay())
@@ -84,5 +64,70 @@ public struct LogScreen: View {
         guard ReminderRouter.pending == "weigh" else { return }
         ReminderRouter.pending = nil
         DispatchQueue.main.async { proxy.scrollTo("weigh", anchor: .top) }
+    }
+}
+
+private struct MealEntryShortcuts: View {
+    enum Entry: String, Identifiable {
+        case scan, manual
+        var id: String { rawValue }
+    }
+
+    @State private var entry: Entry?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(LogStore.self) private var store
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        layout {
+            LogMealButton(compact: true)
+            if BarcodeScanSheet.isAvailable {
+                Button { entry = .scan } label: { LogActionLabel(title: "Scan", icon: "barcode.viewfinder") }
+                    .accessibilityLabel("Scan a food barcode")
+                    .accessibilityIdentifier("meal.scan")
+            }
+            Button { entry = .manual } label: { LogActionLabel(title: "Manual", icon: "square.and.pencil") }
+                .accessibilityLabel("Enter food by hand")
+                .accessibilityIdentifier("meal.manual")
+        }
+        .buttonStyle(.plain)
+        .sheet(item: $entry) { choice in
+            MealSheet(initialScan: choice == .scan, initialManual: choice == .manual).environment(store)
+        }
+    }
+}
+
+struct LogSettingsPanel: View {
+    @State private var customize = false
+    @State private var reminders = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: LogMetric.stack) {
+            LogCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    DisclosureGroup("Customize layout & sensors", isExpanded: $customize) {
+                        CustomizeSettingsCard().padding(.top, 8)
+                    }
+                    .font(.headline)
+                    .id("customize")
+                    Rectangle().fill(LogColor.hairline).frame(height: 1)
+                    DisclosureGroup("Reminders", isExpanded: $reminders) {
+                        ReminderSettingsCard().padding(.top, 8)
+                    }
+                    .font(.headline)
+                    .id("reminders")
+                }
+            }
+            DataSourcesSettings()
+            Text(MLAppVersion.text)
+                .font(.footnote)
+                .foregroundStyle(LogColor.ink2)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .id("version")
+        }
+        .font(.body)
     }
 }
