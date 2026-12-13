@@ -108,6 +108,16 @@ final class DemoFlowsUITests: XCTestCase {
         }
     }
 
+    func testReportSharingHasReviewBeforeCopy() {
+        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
+        waitHittable(app.buttons["trends.report"]).tap()
+        waitHittable(app.buttons["report.view"]).tap()
+        XCTAssertTrue(app.navigationBars["Your report"].waitForExistence(timeout: 8))
+        reveal(app.buttons["report.agent"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["OpenBot report"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reveal(app.buttons["report.copy"], in: app).isHittable)
+    }
+
     func testPlanWeekExpandsToBothIndividualEntries() {
         let app = launch("meds", ["-now", "2026-12-07T12:00:00-06:00", "-scrollTo", "plan"])
         let week = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Week 1 · 2 shots")).firstMatch

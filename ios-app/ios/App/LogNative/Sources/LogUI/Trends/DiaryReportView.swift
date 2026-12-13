@@ -146,6 +146,12 @@ private struct DiaryReportView: View {
                     export = true
                 } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
                 .accessibilityIdentifier("report.csv")
+                NavigationLink {
+                    LogReportSharing(report: report)
+                } label: {
+                    Label("Prepare for OpenBot", systemImage: "text.bubble")
+                }
+                .accessibilityIdentifier("report.agent")
                 if let error { Text(error).foregroundStyle(LogColor.critInk) }
             } footer: { Text("Exports include only the dates and metrics you selected. Blank values mean no reading.") }
         }
