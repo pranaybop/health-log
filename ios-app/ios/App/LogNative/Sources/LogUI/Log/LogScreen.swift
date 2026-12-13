@@ -30,6 +30,7 @@ public struct LogScreen: View {
             ScreenScaffold("Log") {
                 MealEntryShortcuts()
                 MLWeighInCard().id("weigh")
+                WaterLogCard().id("water")
                 MLFold("Today’s check-in", hint: "Mood, appetite, energy and sleep", open: $checkInOpen) {
                     CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
                 }

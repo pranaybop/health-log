@@ -28,6 +28,14 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.textFields["weigh.weight"].waitForExistence(timeout: 8))
     }
 
+    func testAddWaterAndCheckHistory() {
+        let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
+        reveal(app.buttons["water.add.8"], in: app).tap()
+        reveal(app.buttons["water.details"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["Water"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["8 fl oz"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log", ["-scrollTo", "health"])
         // The Apple Health card is always open in Data sources; there is no header button to tap.

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Observation
 #if canImport(UserNotifications)
 import UserNotifications
@@ -35,6 +36,20 @@ public final class LogStore {
     public private(set) var accountEmail: String?
     /// This account holds the original (passcode) log, so the OpenBot Log bot logs meals for it.
     public private(set) var isOwner: Bool
+    /// Stable local namespace, never a credential. Keep it unavailable while accounts change.
+    private var diaryAccount: String?
+    public var diaryScope: String? {
+        guard !isLocked, !changingSignIn else { return nil }
+        if isDemo { return "demo" }
+        return diaryAccount
+    }
+
+    static func localScope(_ id: String?) -> String? {
+        guard let id, !id.isEmpty else { return nil }
+        return SHA256.hash(data: Data(("log-diary-v1/" + id.lowercased()).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
     public let isDemo: Bool
     /// `-demo <tab>` and `-section <id>` launch arguments (debug builds only).
     public let demoTab: String?
@@ -42,7 +57,7 @@ public final class LogStore {
 
     /// Monotonic session generation; bumped on lock/signIn/unlock so in-flight refreshes & queue flushes discard stale results.
     @ObservationIgnored private var sessionEpoch: Int = 0
-    @ObservationIgnored private var changingSignIn = false
+    private var changingSignIn = false
 
     /// Set by the app to catch up Apple Health and connected wearables in the background.
     @ObservationIgnored public var healthSync: ((_ days: Int) async -> Void)?
@@ -76,6 +91,7 @@ public final class LogStore {
         accountEmail = session?.email
         isOwner = demo || session == nil || UserDefaults.standard.bool(forKey: Self.ownerKey)
         if !isLocked && !demo {
+            diaryAccount = Self.localScope(session?.userId ?? "legacy-passcode")
             loadCache()
             reloadPendingCount()
         }
@@ -237,6 +253,7 @@ public final class LogStore {
             hasAccount = false
             accountEmail = nil
             PasscodeStore.write(trimmed)
+            diaryAccount = Self.localScope("legacy-passcode")
             reloadPendingCount()
             isOwner = true
             apply(d)
@@ -270,6 +287,7 @@ public final class LogStore {
         dashboard = nil
         office = nil
         dataTime = nil
+        diaryAccount = nil
         let session = SessionStore.write(result.session)
         reloadPendingCount()
         hasAccount = true
@@ -293,6 +311,7 @@ public final class LogStore {
             refreshFailed = false
             errorMessage = nil
             saveCache(data)
+            diaryAccount = Self.localScope(session.userId)
             let changed = isLocked
             isLocked = false
             if changed { onLockChange?(false) }
@@ -350,6 +369,7 @@ public final class LogStore {
         clearOfflineQueue()
         hasAccount = false
         accountEmail = nil
+        diaryAccount = nil
         office = nil
         dashboard = nil
         dataTime = nil
