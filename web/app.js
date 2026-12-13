@@ -202,12 +202,6 @@ import {
     return { data: await res.json(), etag: res.headers.get("ETag") || null };
   }
 
-  async function fetchDashboard(authOverride = null) {
-    const { data, etag } = await fetchDashboardPayload(authOverride);
-    if (!authOverride) state.dashboardEtag = etag;
-    return data;
-  }
-
   // Analytics Helpers
   function getGoals(d) {
     const goals = Array.isArray(d.goals) ? d.goals : [];
@@ -2030,9 +2024,10 @@ import {
     }
     showBanner("");
     try {
-      const data = await fetchDashboard();
+      const { data, etag } = await fetchDashboardPayload();
       if (generation !== loadGeneration) return;
       state.dashboard = data;
+      state.dashboardEtag = etag;
       $("inspect-today-btn").disabled = false;
       renderAll();
       if (state.drawerDay) renderDayDrawer(state.drawerDay);
