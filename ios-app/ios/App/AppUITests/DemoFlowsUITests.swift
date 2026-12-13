@@ -361,6 +361,12 @@ final class DemoFlowsUITests: XCTestCase {
         }
     }
 
+    func testTrendsAllSectionsPicker() {
+        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
+        waitHittable(app.buttons["trends.allSections"]).tap()
+        XCTAssertTrue(app.buttons["Training"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testTrendsRetriesAnUnavailableDashboardAndShowsEmptyState() throws {
         let queue = DispatchQueue(label: "fixture.trends")
         let parameters = NWParameters.tcp
