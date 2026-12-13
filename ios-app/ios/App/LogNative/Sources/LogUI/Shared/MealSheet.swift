@@ -23,7 +23,8 @@ struct MealSheet: View {
     @State private var message: String?
     @State private var config: MealAIConfig?
     @State private var scanning = false
-    @State private var scanned = false
+    @State private var pendingBarcode: FoodBarcode.Code?
+    @State private var barcodeRequest: BarcodeRequest?
     @State private var estimating = false
     @FocusState private var describing: Bool
 
@@ -89,10 +90,13 @@ struct MealSheet: View {
                 Section {
                     if BarcodeScanSheet.isAvailable {
                         Button { describing = false; scanning = true } label: {
-                            Label(busy && !estimating && !saving ? "Looking it up…" : "Scan a barcode", systemImage: "barcode.viewfinder")
+                            Label("Scan a barcode", systemImage: "barcode.viewfinder")
                         }
-                        .disabled(busy)
+                        .disabled(busy || proposal != nil || draft.items.count >= 30)
                     }
+                    Button { lookUp(nil) } label: { Label("Enter a barcode", systemImage: "barcode") }
+                        .disabled(busy || proposal != nil || draft.items.count >= 30)
+                        .accessibilityIdentifier("meal.barcodeNumber")
                     Button { draft.items.append(MealItem(item: "")) } label: { Label("Add an item by hand", systemImage: "plus") }
                     Picker("Meal", selection: $draft.mealType) {
                         Text("Not set").tag(String?.none)
@@ -102,9 +106,7 @@ struct MealSheet: View {
                         .environment(\.timeZone, LogTime.zone)
                     LabeledContent("Counts toward", value: LogTime.weekdayDate(LogTime.noon(LogTime.foodDayKey(eatenAt))))
                 } footer: {
-                    if scanned {
-                        Text("Only the barcode number goes to Open Food Facts (open data). Check the amount and numbers before you save.")
-                    }
+                    Text("Scans check Open Food Facts using the product number. Compare the result with your package before saving.")
                 }
 
                 if let message {
@@ -154,8 +156,21 @@ struct MealSheet: View {
                     }
                 }
             }
-            .fullScreenCover(isPresented: $scanning) {
-                BarcodeScanSheet { code in lookUp(code) }
+            .fullScreenCover(isPresented: $scanning, onDismiss: {
+                if let code = pendingBarcode {
+                    pendingBarcode = nil
+                    lookUp(code)
+                }
+            }) {
+                BarcodeScanSheet { code in pendingBarcode = code }
+            }
+            .sheet(item: $barcodeRequest) { request in
+                BarcodeSourcesView(request: request) { item in
+                    guard store.diaryScope == request.scope, !busy, proposal == nil else { return }
+                    if !draft.addFromLibrary([item], mealType: Self.guessType(eatenAt)) {
+                        message = "Couldn’t add that portion. Check the package values or enter it by hand."
+                    }
+                }
             }
         }
     }
@@ -217,22 +232,11 @@ struct MealSheet: View {
         }
     }
 
-    private func lookUp(_ code: FoodBarcode.Code) {
-        guard !busy else { return }
-        busy = true
-        scanned = true
+    private func lookUp(_ code: FoodBarcode.Code?) {
+        guard !busy, let openedScope, openedScope == store.diaryScope else { return }
+        describing = false
         message = nil
-        Task {
-            defer { busy = false }
-            do {
-                let found = try await FoodBarcode.lookup(code)
-                draft.items.append(found.item)
-                message = found.warning
-                if draft.mealType == nil { draft.mealType = Self.guessType(eatenAt) }
-            } catch {
-                message = (error as? LogError)?.message ?? "Couldn’t look that barcode up."
-            }
-        }
+        barcodeRequest = BarcodeRequest(code: code, scope: openedScope)
     }
 
     private func save() {

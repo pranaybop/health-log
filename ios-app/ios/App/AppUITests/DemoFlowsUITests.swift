@@ -334,6 +334,20 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Cagrilintide"].waitForExistence(timeout: 5))
     }
 
+    func testLocalBarcodeFromManualEntry() {
+        let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meal.manual"]).tap()
+        XCTAssertTrue(app.navigationBars["Log a meal"].waitForExistence(timeout: 8))
+        reveal(app.buttons["meal.barcodeNumber"], in: app).tap()
+        let number = waitHittable(app.textFields["barcode.number"])
+        number.tap()
+        number.typeText("036000291452")
+        waitHittable(app.buttons["Check barcode"]).tap()
+        XCTAssertTrue(app.navigationBars["Compare labels"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["barcode.local"]).tap()
+        XCTAssertTrue(app.navigationBars["My package label"].waitForExistence(timeout: 8))
+    }
+
     func testDeleteSingleAndMultipleVialsFromMeds() {
         let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
         waitHittable(app.buttons["meds.section.vials"]).tap()
