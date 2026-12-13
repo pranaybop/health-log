@@ -70,7 +70,7 @@ public struct LogScreen: View {
 
 private struct MealEntryShortcuts: View {
     enum Entry: String, Identifiable {
-        case scan, manual
+        case scan, manual, library
         var id: String { rawValue }
     }
 
@@ -79,10 +79,9 @@ private struct MealEntryShortcuts: View {
     @Environment(LogStore.self) private var store
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
-        layout {
+        let count = typeSize.isAccessibilitySize ? 1 : (BarcodeScanSheet.isAvailable || typeSize > .large ? 2 : 3)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: count)
+        LazyVGrid(columns: columns, spacing: 8) {
             LogMealButton(compact: true)
             if BarcodeScanSheet.isAvailable {
                 Button { entry = .scan } label: { LogActionLabel(title: "Scan", icon: "barcode.viewfinder") }
@@ -92,10 +91,15 @@ private struct MealEntryShortcuts: View {
             Button { entry = .manual } label: { LogActionLabel(title: "Manual", icon: "square.and.pencil") }
                 .accessibilityLabel("Enter food by hand")
                 .accessibilityIdentifier("meal.manual")
+            Button { entry = .library } label: { LogActionLabel(title: "Library", icon: "books.vertical") }
+                .accessibilityLabel("Saved meals, recent foods and recipes")
+                .accessibilityIdentifier("meal.library")
+                .disabled(store.diaryScope == nil)
         }
         .buttonStyle(.plain)
         .sheet(item: $entry) { choice in
-            MealSheet(initialScan: choice == .scan, initialManual: choice == .manual).environment(store)
+            MealSheet(initialScan: choice == .scan, initialManual: choice == .manual,
+                      initialLibrary: choice == .library).environment(store)
         }
     }
 }

@@ -228,6 +228,17 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed)
     }
 
+    func testOpenMealLibraryAndRecipe() {
+        let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meal.library"]).tap()
+        XCTAssertTrue(app.navigationBars["Meal library"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["Yesterday"].firstMatch).tap()
+        XCTAssertTrue(app.buttons["Recent"].firstMatch.exists)
+        waitHittable(app.buttons["Saved"].firstMatch).tap()
+        waitHittable(app.buttons["meal.library.newRecipe"]).tap()
+        XCTAssertTrue(app.textFields["Name"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testSwitchingToLogTabFromTodayDoesNotFreeze() {
         let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
         let logTab = app.tabBars.buttons["Log"]

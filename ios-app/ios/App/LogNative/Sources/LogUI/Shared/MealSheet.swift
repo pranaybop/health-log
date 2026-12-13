@@ -14,6 +14,9 @@ struct MealSheet: View {
     @State private var opened = false
     private let initialScan: Bool
     private let initialManual: Bool
+    private let initialLibrary: Bool
+    @State private var showLibrary = false
+    @State private var openedScope: String?
     @State private var eatenAt = Date()
     @State private var saving = false
     @State private var busy = false
@@ -24,11 +27,12 @@ struct MealSheet: View {
     @State private var estimating = false
     @FocusState private var describing: Bool
 
-    private static let types = ["breakfast", "lunch", "dinner", "snack"]
+    private static let types = BookmarkedMeal.types
 
-    init(initialScan: Bool = false, initialManual: Bool = false) {
+    init(initialScan: Bool = false, initialManual: Bool = false, initialLibrary: Bool = false) {
         self.initialScan = initialScan
         self.initialManual = initialManual
+        self.initialLibrary = initialLibrary
     }
 
     var body: some View {
@@ -51,6 +55,13 @@ struct MealSheet: View {
                     if let config { Text("The description goes to \(config.provider.name) with your key. Nothing is saved until you tap Save.") }
                 }
 
+                if openedScope != nil {
+                    Button { describing = false; showLibrary = true } label: {
+                        Label(canSave ? "Save or reuse a meal" : "Saved meals, recipes and recent foods", systemImage: "books.vertical")
+                    }
+                    .disabled(busy || proposal != nil)
+                    .accessibilityIdentifier("meal.openLibrary")
+                }
                 if let proposal { estimatePreview(proposal) }
                 if draft.canUndo {
                     Button("Undo estimate", systemImage: "arrow.uturn.backward") { draft.undo() }
@@ -118,14 +129,29 @@ struct MealSheet: View {
             .onAppear {
                 guard !opened else { return }
                 opened = true
-                config = MealAIConfig.load()
-                if initialScan && BarcodeScanSheet.isAvailable {
+                openedScope = store.diaryScope
+                config = store.isDemo ? nil : MealAIConfig.load()
+                if initialLibrary, openedScope != nil {
+                    showLibrary = true
+                } else if initialScan && BarcodeScanSheet.isAvailable {
                     scanning = true
                 } else if initialManual || initialScan {
                     draft.items = [MealItem(item: "")]
                     if initialScan { message = "Scanning is unavailable. Add the item by hand." }
                 } else {
                     describing = true
+                }
+            }
+            .onChange(of: store.diaryScope) { _, scope in
+                if scope != openedScope { dismiss() }
+            }
+            .sheet(isPresented: $showLibrary) {
+                if let openedScope, store.diaryScope == openedScope {
+                    MealLibraryView(scope: openedScope, current: librarySnapshot,
+                                    remaining: draft.hasEmptyStarter ? 30 : max(0, 30 - draft.items.count)) { rows, type in
+                        guard store.diaryScope == openedScope, !busy, proposal == nil else { return false }
+                        return draft.addFromLibrary(rows, mealType: type)
+                    }
                 }
             }
             .fullScreenCover(isPresented: $scanning) {
@@ -135,10 +161,13 @@ struct MealSheet: View {
     }
 
     private var canSave: Bool {
-        proposal == nil && (1...30).contains(draft.items.count) && draft.items.allSatisfy { item in
-            let name = item.item.trimmingCharacters(in: .whitespacesAndNewlines)
-            return !name.isEmpty && name.utf16.count <= 200 && !item.invalidPortion && item.invalidField == nil
-        }
+        proposal == nil && (1...30).contains(draft.items.count) && draft.items.allSatisfy(BookmarkedMeal.valid)
+    }
+
+    private var librarySnapshot: BookmarkedMeal? {
+        guard canSave else { return nil }
+        let name = draft.items.count == 1 ? draft.items[0].item : ""
+        return BookmarkedMeal(name: name, ingredients: draft.items, mealType: draft.mealType)
     }
 
     private func estimatePreview(_ estimate: MealEstimate) -> some View {
@@ -215,7 +244,7 @@ struct MealSheet: View {
         Task {
             defer { busy = false; saving = false }
             await Task.yield()
-            guard canSave else { return }
+            guard canSave, openedScope == store.diaryScope else { return }
             let clean = draft.items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
             do {
                 let r = try await store.write("meal_log", MealAI.payload(clean, mealType: draft.mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: draft.usedAI))
@@ -240,7 +269,7 @@ struct MealSheet: View {
     }
 }
 
-private struct ItemRow: View {
+struct ItemRow: View {
     @Binding var item: MealItem
 
     @Environment(\.dynamicTypeSize) private var typeSize
