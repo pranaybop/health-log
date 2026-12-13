@@ -177,12 +177,10 @@ extension Analytics {
         d.healthMetrics[id]?.first { $0.day == key && $0.value.isFinite }?.value
     }
 
-    /// Hours asleep that night: Apple Health's sleep hours, else time in bed, else the stages added up.
+    /// Time in bed and partial stage samples do not measure an entire night asleep.
     public static func sleepHours(_ d: Dashboard, on key: String) -> Double? {
         if let h = d.dailyHealth.first(where: { $0.day == key }), let s = h.sleepHours { return s }
-        if let inBed = metricValue(d, "sleep_in_bed_h", on: key) { return inBed }
-        let parts = ["sleep_core_min", "sleep_deep_min", "sleep_rem_min"].map { metricValue(d, $0, on: key) }
-        if parts.contains(where: { $0 != nil }) { return parts.reduce(0.0) { $0 + ($1 ?? 0) } / 60 }
+        if let minutes = sleepStages(d, on: key)?.asleepMinutes { return minutes / 60 }
         if let whoopSleep = metricValue(d, "whoop_sleep_hours", on: key) { return whoopSleep }
         return nil
     }

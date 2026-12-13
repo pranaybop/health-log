@@ -1,5 +1,22 @@
 import Foundation
 
+extension SleepStages {
+    /// Awake time isn't part of the denominator. A measured zero is a valid sample.
+    var asleepMinutes: Double? {
+        guard let core, let deep, let rem, core >= 0, deep >= 0, rem >= 0 else { return nil }
+        let minutes = core + deep + rem
+        return minutes.isFinite && minutes > 0 ? minutes : nil
+    }
+
+    // Watch stages cannot describe a WHOOP duration. Allow only rounding of
+    // the displayed tenth of an hour (3 minutes) plus whole-minute stages.
+    func restorative(hours: Double?, source: String?) -> Double? {
+        guard source == "Watch", let hours, let minutes = asleepMinutes, minutes > 30,
+              abs(hours * 60 - minutes) <= 5, let deep, let rem else { return nil }
+        return 100 * (deep + rem) / minutes
+    }
+}
+
 /// Research-backed sleep analysis combining Apple Watch (Apple Health) and WHOOP metrics.
 ///
 /// Grounded in:
@@ -59,12 +76,7 @@ public enum SleepCalc {
 
         func resolvedSleep(_ day: String) -> (hours: Double, source: String)? {
             let watchDirect = dailyByDay[day]?.sleepHours
-            let watchStages: Double? = {
-                let parts = ["sleep_core_min", "sleep_deep_min", "sleep_rem_min"].map { Analytics.metricValue(d, $0, on: day) }
-                guard parts.contains(where: { $0 != nil }) else { return nil }
-                return parts.reduce(0.0) { $0 + ($1 ?? 0) } / 60.0
-            }()
-            let watch = watchDirect ?? watchStages
+            let watch = watchDirect ?? Analytics.sleepStages(d, on: day)?.asleepMinutes.map { $0 / 60 }
             let whoop = Analytics.metricValue(d, "whoop_sleep_hours", on: day)
             guard let res = LogPreferences.combine(watch: watch, whoop: whoop, priority: pref) else { return nil }
             return (res.value, res.source)
@@ -87,13 +99,6 @@ public enum SleepCalc {
             return min(100, (asleep / inBed) * 100.0)
         }
 
-        func restorative(_ day: String) -> Double? {
-            guard let s = Analytics.sleepStages(d, on: day) else { return nil }
-            let asleepMin = (s.core ?? 0) + (s.deep ?? 0) + (s.rem ?? 0)
-            guard asleepMin > 30, let deep = s.deep, let rem = s.rem else { return nil }
-            return min(100, ((deep + rem) / asleepMin) * 100.0)
-        }
-
         // Last 7 nights ending at `night` (oldest first).
         let days7 = (0..<7).reversed().map { LogTime.shift(night, -$0) }
         var nights: [NightPoint] = []
@@ -111,7 +116,7 @@ public enum SleepCalc {
                 hours: sl?.hours,
                 needHours: need,
                 efficiencyPct: efficiency(day, asleep: sl?.hours),
-                restorativePct: restorative(day),
+                restorativePct: Analytics.sleepStages(d, on: day)?.restorative(hours: sl?.hours, source: sl?.source),
                 source: sl?.source
             ))
         }
@@ -129,7 +134,7 @@ public enum SleepCalc {
         let curSleep = resolvedSleep(night)
         let curNeed = needForDay(night)
         let curStages = Analytics.sleepStages(d, on: night)
-        let curRest = restorative(night)
+        let curRest = curStages?.restorative(hours: curSleep?.hours, source: curSleep?.source)
         let curEff = efficiency(night, asleep: curSleep?.hours)
 
         // Composite 0–100 Sleep Score (re-normalized over available sub-scores).
