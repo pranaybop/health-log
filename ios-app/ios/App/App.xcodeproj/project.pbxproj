@@ -19,6 +19,12 @@
 		7A1D0C5E2F3B4A6C8D9E1014 /* HungerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1D0C5E2F3B4A6C8D9E1013 /* HungerIntent.swift */; };
 		7A1D0C5E2F3B4A6C8D9E1015 /* HungerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1D0C5E2F3B4A6C8D9E1013 /* HungerIntent.swift */; };
 		A11D00012F3B4A6C8D9E0101 /* DemoFlowsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D00012F3B4A6C8D9E0104 /* DemoFlowsUITests.swift */; };
+		B4419A75EDAC02036ACD0111 /* WatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0101 /* WatchBridge.swift */; };
+		B4419A75EDAC02036ACD0112 /* LogWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0102 /* LogWatchApp.swift */; };
+		B4419A75EDAC02036ACD0113 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0103 /* WatchLink.swift */; };
+		B4419A75EDAC02036ACD0114 /* WatchExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0104 /* WatchExchange.swift */; };
+		B4419A75EDAC02036ACD0115 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0105 /* Assets.xcassets */; };
+		B4419A75EDAC02036ACD0116 /* LogWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B4419A75EDAC02036ACD0106 /* LogWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +42,13 @@
 			remoteGlobalIDString = 504EC3031FED79650016851F;
 			remoteInfo = App;
 		};
+		B4419A75EDAC02036ACD0121 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B4419A75EDAC02036ACD0122;
+			remoteInfo = LogWatch;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -48,6 +61,17 @@
 				7A1D0C5E2F3B4A6C8D9E1006 /* LogWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B4419A75EDAC02036ACD0127 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				B4419A75EDAC02036ACD0116 /* LogWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -66,6 +90,12 @@
 		7A1D0C5E2F3B4A6C8D9E1013 /* HungerIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HungerIntent.swift; sourceTree = "<group>"; };
 		A11D00012F3B4A6C8D9E0103 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A11D00012F3B4A6C8D9E0104 /* DemoFlowsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoFlowsUITests.swift; sourceTree = "<group>"; };
+		B4419A75EDAC02036ACD0101 /* WatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
+		B4419A75EDAC02036ACD0102 /* LogWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogWatchApp.swift; sourceTree = "<group>"; };
+		B4419A75EDAC02036ACD0103 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
+		B4419A75EDAC02036ACD0104 /* WatchExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchExchange.swift; path = LogNative/Sources/LogCore/WatchExchange.swift; sourceTree = SOURCE_ROOT; };
+		B4419A75EDAC02036ACD0105 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B4419A75EDAC02036ACD0106 /* LogWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LogWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -92,6 +122,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B4419A75EDAC02036ACD0124 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -99,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3061FED79650016851F /* App */,
+				B4419A75EDAC02036ACD0120 /* LogWatch */,
 				7A1D0C5E2F3B4A6C8D9E1007 /* LogWidgets */,
 				7A1D0C5E2F3B4A6C8D9E1016 /* Shared */,
 				A11D00012F3B4A6C8D9E0106 /* AppUITests */,
@@ -110,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				B4419A75EDAC02036ACD0106 /* LogWatch.app */,
 				7A1D0C5E2F3B4A6C8D9E1001 /* LogWidgets.appex */,
 				A11D00012F3B4A6C8D9E0103 /* AppUITests.xctest */,
 			);
@@ -122,6 +160,7 @@
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				7A1D0C5E2F3B4A6C8D9E0F12 /* LogShell.swift */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				B4419A75EDAC02036ACD0101 /* WatchBridge.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -154,6 +193,17 @@
 			path = AppUITests;
 			sourceTree = "<group>";
 		};
+		B4419A75EDAC02036ACD0120 /* LogWatch */ = {
+			isa = PBXGroup;
+			children = (
+				B4419A75EDAC02036ACD0102 /* LogWatchApp.swift */,
+				B4419A75EDAC02036ACD0103 /* WatchLink.swift */,
+				B4419A75EDAC02036ACD0104 /* WatchExchange.swift */,
+				B4419A75EDAC02036ACD0105 /* Assets.xcassets */,
+			);
+			path = LogWatch;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -166,11 +216,13 @@
 				504EC3021FED79650016851F /* Resources */,
 				D3E04A7B2C1B4A6C8D9E0F01 /* Copy demo data */,
 				7A1D0C5E2F3B4A6C8D9E100C /* Embed Foundation Extensions */,
+				B4419A75EDAC02036ACD0127 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				7A1D0C5E2F3B4A6C8D9E100E /* PBXTargetDependency */,
+				B4419A75EDAC02036ACD0126 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -218,6 +270,21 @@
 			productReference = A11D00012F3B4A6C8D9E0103 /* AppUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B4419A75EDAC02036ACD0122 /* LogWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4419A75EDAC02036ACD0130 /* Build configuration list for PBXNativeTarget "LogWatch" */;
+			buildPhases = (
+				B4419A75EDAC02036ACD0123 /* Sources */,
+				B4419A75EDAC02036ACD0124 /* Frameworks */,
+				B4419A75EDAC02036ACD0125 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = LogWatch;
+			productName = LogWatch;
+			productReference = B4419A75EDAC02036ACD0106 /* LogWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -227,6 +294,9 @@
 				LastSwiftUpdateCheck = 0920;
 				LastUpgradeCheck = 0920;
 				TargetAttributes = {
+					B4419A75EDAC02036ACD0122 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					504EC3031FED79650016851F = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
@@ -259,6 +329,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				7A1D0C5E2F3B4A6C8D9E1008 /* LogWidgets */,
+				B4419A75EDAC02036ACD0122 /* LogWatch */,
 				A11D00012F3B4A6C8D9E0107 /* AppUITests */,
 			);
 		};
@@ -285,6 +356,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B4419A75EDAC02036ACD0125 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B4419A75EDAC02036ACD0115 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -315,6 +394,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				B4419A75EDAC02036ACD0111 /* WatchBridge.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				7A1D0C5E2F3B4A6C8D9E0F11 /* LogShell.swift in Sources */,
 				7A1D0C5E2F3B4A6C8D9E1014 /* HungerIntent.swift in Sources */,
@@ -338,6 +418,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B4419A75EDAC02036ACD0123 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B4419A75EDAC02036ACD0112 /* LogWatchApp.swift in Sources */,
+				B4419A75EDAC02036ACD0113 /* WatchLink.swift in Sources */,
+				B4419A75EDAC02036ACD0114 /* WatchExchange.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -350,6 +440,11 @@
 			isa = PBXTargetDependency;
 			target = 504EC3031FED79650016851F /* App */;
 			targetProxy = A11D00012F3B4A6C8D9E0102 /* PBXContainerItemProxy */;
+		};
+		B4419A75EDAC02036ACD0126 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B4419A75EDAC02036ACD0122 /* LogWatch */;
+			targetProxy = B4419A75EDAC02036ACD0121 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -609,6 +704,60 @@
 			};
 			name = Release;
 		};
+		B4419A75EDAC02036ACD0131 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Log;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.pranaybop.log;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = dev;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pranaybop.log.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		B4419A75EDAC02036ACD0132 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Log;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.pranaybop.log;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = dev;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pranaybop.log.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -644,6 +793,15 @@
 			buildConfigurations = (
 				A11D00012F3B4A6C8D9E010B /* Debug */,
 				A11D00012F3B4A6C8D9E010C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B4419A75EDAC02036ACD0130 /* Build configuration list for PBXNativeTarget "LogWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B4419A75EDAC02036ACD0131 /* Debug */,
+				B4419A75EDAC02036ACD0132 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

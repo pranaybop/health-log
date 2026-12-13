@@ -23,6 +23,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         NativeHealthSync.registerBackgroundTasks()
         WhoopClient.registerBackgroundTasks()
         ReminderScheduler.shared.install()
+        WatchBridge.shared.activate()
         // Old builds downloaded on-device models (gigabytes); remove them, off the main thread.
         DispatchQueue.global(qos: .utility).async { StorageCleanup.run() }
         return true

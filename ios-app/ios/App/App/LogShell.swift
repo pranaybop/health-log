@@ -106,6 +106,7 @@ final class ShellTabBarController: UITabBarController, UITabBarControllerDelegat
         guard appLock == nil else { return }
         let cover = NativeScreens.makeAppLock { [weak self] in
             self?.appUnlockedOnce = true
+            WatchBridge.shared.unlocked = true
             self?.appLock?.dismiss(animated: true)
             self?.appLock = nil
             self?.removePrivacyCover()
@@ -132,6 +133,7 @@ final class ShellTabBarController: UITabBarController, UITabBarControllerDelegat
     }
 
     @objc private func appDidBecomeActive() {
+        WatchBridge.shared.unlocked = appLock == nil && appUnlockedOnce
         if appLock == nil && (appUnlockedOnce || !AppLock.enabled || store.isLocked || store.isDemo) {
             removePrivacyCover()
         }
@@ -142,6 +144,7 @@ final class ShellTabBarController: UITabBarController, UITabBarControllerDelegat
     }
 
     @objc private func appWillResignActive() {
+        WatchBridge.shared.unlocked = false
         refreshTimer?.invalidate()
         refreshTimer = nil
         if appLock == nil { leftAt = Date() }
@@ -160,10 +163,13 @@ final class ShellTabBarController: UITabBarController, UITabBarControllerDelegat
 
     /// New data: a new account shows first-run setup until it's done.
     private func gateChanged() {
+        WatchBridge.shared.progressChanged()
         if store.isLocked || store.needsOnboarding { presentLock() } else { dismissLock() }
     }
 
     private func nativeLockChanged(_ locked: Bool) {
+        WatchBridge.shared.unlocked = !locked
+        WatchBridge.shared.invalidate()
         if locked {
             appUnlockedOnce = false
             removePrivacyCover()

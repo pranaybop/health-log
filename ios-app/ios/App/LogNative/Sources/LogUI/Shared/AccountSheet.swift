@@ -23,6 +23,7 @@ struct AccountSheet: View {
     @State private var mealModeError: String?
     @State private var dayStartChoice: Int?
     @State private var dayStartError: String?
+    @AppStorage(WatchSharing.key) private var watchScope = ""
     @State private var faceID = AppLock.enabled
     @State private var lockLabel = "Require Face ID"
     @State private var confirmSignOut = false
@@ -116,6 +117,22 @@ struct AccountSheet: View {
                     Text("Food day")
                 } footer: {
                     Text(DayStartLabel.footer(dayStartChoice ?? savedDayStart))
+                }
+
+                if let scope = store.diaryScope, !store.isDemo {
+                    Section {
+                        Toggle(isOn: Binding(get: { watchScope == scope }, set: { enabled in
+                            guard store.diaryScope == scope else { return }
+                            watchScope = enabled ? scope : ""
+                            NotificationCenter.default.post(name: WatchSharing.changed, object: nil)
+                        })) {
+                            Label("Apple Watch", systemImage: "applewatch")
+                        }
+                        .tint(LogColor.accent)
+                        .accessibilityIdentifier("account.watchSharing")
+                    } footer: {
+                        Text("Share today's progress and latest weight with your paired watch. Confirm water and weight entries on your wrist. Keep this iPhone nearby and unlocked.")
+                    }
                 }
 
                 Section {

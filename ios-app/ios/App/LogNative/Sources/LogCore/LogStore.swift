@@ -348,6 +348,7 @@ public final class LogStore {
 
     private static let accountScopedDefaultsKeys = [
         ownerKey,
+        "log.watch.scope.v1",
         "log.appLock.on",
         "log.progressAlerts",
         "log.progressAlerts.enabled",
