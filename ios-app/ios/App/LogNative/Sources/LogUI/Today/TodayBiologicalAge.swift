@@ -2,9 +2,6 @@ import SwiftUI
 import LogCore
 import LogHealth
 
-/// Bevel-style Biological Age hero card: dark ambient glow, constellation dot cluster,
-/// curved semi-circular tick dial (±5 yr range), glowing indicator dot, and tap-to-inspect
-/// biomarker breakdown + chronological age picker.
 struct TodayBiologicalAge: View {
     let m: TodayModel
     @Environment(LogStore.self) private var store
@@ -39,7 +36,6 @@ struct TodayBiologicalAge: View {
 
     private func card(_ model: BiologicalAgeModel) -> some View {
         ZStack(alignment: .topTrailing) {
-            // Subtle ambient radial glow matching Bevel's Biology card
             RadialGradient(
                 colors: [
                     glowColor(model).opacity(0.16),
@@ -93,7 +89,6 @@ struct TodayBiologicalAge: View {
             .padding(.top, 20)
             .padding(.bottom, 18)
 
-            // Top-right ellipsis circle matching Bevel
             ZStack {
                 Circle()
                     .fill(LogColor.surface2.opacity(0.85))
@@ -237,7 +232,6 @@ enum BiologicalAgeCalc {
     }
 }
 
-/// Bevel-inspired constellation cluster + curved bottom tick gauge.
 private struct BiologicalAgeDial: View {
     let model: BiologicalAgeModel
     let accent: Color
@@ -265,7 +259,6 @@ private struct BiologicalAgeDial: View {
             let cx = w / 2
             let arcRadius = min(w * 0.44, h * 0.82)
             let arcCenterY = h * 0.22
-            // Arc spans from 150 deg (bottom-left) counter-clockwise through 90 deg (bottom) to 30 deg (bottom-right)
             let startDeg = 148.0
             let endDeg = 32.0
             let tickCount = 41
