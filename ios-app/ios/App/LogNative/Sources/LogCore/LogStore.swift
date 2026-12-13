@@ -412,7 +412,7 @@ public final class LogStore {
     private var doseReceipts: [Dose] = []
     private var queuedDoses: [Dose] = []
 
-    public var awaitingMedicationRefresh: Bool { !doseReceipts.isEmpty }
+    public var awaitingMedicationRefresh: Bool { !isDemo && !doseReceipts.isEmpty }
 
     private static func containsDose(_ dose: Dose, in data: Dashboard) -> Bool {
         let rows = Dose.isGLP1(dose.compound) ? data.doses : data.peptideDoses
@@ -437,7 +437,12 @@ public final class LogStore {
         var submission = payload
         if submission["taken_at"] == nil { submission["taken_at"] = ISO8601DateFormatter().string(from: now) }
         let result = try await write("dose_log", submission)
-        if !isDemo { try checkWriteSession(epoch) }
+        if isDemo {
+            // Demo writes stop before networking and persistent receipt storage.
+            if let dose = Self.localDose(submission) { doseReceipts.append(dose) }
+        } else {
+            try checkWriteSession(epoch)
+        }
         return result
     }
 
