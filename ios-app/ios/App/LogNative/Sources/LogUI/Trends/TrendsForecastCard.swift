@@ -18,14 +18,25 @@ struct TrForecastCard: View {
         return LogTime.shift(day, 1)
     }
 
-    private func card(today: String) -> some View {
+    @ViewBuilder private func card(today: String) -> some View {
         let day = targetDay
         let expired = day.map { $0 < today } ?? false
         let current = day == today || day == LogTime.shift(today, 1)
         let probability = prediction?.sleepCrashProb.flatMap { (0...1).contains($0) ? $0 : nil }
         let hrv = prediction?.predictedHrvMs.flatMap { Int(exactly: $0.rounded()) }
 
-        return LogCard("Sleep and recovery forecast") {
+        if (!current || (probability == nil && hrv == nil)) && prediction?.patterns?.isEmpty != false {
+            Label(expired ? "Sleep forecast expired" : "No current sleep forecast", systemImage: "moon.zzz")
+                .font(.footnote)
+                .foregroundStyle(LogColor.ink2)
+                .padding(.horizontal, 4)
+        } else {
+            forecastContent(day: day, current: current, expired: expired, probability: probability, hrv: hrv)
+        }
+    }
+
+    private func forecastContent(day: String?, current: Bool, expired: Bool, probability: Double?, hrv: Int?) -> some View {
+        LogCard("Sleep and recovery forecast") {
             VStack(alignment: .leading, spacing: 12) {
                 if let day, expired || current {
                     Text(LogTime.longDate(LogTime.noon(day)))
