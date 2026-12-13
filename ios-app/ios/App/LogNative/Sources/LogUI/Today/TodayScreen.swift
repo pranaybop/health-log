@@ -435,7 +435,6 @@ struct TodayShared {
     let now: Date
     let today: String
     let earliest: String
-    let loggedDays: Set<String>
     let minOffset: Int
     let points: [WeightPoint]
     let journey: WeightJourney?
@@ -450,7 +449,6 @@ struct TodayShared {
         self.today = today
         let earliest = Analytics.earliestDay(d, now: now)
         self.earliest = earliest
-        self.loggedDays = Analytics.loggedDays(d)
         self.minOffset = min(0, LogTime.dayDiff(earliest, today))
         let points = Analytics.smoothWeights(d)
         self.points = points
@@ -468,7 +466,6 @@ struct TodayModel {
     let today: String
     let key: String
     let earliest: String
-    let loggedDays: Set<String>
     /// Offsets run from minOffset (the first logged day) to 0 (today).
     let minOffset: Int
     let offset: Int
@@ -495,7 +492,6 @@ struct TodayModel {
         self.now = s.now
         self.today = s.today
         self.earliest = s.earliest
-        self.loggedDays = s.loggedDays
         self.minOffset = s.minOffset
         let offset = max(s.minOffset, min(0, requested))
         self.offset = offset
