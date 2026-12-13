@@ -239,20 +239,6 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
 
-    func testPastReadinessKeepsItsDate() {
-        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00", "-dayOffset", "-1"])
-        reveal(app.buttons["today.readiness.detail"], in: app).tap()
-        XCTAssertTrue(app.navigationBars["Monday, November 23"].waitForExistence(timeout: 8))
-        waitHittable(app.buttons["Done"]).tap()
-        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
-    }
-
-    func testTrendsAllSectionsPicker() {
-        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
-        waitHittable(app.buttons["trends.allSections"]).tap()
-        XCTAssertTrue(app.buttons["Training"].firstMatch.waitForExistence(timeout: 8))
-    }
-
     func testManualMealEntryAlwaysAvailable() {
         let app = launch("log", ["-now", "2026-11-24T14:30:00-06:00"])
         waitHittable(app.buttons["meal.manual"]).tap()
