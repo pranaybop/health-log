@@ -55,10 +55,28 @@ struct TodayReadiness: View {
     /// What moved the score: the one or two largest contributors (Readiness.whatMoved).
     var why: String { Readiness.whatMoved(day) }
 
+    @State private var showDay = false
+
     var body: some View {
-        Button { TrendsRouter.open("body", card: "readiness") } label: { card }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens readiness on Trends")
+        Button {
+            if isToday { TrendsRouter.open("body", card: "readiness") }
+            else { showDay = true }
+        } label: { card }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.readiness.detail")
+        .accessibilityHint(isToday ? "Opens readiness on Trends" : "Shows this day’s readiness details")
+        .sheet(isPresented: $showDay) {
+            NavigationStack {
+                ScrollView {
+                    TrReadinessCard(latest: day, days: week)
+                        .padding(LogMetric.gutter)
+                }
+                .background(LogColor.bg.ignoresSafeArea())
+                .navigationTitle(LogTime.longDate(LogTime.noon(day.key)))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { showDay = false } }
+            }
+        }
     }
 
     private var card: some View {

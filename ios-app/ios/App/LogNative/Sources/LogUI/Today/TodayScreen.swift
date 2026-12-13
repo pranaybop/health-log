@@ -78,7 +78,10 @@ public struct TodayScreen: View {
     }
 
     private var headerStatusBadge: TodayPinnedHeader.StatusBadge? {
-        if store.refreshFailed { return .init(text: "Offline", isError: true) }
+        if store.refreshFailed {
+            let waiting = store.pendingCount
+            return .init(text: waiting > 0 ? "Offline · \(waiting) queued" : "Offline", isError: true)
+        }
         if store.pendingCount > 0 { return .init(text: "\(store.pendingCount) queued", isError: false) }
         if store.isRefreshing { return .init(text: "Syncing", isError: false) }
         return nil
@@ -161,9 +164,12 @@ public struct TodayScreen: View {
                 m: m,
                 readiness: readiness,
                 onTapCalories: { scrollTo("food") },
-                onTapReadiness: { TrendsRouter.open("body", card: "readiness") },
+                onTapReadiness: {
+                    if m.isToday { TrendsRouter.open("body", card: "readiness") }
+                    else { scrollTo(readiness == nil ? "body" : "readiness") }
+                },
                 onTapSleep: { scrollTo("sleep") },
-                onTapDrug: { TodayTabs.select(1) }
+                onTapDrug: { if m.isToday { TodayTabs.select(1) } else { scrollTo("meds") } }
             )
             .id("rings")
 
@@ -232,9 +238,15 @@ public struct TodayScreen: View {
                     if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
                         TodaySwitchReview(r: r).id("switchReview")
                     }
-                } else if TodayDayMeds.shows(m) {
+                } else {
                     TodaySectionHeader("Medication")
-                    TodayDayMeds(m: m).id("meds")
+                    Group {
+                        if TodayDayMeds.shows(m) {
+                            TodayDayMeds(m: m)
+                        } else {
+                            LogCard { EmptyNote("No medication records for this day.") }
+                        }
+                    }.id("meds")
                 }
             }
 
