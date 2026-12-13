@@ -69,8 +69,8 @@ async function objectExists(admin: Admin, path: string): Promise<boolean> {
 
 async function objectReady(admin: Admin, path: string): Promise<boolean> {
   for (let i = 0; i < 3; i++) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 250));
     if (await objectExists(admin, path)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return false;
 }
