@@ -102,7 +102,7 @@ public struct TrendsScreen: View {
                 TrWeightSection(weight: TrWeightModel(d, now: now), stall: TrendsCalc.stallCheck(d, now: now), body: TrendsCalc.bodyComp(d))
             }, photos: d.progressPhotos)
         case "food":
-            TrFoodSectionView(m: cache.get("food", stamp: stamp) { TrFoodModel(d, now: now, targets: targets) })
+            TrFoodSectionView(m: cache.get("food", stamp: stamp) { TrFoodModel(d, now: now) })
         case "meds":
             TrMedsSectionView(m: cache.get("meds", stamp: stamp) { TrMedsModel(d, now: now) })
         case "body":
