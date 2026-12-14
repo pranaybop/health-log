@@ -4,7 +4,6 @@ import {
   bearer,
   checkRateLimit,
   clientIp,
-  corsHeaders,
   failDelay,
   passcodeMatches,
   readBodyWithLimit,
@@ -12,7 +11,7 @@ import {
 } from "../_shared/auth.ts";
 import { json } from "../_shared/respond.ts";
 
-// Sign-in for the app and web dashboard. Clients never hold a Supabase key: they post here,
+// Sign-in for the app. Clients never hold a Supabase key: they post here,
 // and this function talks to Supabase Auth with the project's anon key server side.
 //
 // POST { action, ... }
@@ -38,8 +37,8 @@ function str(v: unknown, max = 4096): string {
 }
 
 Deno.serve(async (req: Request) => {
-  const cors = corsHeaders(req.headers.get("Origin"), "POST, OPTIONS");
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  // The iPhone app posts directly and does not send a browser Origin.
+  const cors: Record<string, string> = {};
   if (req.method !== "POST") return json(405, { ok: false, error: "method_not_allowed" }, cors);
 
   const url = Deno.env.get("SUPABASE_URL");
