@@ -714,8 +714,15 @@ public final class LogStore {
             LogTime.use(zone: .current)
         }
         // The original log keeps its built-in dates unless settings say otherwise.
+        // A logged retatrutide dose still replaces the built-in switch date.
         let s = d.profile?.settings
-        guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else { return }
+        guard d.account?.kind == "user" || s?.journeyStart != nil || s?.switchOn != nil else {
+            if let at = Analytics.firstRetaDose(d)?.takenDate {
+                LogTime.switchStart = at
+                LogTime.switchName = "Retatrutide"
+            }
+            return
+        }
         let shots = d.doses.filter { $0.skipped != true }.compactMap { dose in dose.takenDate.map { ($0, dose.compound) } }.sorted { $0.0 < $1.0 }
         if let key = s?.journeyStart, let t = LogTime.parse(key) {
             LogTime.tirzStart = t
@@ -727,7 +734,10 @@ public final class LogStore {
         let regimenCompound: String? = d.regimens.first(where: { Dose.isGLP1($0.compound) })?.compound
         let firstCompound: String = shots.first?.1 ?? regimenCompound ?? "tirzepatide"
         LogTime.journeyName = firstCompound.capitalized
-        if let key = s?.switchOn, let t = LogTime.parse(key) {
+        if let at = Analytics.firstRetaDose(d)?.takenDate {
+            LogTime.switchStart = at
+            LogTime.switchName = "Retatrutide"
+        } else if let key = s?.switchOn, let t = LogTime.parse(key) {
             LogTime.switchStart = t
             LogTime.switchName = (s?.switchCompound ?? "retatrutide").capitalized
         } else {
