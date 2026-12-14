@@ -171,10 +171,11 @@ final class MedsTests: XCTestCase {
     func testLoggedRetatrutideDoseReplacesPlannedSwitch() throws {
         let json = """
         {"protocol":[{"compound":"retatrutide","status":"paused","started_on":"2026-12-06","half_life_hours":144}],
-         "doses":[{"taken_at":"2026-12-13T16:30:00Z","compound":"retatrutide","dose_mg":2.6}],
+         "doses":[{"taken_at":"2026-12-13T16:30:00Z","compound":"retatrutide","dose_mg":1.4}],
          "profile":{"settings":{"switch_on":"2026-12-06","switch_compound":"retatrutide"}}}
         """
         let dd = try Dashboard.decode(Data(json.utf8))
+        XCTAssertEqual(Analytics.firstRetaDose(dd)?.doseMg, 1.4)
         XCTAssertEqual(Analytics.retaSwitchAt(dd), LogTime.parse("2026-12-13T16:30:00Z"))
         let savedStart = LogTime.switchStart
         let savedName = LogTime.switchName
@@ -188,7 +189,7 @@ final class MedsTests: XCTestCase {
         LogTime.switchStart = LogTime.noon("2026-12-06")
         let owner = """
         {"protocol":[{"compound":"retatrutide","status":"paused","started_on":"2026-12-06"}],
-         "doses":[{"taken_at":"2026-12-13T16:30:00Z","compound":"retatrutide","dose_mg":2.6}]}
+         "doses":[{"taken_at":"2026-12-13T16:30:00Z","compound":"retatrutide","dose_mg":1.4}]}
         """
         LogStore.applyPlan(try Dashboard.decode(Data(owner.utf8)))
         XCTAssertEqual(LogTime.switchStart, LogTime.parse("2026-12-13T16:30:00Z"))
