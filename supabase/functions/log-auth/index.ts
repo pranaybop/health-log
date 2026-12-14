@@ -21,7 +21,6 @@ import { json } from "../_shared/respond.ts";
 //   refresh       { refresh_token }              -> session
 //   google_url    { redirect_to, code_challenge } -> { url } to open in a web auth session
 //   google_finish { auth_code, code_verifier }   -> session
-//   apple_finish  { id_token, nonce? }           -> session
 //   reset         { email }                      -> sends a password reset email
 //   signout       (Bearer)                       -> ends the session
 //   me            (Bearer)                       -> { user, owner, claimed }
@@ -222,19 +221,6 @@ Deno.serve(async (req: Request) => {
       const verifier = str(body.code_verifier, 200);
       if (!code || !verifier) return json(400, { ok: false, error: "invalid_request" }, cors);
       const r = await auth("token?grant_type=pkce", { auth_code: code, code_verifier: verifier });
-      if (r.status !== 200) return authError(r.status, r.data);
-      return await session(r.data);
-    }
-
-    if (action === "apple_finish") {
-      const blocked = await enforceLimit("auth:oauth:ip", ip, 20, 300);
-      if (blocked) return blocked;
-      const idToken = str(body.id_token, 4096);
-      if (!idToken) return json(400, { ok: false, error: "invalid_request" }, cors);
-      const payload: Json = { provider: "apple", id_token: idToken };
-      const nonce = str(body.nonce, 200);
-      if (nonce) payload.nonce = nonce;
-      const r = await auth("token?grant_type=id_token", payload);
       if (r.status !== 200) return authError(r.status, r.data);
       return await session(r.data);
     }
