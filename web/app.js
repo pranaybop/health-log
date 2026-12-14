@@ -1906,7 +1906,7 @@ import {
               { name: "Tirzepatide if planned", values: tirzPlan, logged: tirz, color: "var(--chart-blue)", dashed: true, unit: " mg" },
               { name: "Retatrutide if planned", values: retaPlan, logged: reta, color: "var(--chart-sand)", dashed: true, unit: " mg" },
             ].filter((series) => series.values.some((value, index) => Number.isFinite(value) && (!series.dashed || value !== series.logged[index]))),
-            markers: switched ? [{ day: switched.day, label: "First reta dose" }] : [],
+            markers: switched ? [{ day: switched.day, label: switched.mg ? `${fmt(switched.mg, 1)} mg` : "First dose" }] : [],
             yFloor: 0,
             yUnit: " mg",
           })}

@@ -189,19 +189,19 @@ test("forecast is dated from the input date and expires on the following local d
   assert.deepEqual(forecastWindow("2026-02-31", "2027-01-02"), { day: null, state: "unavailable" });
 });
 
-test("the retatrutide switch is the first logged dose, not the Dec 6 plan", () => {
+test("the retatrutide switch is the first logged dose, not the later 2.6 mg shot", () => {
   const protocol = [{ compound: "retatrutide", status: "paused", started_on: "2026-12-06", half_life_hours: 144 }];
   const doses = [
     { taken_at: "2026-11-30T16:00:00Z", compound: "tirzepatide", dose_mg: 3 },
-    { taken_at: "2026-12-13T16:30:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { taken_at: "2026-12-06T19:52:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { taken_at: "2026-12-13T22:22:00Z", compound: "retatrutide", dose_mg: 2.6 },
   ];
-  const settings = { switch_on: "2026-12-06", switch_compound: "retatrutide" };
-  const switched = glp1Switch(doses, protocol, settings);
+  const switched = glp1Switch(doses, protocol, { switch_on: "2026-12-20", switch_compound: "retatrutide" });
   assert.equal(switched.source, "dose");
-  assert.equal(switched.day, "2026-12-13");
+  assert.equal(switched.day, "2026-12-06");
   assert.equal(switched.mg, 1.4);
   assert.equal(protocolSwitch(protocol).day, "2026-12-06");
-  assert.equal(glp1Switch([], protocol, settings).source, "settings");
+  assert.equal(glp1Switch([], protocol, { switch_on: "2026-12-06" }).source, "settings");
   assert.equal(glp1Switch([], protocol, null), null);
 });
 
@@ -210,32 +210,40 @@ test("drug levels stay on their own half-life and ignore an unlogged plan date",
     { compound: "tirzepatide", half_life_hours: 120, started_on: "2026-11-02" },
     { compound: "retatrutide", half_life_hours: 144, started_on: "2026-12-06", status: "paused" },
   ];
+  const first = Date.parse("2026-12-06T19:52:00Z");
+  const second = Date.parse("2026-12-13T22:22:00Z");
   const doses = [
     { taken_at: "2026-11-30T16:00:00Z", compound: "tirzepatide", dose_mg: 3 },
-    { taken_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { taken_at: "2026-12-06T19:52:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { taken_at: "2026-12-13T22:22:00Z", compound: "retatrutide", dose_mg: 2.6 },
   ];
   const dec7 = Date.parse("2026-12-07T16:00:00Z");
   const dec14 = Date.parse("2026-12-14T16:00:00Z");
-  assert.equal(levelMg(doses, protocol, "retatrutide", dec7), null);
+  assert.equal(levelMg(doses, protocol, "retatrutide", first - 3600000), null);
+  assert.equal(levelMg(doses, protocol, "retatrutide", dec7), 1.4 * 0.5 ** ((dec7 - first) / 3600000 / 144));
   assert.ok(levelMg(doses, protocol, "tirzepatide", dec7) > 1);
-  assert.equal(levelMg(doses, protocol, "retatrutide", dec14), 1.4 * 0.5 ** (24 / 144));
+  const both = 1.4 * 0.5 ** ((dec14 - first) / 3600000 / 144) + 2.6 * 0.5 ** ((dec14 - second) / 3600000 / 144);
+  assert.equal(levelMg(doses, protocol, "retatrutide", dec14), both);
   const blank = [{ taken_at: "2026-12-01T16:00:00Z", compound: "", dose_mg: 2 }];
   assert.equal(levelMg(blank, protocol, "tirzepatide", Date.parse("2026-12-01T16:00:00Z")), 2);
 });
 
-test("the next dose skips a past plan row once a later shot was logged", () => {
+test("the countdown reads the next open plan row instead of repeating the first dose", () => {
   const now = new Date("2026-12-14T22:00:00Z");
-  const doses = [{ taken_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 1.4 }];
+  const doses = [
+    { taken_at: "2026-12-06T19:52:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { taken_at: "2026-12-13T22:22:00Z", compound: "retatrutide", dose_mg: 2.6 },
+  ];
   const plan = [
     { planned_on: "2026-12-06", scheduled_at: "2026-12-06T16:00:00Z", compound: "retatrutide", dose_mg: 2.5 },
-    { planned_on: "2026-12-13", scheduled_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 1.4 },
-    { planned_on: "2026-12-20", scheduled_at: "2026-12-20T16:00:00Z", compound: "retatrutide", dose_mg: 1.4 },
+    { planned_on: "2026-12-13", scheduled_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 2.5 },
+    { planned_on: "2026-12-21", scheduled_at: "2026-12-21T16:00:00Z", compound: "retatrutide", dose_mg: 2.5 },
   ];
   const countdown = doseCountdown(doses, plan, DEFAULT_TIME_ZONE, now);
-  assert.equal(countdown.next.day, "2026-12-20");
-  assert.equal(countdown.next.dose_mg, 1.4);
-  assert.equal(countdown.stale.map((row) => row.day).join(","), "2026-12-06");
-  assert.ok(countdown.hours > 24 * 5 && countdown.hours < 24 * 6);
+  assert.equal(countdown.next.day, "2026-12-21");
+  assert.equal(countdown.next.dose_mg, 2.5);
+  assert.deepEqual(countdown.stale, []);
+  assert.ok(Math.abs(countdown.hours - (Date.parse("2026-12-21T16:00:00Z") - now.getTime()) / 3600000) < 1e-9);
   assert.equal(localInstant("2026-12-14", 10, 0), Date.parse("2026-12-14T16:00:00Z"));
 });
 

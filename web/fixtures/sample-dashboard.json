@@ -1096,13 +1096,23 @@
     },
     {
       "id": "d5",
-      "taken_at": "2026-12-13T16:00:00Z",
+      "taken_at": "2026-12-06T19:52:00Z",
       "compound": "retatrutide",
       "dose_mg": 1.4,
       "units": 14,
       "site": "Love R",
       "skipped": false,
       "notes": "First retatrutide dose"
+    },
+    {
+      "id": "d6",
+      "taken_at": "2026-12-13T22:22:00Z",
+      "compound": "retatrutide",
+      "dose_mg": 2.6,
+      "units": 26,
+      "site": "Abd LR",
+      "skipped": false,
+      "notes": "Second retatrutide dose"
     }
   ],
   "daily_totals": [
@@ -1568,13 +1578,13 @@
       "id": "p2",
       "compound": "retatrutide",
       "display_name": "Retatrutide",
-      "typical_dose_mg": 1.4,
-      "units": 14,
+      "typical_dose_mg": 2.5,
+      "units": 25,
       "frequency": "weekly",
       "status": "paused",
       "half_life_hours": 144,
       "started_on": "2026-12-06",
-      "notes": "Sheet date. The first logged dose is later."
+      "notes": "First logged dose matches this date."
     }
   ],
   "dose_plan": [
@@ -1596,35 +1606,25 @@
       "dose_mg": 2.5,
       "units": 25,
       "vial_draw": "Reta vial",
-      "notes": "Sheet date"
+      "notes": null
     },
     {
       "planned_on": "2026-12-13",
       "scheduled_at": "2026-12-13T16:00:00Z",
       "week": 2,
       "compound": "retatrutide",
-      "dose_mg": 1.4,
-      "units": 14,
+      "dose_mg": 2.5,
+      "units": 25,
       "vial_draw": "Reta vial",
       "notes": null
     },
     {
-      "planned_on": "2026-12-20",
-      "scheduled_at": "2026-12-20T16:00:00Z",
+      "planned_on": "2026-12-21",
+      "scheduled_at": "2026-12-21T16:00:00Z",
       "week": 3,
       "compound": "retatrutide",
-      "dose_mg": 1.4,
-      "units": 14,
-      "vial_draw": "Reta vial",
-      "notes": null
-    },
-    {
-      "planned_on": "2026-12-27",
-      "scheduled_at": "2026-12-27T16:00:00Z",
-      "week": 4,
-      "compound": "retatrutide",
-      "dose_mg": 1.4,
-      "units": 14,
+      "dose_mg": 2.5,
+      "units": 25,
       "vial_draw": "Reta vial",
       "notes": null
     }
@@ -1634,7 +1634,7 @@
       "id": "v1",
       "compound": "retatrutide",
       "total_mg": 10,
-      "remaining_mg": 8.6,
+      "remaining_mg": 6.0,
       "concentration_mg_per_ml": 10,
       "label": "Sample vial"
     }
