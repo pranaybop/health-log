@@ -259,7 +259,18 @@ body:has(.day-drawer:not(.hidden),.lightbox:not(.hidden)) { overflow: hidden; }
   .relationship-plot { grid-column: 2; grid-row: 1 / 5; align-self: center; margin: 0; }
   .dive-support { grid-template-columns: minmax(0,1fr); }
 }
+#demo-btn { margin-top: 18px; }
+.meter { height: 8px; margin: 10px 0 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--chart-cyan); }
+.meter.over > span { background: var(--chart-rose); }
+.nudge { margin: 8px 0 0; }
+.nudge.quiet { color: var(--muted); }
+.stall-flat { color: var(--chart-amber); }
+.stall-losing { color: var(--chart-periwinkle); }
+.stall-gaining { color: var(--chart-rose); }
+.stall-unknown { color: var(--muted); }
 @media (max-width: 660px) {
+  .seg-btn { min-height: 40px; }
   .dive-head { gap: 8px; padding-block: 13px; }
   .dive-head h2 { font-size: 18px; }
   .dive-head .seg-group { gap: 0; }

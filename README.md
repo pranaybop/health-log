@@ -10,7 +10,7 @@ A GLP-1 and health tracker built on top of the private `log` schema in Supabase 
 
 Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`, `tests/web/`, `ml/test_pipeline.py`).
 
-Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement.
+Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement. The iPhone app and the web dashboard count the retatrutide switch from the first logged retatrutide dose, then from `profile.settings.switchOn`. A paused protocol `started_on` (seeded as 2026-12-06) is the old sheet date, not the switch, once a dose exists.
 
 Calorie and protein targets come from active `log.goals` rows (`kind` `calories` / `protein`, set with `goal_set`).
 

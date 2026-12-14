@@ -14,6 +14,18 @@ import {
   chartDayPositions,
   snapshotTime,
   readAccountSession,
+  glp1Switch,
+  protocolSwitch,
+  levelMg,
+  doseCountdown,
+  fastStatus,
+  todayNutrition,
+  timedWeightTrend,
+  stallReport,
+  loggingGaps,
+  sleepRecovery,
+  localInstant,
+  FAST_CAP_HOURS,
 } from "../../web/dashboard-data.js";
 
 test("sign-in and rotation consume the nested account session", () => {
@@ -175,6 +187,146 @@ test("forecast is dated from the input date and expires on the following local d
   assert.deepEqual(forecastWindow("2026-12-31", "2027-01-02"), { day: "2027-01-01", state: "expired" });
   assert.deepEqual(forecastWindow("2026-12-31", "2026-12-29"), { day: "2027-01-01", state: "unavailable" });
   assert.deepEqual(forecastWindow("2026-02-31", "2027-01-02"), { day: null, state: "unavailable" });
+});
+
+test("the retatrutide switch is the first logged dose, not the Dec 6 plan", () => {
+  const protocol = [{ compound: "retatrutide", status: "paused", started_on: "2026-12-06", half_life_hours: 144 }];
+  const doses = [
+    { taken_at: "2026-11-30T16:00:00Z", compound: "tirzepatide", dose_mg: 3 },
+    { taken_at: "2026-12-13T16:30:00Z", compound: "retatrutide", dose_mg: 2.6 },
+  ];
+  const settings = { switch_on: "2026-12-06", switch_compound: "retatrutide" };
+  const switched = glp1Switch(doses, protocol, settings);
+  assert.equal(switched.source, "dose");
+  assert.equal(switched.day, "2026-12-13");
+  assert.equal(switched.mg, 2.6);
+  assert.equal(protocolSwitch(protocol).day, "2026-12-06");
+  assert.equal(glp1Switch([], protocol, settings).source, "settings");
+  assert.equal(glp1Switch([], protocol, null), null);
+});
+
+test("drug levels stay on their own half-life and ignore an unlogged plan date", () => {
+  const protocol = [
+    { compound: "tirzepatide", half_life_hours: 120, started_on: "2026-11-02" },
+    { compound: "retatrutide", half_life_hours: 144, started_on: "2026-12-06", status: "paused" },
+  ];
+  const doses = [
+    { taken_at: "2026-11-30T16:00:00Z", compound: "tirzepatide", dose_mg: 3 },
+    { taken_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 2.6 },
+  ];
+  const dec7 = Date.parse("2026-12-07T16:00:00Z");
+  const dec14 = Date.parse("2026-12-14T16:00:00Z");
+  assert.equal(levelMg(doses, protocol, "retatrutide", dec7), null);
+  assert.ok(levelMg(doses, protocol, "tirzepatide", dec7) > 1);
+  assert.equal(levelMg(doses, protocol, "retatrutide", dec14), 2.6 * 0.5 ** (24 / 144));
+  const blank = [{ taken_at: "2026-12-01T16:00:00Z", compound: "", dose_mg: 2 }];
+  assert.equal(levelMg(blank, protocol, "tirzepatide", Date.parse("2026-12-01T16:00:00Z")), 2);
+});
+
+test("the next dose skips a past plan row once a later shot was logged", () => {
+  const now = new Date("2026-12-14T22:00:00Z");
+  const doses = [{ taken_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 2.6 }];
+  const plan = [
+    { planned_on: "2026-12-06", scheduled_at: "2026-12-06T16:00:00Z", compound: "retatrutide", dose_mg: 2.5 },
+    { planned_on: "2026-12-13", scheduled_at: "2026-12-13T16:00:00Z", compound: "retatrutide", dose_mg: 2.6 },
+    { planned_on: "2026-12-20", scheduled_at: "2026-12-20T16:00:00Z", compound: "retatrutide", dose_mg: 2.6 },
+  ];
+  const countdown = doseCountdown(doses, plan, DEFAULT_TIME_ZONE, now);
+  assert.equal(countdown.next.day, "2026-12-20");
+  assert.equal(countdown.stale.map((row) => row.day).join(","), "2026-12-06");
+  assert.ok(countdown.hours > 24 * 5 && countdown.hours < 24 * 6);
+  assert.equal(localInstant("2026-12-14", 10, 0), Date.parse("2026-12-14T16:00:00Z"));
+});
+
+test("a fast past 14 hours is over the cap and protein left uses today's total", () => {
+  const now = new Date("2026-12-14T22:00:00Z");
+  const meals = [
+    { eaten_at: "2026-12-14T02:00:00Z", item: "Late snack", calories: 400, protein_g: 20 },
+    { eaten_at: "2026-12-14T14:15:00Z", item: "Breakfast", calories: 520, protein_g: 35 },
+  ];
+  const fast = fastStatus(meals, DEFAULT_TIME_ZONE, now);
+  assert.equal(fast.capHours, FAST_CAP_HOURS);
+  assert.equal(fast.over, false);
+  assert.ok(Math.abs(fast.hours - 7.75) < 1e-9);
+  const over = fastStatus([{ eaten_at: "2026-12-14T02:00:00Z" }], DEFAULT_TIME_ZONE, now);
+  assert.equal(over.over, true);
+  const board = todayNutrition(
+    [{ date: "2026-12-14", calories: 520, protein_g: 35 }],
+    meals,
+    { calories: 2000, protein: 140 },
+    "2026-12-14"
+  );
+  assert.equal(board.proteinLeft, 105);
+  assert.equal(board.calorieLeft, 1480);
+  const fromMeals = todayNutrition([], meals, { calories: 2000, protein: 140 }, "2026-12-14");
+  // 02:00Z is still Dec 13 in Chicago, so only breakfast counts for the 14th.
+  assert.equal(fromMeals.protein, 35);
+  assert.equal(fromMeals.calories, 520);
+});
+
+test("a flat stretch after a low is a stall, and the trend does not depend on the window", () => {
+  const weights = [
+    ["2026-11-16T15:00:00Z", 264],
+    ["2026-11-20T15:00:00Z", 261],
+    ["2026-11-24T15:00:00Z", 257.3],
+    ["2026-11-27T15:00:00Z", 257.8],
+    ["2026-12-01T15:00:00Z", 258.0],
+    ["2026-12-05T15:00:00Z", 258.2],
+    ["2026-12-10T15:00:00Z", 258.1],
+    ["2026-12-14T15:00:00Z", 258.0],
+  ].map(([measured_at, weight_lb]) => ({ measured_at, weight_lb }));
+  const now = new Date("2026-12-14T22:00:00Z");
+  const full = timedWeightTrend(weights);
+  const recent = stallReport(weights, DEFAULT_TIME_ZONE, 14, now);
+  const month = stallReport(weights, DEFAULT_TIME_ZONE, 28, now);
+  assert.equal(recent.ready, true);
+  assert.equal(recent.verdict, "flat");
+  assert.ok(Math.abs(recent.pctPerWeek) < 0.25);
+  assert.equal(recent.lowLb, 257.8);
+  assert.equal(month.verdict, "losing");
+  assert.equal(month.lowDay, "2026-11-24");
+  assert.equal(full.find((point) => point.day === "2026-12-05").trend, recent.points.find((point) => point.day === "2026-12-05").trend);
+  const thin = stallReport(weights.slice(0, 2), DEFAULT_TIME_ZONE, 14, now);
+  assert.equal(thin.ready, false);
+});
+
+test("meal and weigh-in gaps ignore today and count earlier empty days", () => {
+  const now = new Date("2026-12-14T22:00:00Z");
+  const meals = [
+    { eaten_at: "2026-12-01T15:00:00Z" },
+    { eaten_at: "2026-12-14T14:00:00Z" },
+  ];
+  const weights = [
+    { measured_at: "2026-12-10T15:00:00Z", weight_lb: 258 },
+    { measured_at: "2026-12-14T15:00:00Z", weight_lb: 258 },
+  ];
+  const gaps = loggingGaps(meals, weights, DEFAULT_TIME_ZONE, now, 7);
+  assert.equal(gaps.todayLogged, true);
+  assert.equal(gaps.weighedToday, true);
+  assert.equal(gaps.weighGapDays, 0);
+  assert.ok(gaps.missingMealDays.includes("2026-12-12"));
+  assert.equal(gaps.missingMealDays.includes("2026-12-14"), false);
+  assert.ok(gaps.missingWeighDays.includes("2026-12-11"));
+  assert.equal(gaps.missingWeighDays.includes("2026-12-10"), false);
+});
+
+test("sleep recovery flags a short, late, irregular fortnight when the metrics are there", () => {
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"];
+  const hours = [5.8, 6.1, 5.4, 6.4, 5.9, 6.2, 6.0];
+  const bedtimes = [22.1, 1.8, 23.0, 3.2, 0.4, 2.6, 23.5];
+  const daily = days.map((day, i) => ({ day, sleep_hours: hours[i], resting_hr: 64 + i, hrv_ms: 48 - i }));
+  const health = { sleep_bedtime_hour: days.map((day, i) => [day, bedtimes[i]]) };
+  const sleep = sleepRecovery(daily, health, DEFAULT_TIME_ZONE, new Date("2026-12-08T18:00:00Z"));
+  assert.equal(sleep.nights, 7);
+  assert.equal(sleep.short, true);
+  assert.equal(sleep.late, true);
+  assert.equal(sleep.irregular, true);
+  assert.equal(sleep.lastNight.day, "2026-12-07");
+  assert.equal(sleep.rhr.value, 70);
+  assert.ok(sleep.hrv.median > 0);
+  const quiet = sleepRecovery([], {}, DEFAULT_TIME_ZONE, new Date("2026-12-08T18:00:00Z"));
+  assert.equal(quiet.avgSleep, null);
+  assert.equal(quiet.late, false);
 });
 
 test("sparse chart points are spaced by elapsed calendar days", () => {

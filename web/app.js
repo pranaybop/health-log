@@ -10,7 +10,18 @@ import {
   chartDayPositions,
   snapshotTime,
   readAccountSession,
-} from "./dashboard-data.js?v=review-1";
+  glp1Switch,
+  protocolSwitch,
+  levelMg,
+  doseCountdown,
+  fastStatus,
+  todayNutrition,
+  stallReport,
+  loggingGaps,
+  sleepRecovery,
+  localInstant,
+  FAST_CAP_HOURS,
+} from "./dashboard-data.js?v=personal-1";
 
 (() => {
   const SUPABASE_FUNCTIONS = "https://qnbshmenmurdaogslmrj.supabase.co/functions/v1";
@@ -35,6 +46,8 @@ import {
     compareA: "weight",
     compareB: "glp1",
     compareRange: 90,
+    stallRange: 14,
+    demo: false,
     // Day Inspector
     drawerDay: null,
   };
@@ -44,6 +57,7 @@ import {
   let chartSeq = 0;
 
   const $ = (id) => document.getElementById(id);
+  const nowDate = () => (state.demo && state.dashboard?.as_of ? new Date(state.dashboard.as_of) : new Date());
   const esc = (s) =>
     String(s ?? "")
       .replace(/&/g, "&amp;")
@@ -127,9 +141,27 @@ import {
     return null;
   }
 
+  const PAYLOAD_KEY = "health_log_web_payload_v1";
+
+  function rememberPayload(data) {
+    if (state.demo || !data) return;
+    try { sessionStorage.setItem(PAYLOAD_KEY, JSON.stringify(data)); } catch { /* full storage */ }
+  }
+
+  function rememberedPayload() {
+    try {
+      const raw = sessionStorage.getItem(PAYLOAD_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function clearSession() {
     sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(PAYLOAD_KEY);
     localStorage.removeItem(STORAGE_KEY);
+    state.demo = false;
     state.auth = null;
     state.dashboard = null;
     state.dashboardEtag = null;
@@ -291,7 +323,7 @@ import {
 
   function computeAdaptiveMetrics(d) {
     const g = getGoals(d);
-    const todayKey = localDayKey(new Date(), g.tz);
+    const todayKey = localDayKey(nowDate(), g.tz);
     const totals = d.daily_totals || [];
     const weights = d.weights || [];
 
@@ -393,7 +425,7 @@ import {
   // Interactive SVG Charts (Line, Dual-Axis, Bar)
   const compactCharts = window.matchMedia("(max-width: 660px)");
 
-  function buildLineChart({ series, labels, height = 230, refLines = [], yUnit = "", dualAxis = false, comparison = false }) {
+  function buildLineChart({ series, labels, height = 230, refLines = [], markers = [], yUnit = "", yFloor = null, dualAxis = false, comparison = false }) {
     const width = compactCharts.matches ? 350 : 680;
     const pad = { top: 18, right: dualAxis ? 48 : 16, bottom: 28, left: 48 };
     const innerW = width - pad.left - pad.right;
@@ -408,13 +440,19 @@ import {
       let hi = Math.max(...vals);
       if (lo === hi) { lo -= 1; hi += 1; }
       else { const m = (hi - lo) * 0.1; lo -= m; hi += m; }
+      if (yFloor != null && lo < yFloor) lo = yFloor;
+      if (!(hi > lo)) hi = lo + 1;
       return [lo, hi];
     };
 
     const leftSeries = dualAxis ? series.filter((s) => s.axis !== "right") : series;
     const rightSeries = dualAxis ? series.filter((s) => s.axis === "right") : [];
 
-    const leftVals = leftSeries.flatMap((s) => s.values).concat(refLines.map((r) => r.value));
+    const seriesVals = leftSeries.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
+    const dataLo = seriesVals.length ? Math.min(...seriesVals) : 0;
+    const dataHi = seriesVals.length ? Math.max(...seriesVals) : 1;
+    const nearPad = Math.max(2, (dataHi - dataLo) * 0.2);
+    const leftVals = seriesVals.concat(refLines.filter((r) => Number.isFinite(r.value) && r.value >= dataLo - nearPad && r.value <= dataHi + nearPad).map((r) => r.value));
     const rightVals = rightSeries.flatMap((s) => s.values);
     if (!series.some((s) => s.values.some(Number.isFinite))) {
       return `<div class="empty-state">Not enough data points for this range yet.</div>`;
@@ -449,9 +487,19 @@ import {
     for (const r of refLines) {
       if (r.value === null || !Number.isFinite(r.value)) continue;
       const y = yAtL(r.value);
+      if (y < pad.top || y > pad.top + innerH) continue;
       refSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${r.color || "var(--chart-periwinkle)"}" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.85"/>`;
       if (r.label) {
         refSvg += `<text x="${width - pad.right - 4}" y="${(y - 5).toFixed(1)}" text-anchor="end" fill="${r.color || "var(--chart-periwinkle)"}" font-size="11">${esc(r.label)}</text>`;
+      }
+    }
+    for (const marker of markers) {
+      const index = labels.indexOf(marker.day);
+      if (index < 0) continue;
+      const x = xAt(index);
+      refSvg += `<line x1="${x.toFixed(1)}" y1="${pad.top}" x2="${x.toFixed(1)}" y2="${(pad.top + innerH).toFixed(1)}" stroke="${marker.color || "var(--chart-sand)"}" stroke-width="1.2" stroke-dasharray="2 3"/>`;
+      if (marker.label) {
+        refSvg += `<text x="${(x + 4).toFixed(1)}" y="${(pad.top + 12).toFixed(1)}" fill="${marker.color || "var(--chart-sand)"}" font-size="11">${esc(marker.label)}</text>`;
       }
     }
 
@@ -483,7 +531,8 @@ import {
           const bottom = pad.top + innerH;
           seriesSvg += `<path d="${path} L${pts[pts.length - 1][0]},${bottom} L${pts[0][0]},${bottom} Z" fill="url(#${gradId})"/>`;
         }
-        seriesSvg += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" ${comparison && s.axis === "right" ? 'stroke-dasharray="5 4"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`;
+        const dashed = s.dashed || (comparison && s.axis === "right");
+        seriesSvg += `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.3}" ${dashed ? 'stroke-dasharray="5 4"' : ""} stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     });
 
@@ -870,7 +919,7 @@ import {
 
   function buildDailySeriesMap(d, daysCount) {
     const g = getGoals(d);
-    const todayKey = localDayKey(new Date(), g.tz);
+    const todayKey = localDayKey(nowDate(), g.tz);
     const labels = [];
     for (let i = daysCount - 1; i >= 0; i--) labels.push(shiftDay(todayKey, -i));
 
@@ -990,10 +1039,154 @@ import {
     </section>`;
   }
 
+  function compoundName(compound) {
+    const key = String(compound || "").trim().toLowerCase();
+    if (key === "tirzepatide") return "Tirzepatide";
+    if (key === "retatrutide") return "Retatrutide";
+    if (key === "semaglutide") return "Semaglutide";
+    return key ? key.charAt(0).toUpperCase() + key.slice(1) : "Tirzepatide";
+  }
+
+  function formatSpan(hours) {
+    if (hours == null || !Number.isFinite(hours)) return "—";
+    const totalMin = Math.round(Math.abs(hours) * 60);
+    const days = Math.floor(totalMin / 1440);
+    const hrs = Math.floor(totalMin / 60) % 24;
+    const mins = totalMin % 60;
+    if (days) return `${days}d ${hrs}h`;
+    if (hrs) return `${hrs} h ${mins} m`;
+    return `${mins} min`;
+  }
+
+  function meterBar(value, max, over) {
+    const pct = max > 0 ? Math.max(0, Math.min(1, (Number(value) || 0) / max)) : 0;
+    return `<div class="meter${over ? " over" : ""}" role="meter" aria-valuemin="0" aria-valuemax="${esc(max)}" aria-valuenow="${Math.round(Number(value) || 0)}"><span style="width:${(pct * 100).toFixed(1)}%"></span></div>`;
+  }
+
+  function leftLine(left, unit) {
+    if (left == null) return "";
+    return left >= 0 ? `${fmt(Math.abs(left))} ${unit} left` : `${fmt(Math.abs(left))} ${unit} over`;
+  }
+
+  function fastCopy(fast) {
+    if (fast.hours == null) return { value: "—", note: "Log a meal to start the fast timer.", over: false, meter: 0 };
+    const note = fast.over
+      ? `${formatSpan(fast.hours - fast.capHours)} past the ${fmt(fast.capHours)} h cap`
+      : `${formatSpan(fast.capHours - fast.hours)} left under the ${fmt(fast.capHours)} h cap`;
+    const since = fast.last?.item ? ` · since ${fast.last.item}` : "";
+    return { value: formatSpan(fast.hours), note: note + since, over: fast.over, meter: fast.hours };
+  }
+
+  function doseCopy(countdown) {
+    if (!countdown.next) {
+      return { value: "—", note: "No upcoming dose on the plan." };
+    }
+    const name = compoundName(countdown.next.compound);
+    const when = formatShortDate(countdown.next.day);
+    const amount = `${fmt(countdown.next.dose_mg, 2)} mg`;
+    const lead = countdown.hours < 0 ? `${formatSpan(countdown.hours)} overdue` : `in ${formatSpan(countdown.hours)}`;
+    return { value: lead, note: `${name} ${amount} · ${when}` };
+  }
+
+  function stallCopy(report) {
+    if (!report.ready) return report.reason || "Not enough weigh-ins in this range.";
+    const rate = `${report.weeklyLb > 0 ? "+" : ""}${fmt(report.weeklyLb, 2)} lb/week`;
+    const pct = `${report.pctPerWeek > 0 ? "+" : ""}${fmt(report.pctPerWeek, 2)}% of body weight`;
+    const low = `Low ${fmt(report.lowLb, 1)} lb on ${formatShortDate(report.lowDay)}`;
+    if (report.verdict === "losing") return `Losing ${rate} (${pct}). ${low}.`;
+    if (report.verdict === "gaining") return `Up ${rate} (${pct}). ${low}.`;
+    return `Flat. ${rate} (${pct}), inside ±${fmt(0.25, 2)}% per week. ${low}.`;
+  }
+
+  function renderStallCard(report, range) {
+    const ranges = [[14, "14D"], [28, "28D"], [60, "60D"], [90, "90D"]];
+    const label = report.verdict === "losing" ? "Losing" : report.verdict === "gaining" ? "Gaining" : report.verdict === "flat" ? "Flat" : "Not enough data";
+    return `<section class="card" aria-labelledby="stall-title">
+      <div class="card-header">
+        <h2 id="stall-title" class="card-title">Weight rate</h2>
+        <div class="seg-group" role="group" aria-label="Stall window">
+          ${ranges.map(([days, text]) => `<button type="button" class="seg-btn ${range === days ? "active" : ""}" aria-pressed="${range === days}" data-stall-range="${days}">${text}</button>`).join("")}
+        </div>
+      </div>
+      <div class="kpi-value stall-${esc(report.verdict)}">${esc(label)}</div>
+      <p class="kpi-sub">${esc(stallCopy(report))}</p>
+      ${report.ready ? `<p class="kpi-sub">7-day trend ${fmt(report.trend, 1)} lb · scale ${fmt(report.scale, 1)} lb · ${fmt(report.weighIns)} weigh-ins from ${esc(formatShortDate(report.anchorDay))} to ${esc(formatShortDate(report.lastDay))}.</p>` : ""}
+    </section>`;
+  }
+
+  function renderGapCard(gaps) {
+    const mealCount = gaps.missingMealDays.length;
+    const weighCount = gaps.missingWeighDays.length;
+    const mealList = gaps.missingMealDays.slice(-5).map((day) => formatShortDate(day)).join(", ");
+    const weighList = gaps.missingWeighDays.slice(-5).map((day) => formatShortDate(day)).join(", ");
+    const weighNote = gaps.weighGapDays > 1 && gaps.lastWeigh
+      ? `Last weigh-in was ${formatShortDate(gaps.lastWeigh.day)} (${gaps.weighGapDays} days ago).`
+      : gaps.weighedToday ? "Weighed in today." : "No weigh-in yet today.";
+    return `<section class="card" aria-labelledby="gaps-title">
+      <h2 id="gaps-title" class="card-title">Logging gaps</h2>
+      <p class="nudge${mealCount ? "" : " quiet"}"><strong>${mealCount ? `${mealCount} day${mealCount === 1 ? "" : "s"} with no meals` : "Meals logged every day"}</strong> in the last ${gaps.lookback - 1} full days${mealList ? `: ${esc(mealList)}` : "."}</p>
+      <p class="nudge${weighCount ? "" : " quiet"}"><strong>${weighCount ? `${weighCount} day${weighCount === 1 ? "" : "s"} without a weigh-in` : "Weigh-ins are filled in"}</strong>${weighList ? `: ${esc(weighList)}. ` : ". "}${esc(weighNote)}</p>
+      ${gaps.todayLogged ? "" : `<p class="nudge">Nothing logged for today yet.</p>`}
+    </section>`;
+  }
+
+  function clockHour(hour) {
+    if (hour == null || !Number.isFinite(hour)) return "—";
+    const h = ((Math.floor(hour) % 24) + 24) % 24;
+    const m = Math.round((hour - Math.floor(hour)) * 60) % 60;
+    const suffix = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 || 12;
+    return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+  }
+
+  function renderSleepCard(sleep) {
+    if (!sleep.nights && !sleep.rhr && !sleep.hrv) return "";
+    const bits = [];
+    if (sleep.short) bits.push(`Averaging ${fmt(sleep.avgSleep, 1)} h, under 6.5 h.`);
+    else if (sleep.avgSleep != null) bits.push(`Averaging ${fmt(sleep.avgSleep, 1)} h across ${sleep.nights} night${sleep.nights === 1 ? "" : "s"}.`);
+    if (sleep.bedtimeNights >= 4) {
+      const habit = sleep.late ? "Late" : "Bedtime";
+      const spread = sleep.bedtimeSpread != null ? `, spread ${fmt(sleep.bedtimeSpread, 1)} h` : "";
+      bits.push(`${habit} around ${clockHour(sleep.bedtimeMeanHour)}${spread}${sleep.irregular ? " — irregular." : "."}`);
+    } else if (sleep.nights) {
+      bits.push("Bedtime is not in the synced metrics, so this cannot tell whether nights run late.");
+    }
+    return `<section class="card" aria-labelledby="sleep-title">
+      <div class="card-header"><h2 id="sleep-title" class="card-title">Sleep and recovery</h2>
+        ${sleep.lastNight ? `<span class="pill violet">${esc(formatShortDate(sleep.lastNight.day))} · ${fmt(sleep.lastNight.hours, 1)} h</span>` : ""}
+      </div>
+      <p>${bits.map(esc).join(" ")}</p>
+      <div class="metric-chip-grid">
+        ${sleep.rhr ? `<div class="metric-chip"><div class="metric-chip-label">Resting HR</div><div class="metric-chip-val">${fmt(sleep.rhr.value)}<span class="metric-chip-sub"> bpm</span></div><div class="metric-chip-sub">14-day median ${fmt(sleep.rhr.median)} · ${esc(formatShortDate(sleep.rhr.day))}</div></div>` : ""}
+        ${sleep.hrv ? `<div class="metric-chip"><div class="metric-chip-label">HRV</div><div class="metric-chip-val">${fmt(sleep.hrv.value)}<span class="metric-chip-sub"> ms</span></div><div class="metric-chip-sub">14-day median ${fmt(sleep.hrv.median)} · ${esc(formatShortDate(sleep.hrv.day))}</div></div>` : ""}
+      </div>
+    </section>`;
+  }
+
+  function renderFastDose(fast, countdown, staleNote) {
+    const fastText = fastCopy(fast);
+    const doseText = doseCopy(countdown);
+    return `<div class="grid grid-2">
+      <section class="card" id="fast-card" aria-labelledby="fast-title">
+        <h2 id="fast-title" class="card-title">Fast</h2>
+        <div class="kpi-value" id="fast-readout">${esc(fastText.value)}</div>
+        <div id="fast-meter">${meterBar(fastText.meter, FAST_CAP_HOURS, fastText.over)}</div>
+        <p class="kpi-sub" id="fast-note">${esc(fastText.note)}</p>
+      </section>
+      <section class="card" aria-labelledby="dose-title">
+        <h2 id="dose-title" class="card-title">Next dose</h2>
+        <div class="kpi-value">${esc(doseText.value)}</div>
+        <p class="kpi-sub">${esc(doseText.note)}</p>
+        ${staleNote ? `<p class="kpi-sub">${esc(staleNote)}</p>` : ""}
+      </section>
+    </div>`;
+  }
+
   // View Renderers
   function renderOverview(d) {
     const g = getGoals(d);
-    const todayKey = localDayKey(new Date(), g.tz);
+    const clock = nowDate();
+    const todayKey = localDayKey(clock, g.tz);
     const weights = d.weights || [];
     const latestW = weights[weights.length - 1];
     const currentWeight = num(latestW?.weight_lb);
@@ -1001,9 +1194,11 @@ import {
     const totalToLose = g.startWeight !== null && g.weight !== null ? g.startWeight - g.weight : 0;
     const pctGoal = lostLb !== null && totalToLose !== 0 ? Math.max(0, Math.min(100, (lostLb / totalToLose) * 100)) : null;
 
-    const todayTotals = (d.daily_totals || []).find((r) => String(r.date).slice(0, 10) === todayKey) || {};
-    const todayCal = num(todayTotals.calories);
-    const todayPro = num(todayTotals.protein_g);
+    const board = todayNutrition(d.daily_totals, d.meals, g, todayKey, g.tz);
+    const todayCal = board.calories;
+    const todayPro = board.protein;
+    const calorieNote = g.calories ? leftLine(board.calorieLeft, "kcal") || `Goal ${fmt(g.calories)} kcal` : "No calorie target";
+    const proteinNote = g.protein ? leftLine(board.proteinLeft, "g") || `Floor ${fmt(g.protein)} g` : "No protein target";
 
     const healthRows = d.daily_health || [];
     const latestSleep = healthRows.findLast((r) => num(r.sleep_hours) !== null);
@@ -1013,9 +1208,23 @@ import {
       num(latestSleep.resting_hr) !== null ? `RHR ${fmt(latestSleep.resting_hr)} bpm` : "",
     ].filter(Boolean).join(" · ") : "No sleep readings";
 
-    const estMg = estimateGlp1Mg(d.doses, d.protocol);
-
-    const nextPlan = (d.dose_plan || []).find((p) => String(p.planned_on).slice(0, 10) >= todayKey);
+    const switched = glp1Switch(d.doses, d.protocol, d.profile?.settings, g.tz);
+    const plannedStart = protocolSwitch(d.protocol);
+    const onReta = switched?.day && switched.day <= todayKey;
+    const activeMg = levelMg(d.doses, d.protocol, onReta ? "retatrutide" : "tirzepatide", clock.getTime());
+    const otherMg = levelMg(d.doses, d.protocol, onReta ? "tirzepatide" : "retatrutide", clock.getTime());
+    const countdown = doseCountdown(d.doses, d.dose_plan, g.tz, clock);
+    const fast = fastStatus(d.meals, g.tz, clock);
+    const levelNote = [
+      onReta ? "Retatrutide" : "Tirzepatide",
+      otherMg != null ? `${onReta ? "Tirzepatide" : "Retatrutide"} still ${fmt(otherMg, 2)} mg` : "",
+      switched ? `switch ${formatShortDate(switched.day)}` : "",
+    ].filter(Boolean).join(" · ");
+    const staleNote = countdown.stale.length
+      ? `${countdown.stale.map((row) => `${compoundName(row.compound)} ${formatShortDate(row.day)}`).join(", ")} is still on the sheet and was not logged.`
+      : (plannedStart && switched && plannedStart.day !== switched.day
+        ? `The protocol row still says ${formatShortDate(plannedStart.day)}. The switch date is the first logged dose.`
+        : "");
 
     const whoopHr = latestMetric(d.health_metrics, "whoop_hr_bpm");
     const whoopHrv = latestMetric(d.health_metrics, "whoop_hrv_rmssd_ms");
@@ -1035,18 +1244,23 @@ import {
       <div class="stack">
         <div class="stats">
           ${statCard("nutrition", "Calories today", fmt(todayCal), "kcal",
-            g.calories ? `Goal ${fmt(g.calories)} kcal` : "No calorie target",
+            calorieNote,
             buildRingSVG(g.calories ? todayCal / g.calories : 0, g.calories && todayCal > g.calories ? "var(--chart-amber)" : "var(--chart-blue)"))}
           ${statCard("nutrition", "Protein today", fmt(todayPro), "g",
-            g.protein ? `Goal ${fmt(g.protein)} g` : "No protein target",
+            proteinNote,
             buildRingSVG(g.protein ? todayPro / g.protein : 0, "var(--chart-periwinkle)"))}
           ${statCard("health", "Latest sleep", fmt(latestSleep?.sleep_hours, 1), latestSleep ? "h" : "",
             sleepDetail,
             buildRingSVG((num(latestSleep?.sleep_hours) || 0) / 7.5, "var(--chart-violet)"))}
-          ${statCard("glp1", "Estimated GLP-1", fmt(estMg, 2), "mg",
-            nextPlan ? `Next dose ${esc(formatShortDate(nextPlan.planned_on))}` : "From logged doses",
+          ${statCard("glp1", onReta ? "Retatrutide now" : "Tirzepatide now", fmt(activeMg, 2), "mg",
+            levelNote,
             '<svg class="dose-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7Zm4-4 7 7"/></svg>')}
         </div>
+
+        ${renderFastDose(fast, countdown, staleNote)}
+        ${renderStallCard(stallReport(d.weights, g.tz, state.stallRange, clock), state.stallRange)}
+        ${renderGapCard(loggingGaps(d.meals, d.weights, g.tz, clock))}
+        ${renderSleepCard(sleepRecovery(d.daily_health, d.health_metrics, g.tz, clock))}
 
         <div class="grid grid-2">
           <div class="card">
@@ -1417,6 +1631,7 @@ import {
             refLines: [{ value: g.weight, label: `Goal ${fmt(g.weight)} lb`, color: "var(--chart-periwinkle)" }],
             yUnit: " lb",
           })}
+          <p class="kpi-sub">${esc(stallCopy(stallReport(weights, g.tz, state.weightRange, nowDate())))} The line above is a separate smoother. This rate uses a 7-day trend.</p>
         </div>
 
         <div class="grid grid-2">
@@ -1539,7 +1754,7 @@ import {
 
     const mealDays = Array.from(new Set((d.meals || []).map((m) => localDayKey(m.eaten_at, g.tz)).filter(Boolean))).sort().reverse();
     if (!state.selectedMealDay || !mealDays.includes(state.selectedMealDay)) {
-      state.selectedMealDay = mealDays[0] || localDayKey(new Date(), g.tz);
+      state.selectedMealDay = mealDays[0] || localDayKey(nowDate(), g.tz);
     }
 
     const { q, visibleMeals, daySum } = getVisibleMeals(d, g);
@@ -1635,16 +1850,41 @@ import {
 
   function renderGlp1(d) {
     const g = getGoals(d);
-    const todayKey = localDayKey(new Date(), g.tz);
+    const clock = nowDate();
+    const todayKey = localDayKey(clock, g.tz);
+    const switched = glp1Switch(d.doses, d.protocol, d.profile?.settings, g.tz);
+    const plannedStart = protocolSwitch(d.protocol);
+    const countdown = doseCountdown(d.doses, d.dose_plan, g.tz, clock);
+    const futureShots = countdown.upcoming.map((row) => ({
+      taken_at: row.scheduled_at || new Date(localInstant(row.day, 10, 0, g.tz)).toISOString(),
+      dose_mg: row.dose_mg,
+      compound: row.compound,
+    }));
     const curveLabels = [];
-    const curveVals = [];
+    const tirz = [];
+    const reta = [];
+    const tirzPlan = [];
+    const retaPlan = [];
     for (let offset = -28; offset <= 7; offset++) {
       const day = shiftDay(todayKey, offset);
+      const at = snapshotTime(day, g.tz);
       curveLabels.push(day);
-      curveVals.push(estimateGlp1Mg(d.doses, d.protocol, snapshotTime(day, g.tz)));
+      tirz.push(levelMg(d.doses, d.protocol, "tirzepatide", at));
+      reta.push(levelMg(d.doses, d.protocol, "retatrutide", at));
+      const planned = at > clock.getTime();
+      tirzPlan.push(planned ? levelMg(d.doses, d.protocol, "tirzepatide", at, futureShots) : null);
+      retaPlan.push(planned ? levelMg(d.doses, d.protocol, "retatrutide", at, futureShots) : null);
     }
+    const retaNow = levelMg(d.doses, d.protocol, "retatrutide", clock.getTime());
+    const tirzNow = levelMg(d.doses, d.protocol, "tirzepatide", clock.getTime());
+    const switchNote = switched
+      ? `Switch is the first logged retatrutide dose, ${formatShortDate(switched.day)} (${fmt(switched.mg, 2)} mg).`
+      : "No retatrutide dose is logged yet.";
+    const planNote = plannedStart && (!switched || plannedStart.day !== switched.day)
+      ? ` The protocol row still lists ${formatShortDate(plannedStart.day)} (${plannedStart.status || "planned"}).`
+      : "";
 
-    const upcomingPlan = (d.dose_plan || []).filter((p) => String(p.planned_on).slice(0, 10) >= todayKey).slice(0, 8);
+    const upcomingPlan = countdown.upcoming.slice(0, 8);
     const recentCheckins = [...(d.checkins || [])].reverse().slice(0, 16);
     const recentThoughts = [...(d.food_thoughts || [])].reverse().slice(0, 14);
     const recentEffects = [...(d.side_effects || [])].reverse().slice(0, 14);
@@ -1653,13 +1893,21 @@ import {
       <div class="stack">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Estimated active GLP-1</h2>
-            <span class="pill">28 days + 7-day projection · Now: ${fmt(estimateGlp1Mg(d.doses, d.protocol), 2)} mg</span>
+            <h2 class="card-title">Estimated drug level</h2>
+            <span class="pill">Tirz ${fmt(tirzNow, 2)} mg · Reta ${fmt(retaNow, 2)} mg</span>
           </div>
+          <p class="kpi-sub">${esc(switchNote + planNote)} Dashed lines assume the next open plan rows are taken. An unlogged past row is not treated as a dose.</p>
           ${buildLineChart({
             labels: curveLabels,
             height: 240,
-            series: [{ name: "Estimated active mg", values: curveVals, color: "var(--chart-sand)", fill: true, unit: " mg" }],
+            series: [
+              { name: "Tirzepatide", values: tirz, color: "var(--chart-blue)", fill: true, unit: " mg" },
+              { name: "Retatrutide", values: reta, color: "var(--chart-sand)", fill: true, unit: " mg" },
+              { name: "Tirzepatide if planned", values: tirzPlan, logged: tirz, color: "var(--chart-blue)", dashed: true, unit: " mg" },
+              { name: "Retatrutide if planned", values: retaPlan, logged: reta, color: "var(--chart-sand)", dashed: true, unit: " mg" },
+            ].filter((series) => series.values.some((value, index) => Number.isFinite(value) && (!series.dashed || value !== series.logged[index]))),
+            markers: switched ? [{ day: switched.day, label: "First reta dose" }] : [],
+            yFloor: 0,
             yUnit: " mg",
           })}
         </div>
@@ -1674,7 +1922,7 @@ import {
                   ${[...(d.doses || [])].reverse().map((dose) => `
                     <tr class="clickable-row" tabindex="0" data-inspect-day="${esc(localDayKey(dose.taken_at, g.tz))}">
                       <td>${esc(formatDateTime(dose.taken_at, g.tz))}</td>
-                      <td>${esc(dose.compound)}</td>
+                      <td>${esc(compoundName(dose.compound))}</td>
                       <td class="num"><strong>${doseAmountLabel(dose)}</strong></td>
                       <td class="muted">${esc(dose.skipped ? "—" : dose.site || "—")}</td>
                     </tr>
@@ -1693,7 +1941,7 @@ import {
                   ${upcomingPlan.map((p) => `
                     <tr>
                       <td>${esc(formatShortDate(p.planned_on))}</td>
-                      <td>${esc(p.compound)}</td>
+                      <td>${esc(compoundName(p.compound))}</td>
                       <td class="num"><strong>${fmt(p.dose_mg, 2)} mg</strong></td>
                       <td class="muted">${esc(p.vial_draw || (p.units ? `${p.units} u` : "—"))}</td>
                     </tr>
@@ -1926,7 +2174,7 @@ import {
     const g = getGoals(d);
     $("topbar-updated").textContent = d.as_of ? `Updated ${formatDateTime(d.as_of, g.tz)}` : "";
 
-    $("section-date").textContent = formatFullDate(localDayKey(new Date(), g.tz));
+    $("section-date").textContent = formatFullDate(localDayKey(nowDate(), g.tz));
     for (const view of document.querySelectorAll(".view")) view.replaceChildren();
     showView(state.activeView);
   }
@@ -1973,7 +2221,7 @@ import {
       btn.classList.toggle("active", btn.dataset.view === name);
       if (btn.dataset.view === name) {
         btn.setAttribute("aria-current", "page");
-        $("section-title").textContent = name === "overview" ? "Health overview" : btn.textContent;
+        $("section-title").textContent = name === "overview" ? "Today" : btn.textContent.trim();
       } else btn.removeAttribute("aria-current");
     });
     document.querySelectorAll(".view").forEach((sec) => {
@@ -1994,15 +2242,31 @@ import {
   function refreshForecastDate() {
     const card = $("recovery-forecast");
     if (!card || !state.dashboard) return;
-    const today = localDayKey(new Date(), state.dashboard.profile?.time_zone);
+    const today = localDayKey(nowDate(), state.dashboard.profile?.time_zone);
     if (card.dataset.forecastToday !== today) {
       card.outerHTML = recoveryForecast(state.dashboard.ml_prediction, today);
     }
   }
 
+  function paintFastClock() {
+    const readout = $("fast-readout");
+    if (!readout || !state.dashboard || state.demo) return;
+    const g = getGoals(state.dashboard);
+    const copy = fastCopy(fastStatus(state.dashboard.meals, g.tz, nowDate()));
+    readout.textContent = copy.value;
+    const note = $("fast-note");
+    if (note) note.textContent = copy.note;
+    const meter = $("fast-meter");
+    if (meter) meter.innerHTML = meterBar(copy.meter, FAST_CAP_HOURS, copy.over);
+  }
+
   window.setInterval(refreshForecastDate, 60000);
+  window.setInterval(paintFastClock, 30000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshForecastDate();
+    if (!document.hidden) {
+      refreshForecastDate();
+      paintFastClock();
+    }
   });
 
   function showBanner(msg) {
@@ -2033,6 +2297,7 @@ import {
       const data = await fetchDashboard();
       if (generation !== loadGeneration) return;
       state.dashboard = data;
+      rememberPayload(data);
       $("inspect-today-btn").disabled = false;
       renderAll();
       if (state.drawerDay) renderDayDrawer(state.drawerDay);
@@ -2044,8 +2309,16 @@ import {
         $("auth-screen").classList.remove("hidden");
         showAuthError("Session expired or credentials rejected. Please sign in again.");
       } else {
-        $("topbar-updated").textContent = "Refresh failed";
-        showBanner("Couldn’t load your records. Use Refresh to try again.");
+        const cached = rememberedPayload();
+        if (!state.dashboard && cached) {
+          state.dashboard = cached;
+          $("inspect-today-btn").disabled = false;
+          renderAll();
+          showBanner("Offline. Showing the last records opened in this tab.");
+        } else {
+          $("topbar-updated").textContent = "Refresh failed";
+          showBanner("Couldn’t load your records. Use Refresh to try again.");
+        }
       }
     } finally {
       if (generation === loadGeneration) $("refresh-btn").disabled = false;
@@ -2106,6 +2379,7 @@ import {
       saveSession(state.auth, false);
       state.dashboard = data;
       state.dashboardEtag = etag;
+      rememberPayload(data);
       $("auth-screen").classList.add("hidden");
       $("app-shell").classList.remove("hidden");
       $("inspect-today-btn").disabled = false;
@@ -2157,16 +2431,25 @@ import {
   $("inspect-today-btn").addEventListener("click", () => {
     if (!state.dashboard) return;
     const g = getGoals(state.dashboard);
-    openDayDrawer(localDayKey(new Date(), g.tz));
+    openDayDrawer(localDayKey(nowDate(), g.tz));
   });
 
-  $("refresh-btn").addEventListener("click", () => loadAndShowApp());
+  $("refresh-btn").addEventListener("click", () => {
+    if (state.demo) {
+      loadDemo().catch((err) => showBanner(err.message || "Sample data failed to load."));
+      return;
+    }
+    loadAndShowApp();
+  });
 
   $("signout-btn").addEventListener("click", () => {
     if (state.auth?.mode === "account" && state.auth.access_token) {
       authPost({ action: "signout" }, state.auth.access_token).catch(() => {});
     }
     ++loadGeneration;
+    const url = new URL(location.href);
+    url.searchParams.delete("demo");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
     clearSession();
     $("app-shell").classList.add("hidden");
     $("auth-screen").classList.remove("hidden");
@@ -2263,6 +2546,13 @@ import {
       return;
     }
 
+    const stallBtn = e.target.closest("[data-stall-range]");
+    if (stallBtn) {
+      state.stallRange = Number(stallBtn.dataset.stallRange);
+      rerenderSection(renderOverview);
+      return;
+    }
+
     const exp = e.target.closest("[data-export]");
     if (exp) downloadCSV(exp.dataset.export, state.dashboard);
   });
@@ -2306,9 +2596,40 @@ import {
   if (compactCharts.addEventListener) compactCharts.addEventListener("change", renderAll);
   else compactCharts.addListener(renderAll);
 
+  async function loadDemo() {
+    const res = await fetch("./fixtures/sample-dashboard.json");
+    if (!res.ok) throw new Error("Sample data failed to load.");
+    const data = await res.json();
+    ++loadGeneration;
+    state.demo = true;
+    state.auth = { mode: "demo" };
+    state.dashboard = data;
+    state.dashboardEtag = null;
+    $("auth-screen").classList.add("hidden");
+    $("app-shell").classList.remove("hidden");
+    $("inspect-today-btn").disabled = false;
+    $("refresh-btn").disabled = false;
+    showBanner("Sample data in this browser. This is not your log, and nothing is saved.");
+    state.activeView = routeFromHash();
+    renderAll();
+  }
+
+  $("demo-btn").addEventListener("click", () => {
+    const url = new URL(location.href);
+    url.searchParams.set("demo", "1");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+    loadDemo().catch((err) => showAuthError(err.message || "Sample data failed to load."));
+  });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
   // Boot
   const existing = loadSession();
-  if (existing) {
+  if (new URLSearchParams(location.search).has("demo")) {
+    loadDemo().catch((err) => showAuthError(err.message || "Sample data failed to load."));
+  } else if (existing) {
     state.auth = existing;
     loadAndShowApp();
   }
