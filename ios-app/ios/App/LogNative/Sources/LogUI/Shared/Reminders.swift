@@ -374,42 +374,48 @@ final class ReminderModel {
     }
 }
 
-struct ReminderSettingsCard: View {
+struct ReminderSettingsView: View {
     @State private var model = ReminderModel.shared
 
     var body: some View {
-        LogCard("Reminders") {
-            Caption("Shot day, an evening check-in, a morning weigh-in, and progress alerts. They stay on this phone.")
-            Toggle(isOn: Binding(get: { model.settings.shot }, set: { value in Task { await model.setShot(value) } })) {
-                VStack(alignment: .leading) {
-                    Text("Planned shots")
-                    Caption("At the time listed for each scheduled entry.")
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { model.settings.shot }, set: { value in Task { await model.setShot(value) } })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Planned shots")
+                        Text("At the time listed for each scheduled entry.")
+                            .font(.footnote).foregroundStyle(LogColor.ink2)
+                    }
+                }
+                .tint(LogColor.accent)
+                .accessibilityIdentifier("reminder.shot")
+
+                row("Evening check-in", "How the day went", id: "reminder.checkin",
+                    on: model.settings.checkin, time: model.settings.checkinHour, minute: model.settings.checkinMinute,
+                    toggle: { await model.setCheckin($0) }, clock: { model.setCheckinClock($0) })
+
+                row("Morning weigh-in", "Log your weight", id: "reminder.weigh",
+                    on: model.settings.weighIn, time: model.settings.weighHour, minute: model.settings.weighMinute,
+                    toggle: { await model.setWeigh($0) }, clock: { model.setWeighClock($0) })
+
+                ProgressAlertsRow()
+                CravingTipsRow()
+            } header: {
+                Text("Notifications")
+            } footer: {
+                if model.allowed == false {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Notifications are off for Log. Turn them on in iOS Settings to use these.")
+                            .accessibilityIdentifier("reminders.denied")
+                        Button("Open Settings") { openSystemSettings() }
+                    }
+                } else {
+                    Text("Shot day, evening check-in, morning weigh-in, and progress alerts stay on this phone. Times are \(LogTime.zoneName).")
                 }
             }
-            .tint(LogColor.accent)
-            .accessibilityIdentifier("reminder.shot")
-            MLHairline()
-            row("Evening check-in", "How the day went", id: "reminder.checkin",
-                on: model.settings.checkin, time: model.settings.checkinHour, minute: model.settings.checkinMinute,
-                toggle: { await model.setCheckin($0) }, clock: { model.setCheckinClock($0) })
-            MLHairline()
-            row("Morning weigh-in", "Log your weight", id: "reminder.weigh",
-                on: model.settings.weighIn, time: model.settings.weighHour, minute: model.settings.weighMinute,
-                toggle: { await model.setWeigh($0) }, clock: { model.setWeighClock($0) })
-            MLHairline()
-            ProgressAlertsRow()
-            MLHairline()
-            CravingTipsRow()
-            if model.allowed == false {
-                Text("Notifications are off for Log. Turn them on in iOS Settings to use these.")
-                    .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("reminders.denied")
-                Button("Open Settings") { openSystemSettings() }
-                    .buttonStyle(.bordered)
-            } else {
-                Caption("Times are \(LogTime.zoneName). Log asks before the first one.")
-            }
         }
+        .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await model.refreshAuthorization() }
         .onAppear { model.reload() }
     }
