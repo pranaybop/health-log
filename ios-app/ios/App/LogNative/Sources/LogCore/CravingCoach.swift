@@ -34,7 +34,7 @@ public enum CravingCoach {
         let calTarget = targets.calories ?? 2000
         // Only when something is logged today: an empty log is more likely unlogged than unfed.
         if totals != nil, hour >= 13, cal < calTarget * (hour >= 18 ? 0.6 : 0.35) {
-            reasons.append("You've had \(Fmt0.num(cal)) kcal today, so this may be real hunger.")
+            reasons.append("You've had \(LogFormat.num(cal, 0)) kcal today, so this may be real hunger.")
             eat = true
         }
         let lastMeal = d.meals.compactMap { LogTime.parse($0.eatenAt) }.filter { $0 <= now }.max()
@@ -44,7 +44,7 @@ public enum CravingCoach {
             eat = true
         }
         if let p = targets.protein, let got = totals?.proteinG, hour >= 15, got < p * 0.4 {
-            reasons.append("Protein is at \(Fmt0.num(got)) g of \(Fmt0.num(p)) g, and protein keeps you full.")
+            reasons.append("Protein is at \(LogFormat.num(got, 0)) g of \(LogFormat.num(p, 0)) g, and protein keeps you full.")
         }
 
         // The drug wearing off.
@@ -58,12 +58,12 @@ public enum CravingCoach {
         // Short sleep.
         let night = Analytics.nightKey(d, view: today, now: now)
         if let h = Analytics.sleepHours(d, on: night), h < 6 {
-            reasons.append("You slept \(Fmt0.num1(h)) hours, and short sleep raises hunger.")
+            reasons.append("You slept \(LogFormat.num(h, 1)) hours, and short sleep raises hunger.")
         }
 
         // Water, when Apple Health has it.
         if hour >= 12, let oz = Analytics.metric(d, "water_oz").first(where: { $0.key == today })?.value, oz < 32 {
-            reasons.append("You've had \(Fmt0.num(oz)) oz of water today.")
+            reasons.append("You've had \(LogFormat.num(oz, 0)) oz of water today.")
         }
 
         // Up to two reasons, each its own sentence, then what to do.
@@ -76,10 +76,4 @@ public enum CravingCoach {
             : "Drink a glass of water, wait 10 minutes, and see if it passes."
         return Tip(title: title, body: lead + nudge, reasons: reasons, eatInstead: eat)
     }
-}
-
-/// Plain number text without pulling in the UI formatters.
-enum Fmt0 {
-    static func num(_ v: Double) -> String { String(Int(v.rounded())) }
-    static func num1(_ v: Double) -> String { String(format: "%.1f", v) }
 }

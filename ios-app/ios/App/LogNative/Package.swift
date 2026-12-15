@@ -25,9 +25,8 @@ let package = Package(
         .binaryTarget(name: "WhoopFFI", path: "Frameworks/WhoopFFI.xcframework"),
         .target(name: "WhoopRS", dependencies: ["WhoopFFI"]),
         .target(name: "LogCore"),
-        // FoundationModels (Apple Intelligence, iOS 26) is weak-linked so the app still opens on iOS 17-25.
         .target(name: "LogUI", dependencies: ["LogCore", "LogHealth", "LogWhoop", "LogActivity"],
-                linkerSettings: [.linkedFramework("UserNotifications"), .unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]),
+                linkerSettings: [.linkedFramework("UserNotifications")]),
         .target(name: "LogActivity", dependencies: ["LogCore"], linkerSettings: [.linkedFramework("ActivityKit"), .linkedFramework("AppIntents")]),
         .target(name: "LogHealth", dependencies: ["LogCore"], linkerSettings: [.linkedFramework("HealthKit")]),
         .target(name: "LogWhoop", dependencies: [
