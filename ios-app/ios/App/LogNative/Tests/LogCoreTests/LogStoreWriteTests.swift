@@ -26,6 +26,7 @@ final class LogStoreWriteTests: XCTestCase {
         store.lastETag = nil
         store.credentialOverride = .passcode("test")
         store.isLocked = false
+        store.reloadPendingCount()
     }
 
     override func tearDown() async throws {
@@ -242,6 +243,95 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 0)
     }
 
+    /// Simulate restarting with a queued entry, then an accepted replay followed by a failed
+    /// refresh. Neither an unchanged response nor another restart should reopen the slot.
+    func testAcceptedReplayWaitsForMatchingDashboardAcrossRestarts() async throws {
+        let now = LogTime.noon("2026-12-14")
+        let timestamp = ISO8601DateFormatter().string(from: now)
+        let plan = Data(#"{"dose_plan":[{"compound":"semaglutide","planned_on":"2026-12-14","dose_mg":1}]}"#.utf8)
+        let initial = Task { await self.store.refresh() }
+        let first = try await nextJob()
+        first.finish(.success((200, plan)))
+        await initial.value
+
+        ScriptedURL.failImmediately = true
+        _ = try await store.recordDose(["compound": "semaglutide", "dose_mg": "1"], now: now)
+        store.reloadPendingCount()
+        XCTAssertEqual(store.pendingCount, 1)
+        XCTAssertFalse(store.awaitingMedicationRefresh)
+        XCTAssertTrue(Analytics.openPlan(try XCTUnwrap(store.medicationDashboard)).isEmpty)
+        let originalQueue = readPendingItems()
+
+        ScriptedURL.failImmediately = false
+        let replay = Task { await self.store.refresh() }
+        let sent = try await nextJob()
+        XCTAssertEqual(sent.url.lastPathComponent, "log-write")
+        sent.finish(.success((200, Data(#"{"ok":true,"id":"new"}"#.utf8))))
+        let read = try await nextJob()
+        XCTAssertEqual(read.url.lastPathComponent, "log-dashboard")
+        read.finish(.success((503, Data("{}".utf8))))
+        await replay.value
+        XCTAssertTrue(store.refreshFailed)
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(pendingFileCount(), 0)
+        XCTAssertTrue(store.awaitingMedicationRefresh)
+
+        // Simulate a crash after the receipt was persisted but before pending-v2 was replaced.
+        let root = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        let pending = root.appendingPathComponent("log", isDirectory: true).appendingPathComponent("pending-v2.json")
+        try JSONSerialization.data(withJSONObject: originalQueue).write(to: pending)
+        store.signedOutByServer()
+        XCTAssertFalse(store.awaitingMedicationRefresh)
+        store.isLocked = false
+        store.reloadPendingCount()
+        XCTAssertTrue(store.awaitingMedicationRefresh)
+        for status in [200, 304] {
+            let refresh = Task { await self.store.refresh() }
+            let response = try await nextJob()
+            XCTAssertEqual(response.url.lastPathComponent, "log-dashboard", "Do not resend an accepted entry")
+            response.finish(.success((status, status == 200 ? plan : Data())))
+            await refresh.value
+            store.reloadPendingCount()
+            let shown = try XCTUnwrap(store.medicationDashboard)
+            XCTAssertTrue(store.awaitingMedicationRefresh)
+            XCTAssertEqual(store.pendingCount, 0)
+            XCTAssertTrue(Analytics.openPlan(shown).isEmpty)
+            XCTAssertEqual(Analytics.dosesToday(shown, now: now).count, 1)
+        }
+
+        let final = Task { await self.store.refresh() }
+        let matched = try await nextJob()
+        let synced = """
+        {"doses":[{"id":"new","compound":"semaglutide","dose_mg":1,"taken_at":"\(timestamp)"}]}
+        """
+        matched.finish(.success((200, Data(synced.utf8))))
+        await final.value
+        store.reloadPendingCount()
+        XCTAssertFalse(store.awaitingMedicationRefresh)
+        XCTAssertEqual(try XCTUnwrap(store.medicationDashboard).doses.count, 1)
+    }
+
+    func testAcceptedOnlineWriteSurvivesUnchangedDashboard() async throws {
+        let now = LogTime.noon("2026-12-14")
+        let save = Task {
+            try await self.store.recordDose(["compound": "semaglutide", "dose_mg": "1"], now: now)
+        }
+        let sent = try await nextJob()
+        sent.finish(.success((200, Data(#"{"ok":true,"id":"new"}"#.utf8))))
+        _ = try await save.value
+        let refresh = try await nextJob()
+        refresh.finish(.success((200, dashboard("2026-12-14T18:00:00Z"))))
+        let finished = await waitUntil { !self.store.isRefreshing }
+        XCTAssertTrue(finished)
+        store.reloadPendingCount()
+        XCTAssertTrue(store.awaitingMedicationRefresh)
+        let shown = try XCTUnwrap(store.medicationDashboard)
+        XCTAssertEqual(Analytics.dosesToday(shown, now: now).count, 1)
+        store.lock()
+        store.reloadPendingCount()
+        XCTAssertFalse(store.awaitingMedicationRefresh)
+    }
+
     func testDoseReplayKeepsTheOriginalRequestIDAndTime() async throws {
         let write = Task { try await store.write("dose_log", ["compound": "retatrutide", "dose_mg": 3]) }
         let original = try await nextJob()
@@ -364,6 +454,35 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(payload["weight_lb"] as? Int, 240)
         XCTAssertEqual(store.pendingCount, 0)
         XCTAssertEqual(readPendingItems().first?["owner"] as? String, "another-account")
+    }
+
+    func testManualSignOutOnlyClearsTheActiveOwner() throws {
+        let root = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        let dir = root.appendingPathComponent("log", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let foreign: [String: Any] = ["id": "other", "owner": "another-account", "action": "weigh_in", "payload": ["weight_lb": 260]]
+        let mine: [String: Any] = ["id": "mine", "owner": "passcode-owner", "action": "weigh_in", "payload": ["weight_lb": 240]]
+        let legacy: [String: Any] = ["action": "weigh_in", "payload": ["weight_lb": 250]]
+        func put(_ rows: [[String: Any]], _ file: String) throws {
+            try JSONSerialization.data(withJSONObject: rows).write(to: dir.appendingPathComponent(file))
+        }
+        func rows(_ file: String) throws -> [[String: Any]] {
+            let data = try Data(contentsOf: dir.appendingPathComponent(file))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        }
+        try put([foreign], "pending-v2.json")
+        try put([foreign, mine], "pending-rejected.json")
+        try put([foreign, mine], "confirmed-doses.json")
+        try put([legacy], "pending.json")
+        store.reloadPendingCount()
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(store.rejectedSaves.count, 1)
+        store.lock()
+        XCTAssertTrue(store.rejectedSaves.isEmpty)
+        for file in ["pending-v2.json", "pending-rejected.json", "confirmed-doses.json"] {
+            XCTAssertEqual(try rows(file).compactMap { $0["owner"] as? String }, ["another-account"])
+        }
+        XCTAssertEqual(try rows("pending-unassigned.json").count, 1)
     }
 
     private func requestPayload(_ job: ScriptedURL.Job) throws -> [String: Any] {
