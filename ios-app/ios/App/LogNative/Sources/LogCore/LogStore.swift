@@ -911,6 +911,7 @@ public final class LogStore {
         } else if d.account?.kind == "user" {
             LogTime.use(zone: .current)
         }
+        LogTime.use(foodDayStartHour: d.profile?.settings?.dayStartHour)
         // The original log keeps its built-in dates unless settings say otherwise.
         // A logged retatrutide dose still replaces the built-in switch date.
         let s = d.profile?.settings
