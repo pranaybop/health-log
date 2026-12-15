@@ -159,19 +159,23 @@ struct TrFoodModel {
     /// The average logged day, last 30 days.
     var breakdown: CalorieBreakdown?
     var targetDensity: Double?
-    var bank: AdaptiveCoach.WeeklyBank?
-    var checkIn: AdaptiveCoach.WeeklyCheckIn?
 
-    init(_ d: Dashboard, now: Date, targets: TrTargets) {
-        trends = TrendsCalc.foodTrends(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein)
+    /// GoalCoach is the only coach. Its weekly check-in (the saved calorie goal only clamps
+    /// the step) and its protein target from goal weight are the lines on this section.
+    /// A saved goal fills in only when the coach has nothing to say.
+    init(_ d: Dashboard, now: Date) {
+        let saved = TrendsCalc.targets(d)
+        let points = Analytics.smoothWeights(d)
+        let checkin = GoalCoach.weeklyCheckin(d, points: points, currentTarget: saved.calories, now: now)
+        let calories = checkin?.target ?? saved.calories
+        let proteinTarget = d.profile?.goalWeightLb.map { GoalCoach.proteinTarget(goalLb: $0) } ?? saved.protein
+        trends = TrendsCalc.foodTrends(d, now: now, calorieTarget: calories, proteinTarget: proteinTarget)
         maintenance = TrendsCalc.maintenance(d, now: now)
-        calorieTarget = targets.calories
-        protein = TrendsCalc.proteinCard(d, now: now, target: targets.protein)
+        calorieTarget = calories
+        protein = TrendsCalc.proteinCard(d, now: now, target: proteinTarget)
         thoughts = TrendsCalc.thoughtsCard(d, now: now)
         breakdown = CalorieBreakdown.average(d, days: 30, now: now)
-        targetDensity = CalorieBreakdown.targetDensity(protein: targets.protein, calories: targets.calories)
-        bank = AdaptiveCoach.weeklyBank(d, on: LogTime.today(now), calorieTarget: targets.calories, proteinFloor: targets.protein, now: now)
-        checkIn = AdaptiveCoach.weeklyCheckIn(d, currentTarget: targets.calories, now: now)
+        targetDensity = CalorieBreakdown.targetDensity(protein: proteinTarget, calories: calories)
     }
 }
 
