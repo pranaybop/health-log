@@ -1,28 +1,29 @@
 import SwiftUI
 import LogCore
 
-/// Every dose as a step on a line; a filled dot marks where the dose changed. Tapping a step
-/// opens it to edit or delete, like Dosing history.
+/// Each change of strength or compound as a step on a line (2 → 3 mg). Every dose at the same
+/// strength is already in Dosing history, so it isn't repeated here. Tapping a step opens that
+/// dose to edit or delete.
 struct MLTitrationCard: View {
     let data: Dashboard
     @Environment(LogStore.self) private var store
     @State private var editing: Dose?
 
     var body: some View {
-        let steps = Analytics.titrationHistory(data.doses)
+        let steps = Analytics.strengthChanges(data.doses)
         LogCard("Titration history") {
             if steps.isEmpty {
                 EmptyNote("No doses yet.")
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(steps.enumerated()), id: \.element.id) { i, s in
-                        let prev = i > 0 ? steps[i - 1].mg : nil
+                        let prev = i > 0 ? steps[i - 1] : nil
                         if s.dose.id != nil {
-                            Button { editing = s.dose } label: { row(s, prev: prev, first: i == 0) }
+                            Button { editing = s.dose } label: { row(s, prev: prev) }
                                 .buttonStyle(.plain)
                                 .accessibilityHint("Opens this dose to edit or delete")
                         } else {
-                            row(s, prev: prev, first: i == 0)
+                            row(s, prev: prev)
                         }
                     }
                 }
@@ -31,7 +32,7 @@ struct MLTitrationCard: View {
                     Rectangle().fill(LogColor.hairline).frame(width: 2)
                         .padding(.leading, 4).padding(.vertical, 6)
                 }
-                Caption("Tap a dose to edit or delete it. A blue dot marks a new dose.")
+                Caption("Shows each change of strength. Every dose is in Dosing history. Tap a step to edit or delete it.")
             }
         }
         .sheet(item: Binding(get: { editing.map(EditingDose.init) }, set: { editing = $0?.dose })) {
@@ -44,24 +45,25 @@ struct MLTitrationCard: View {
         var id: String { dose.id ?? "" }
     }
 
-    /// "Started", "Up from 2.0 mg", "Down from 3.0 mg", or nil when the dose didn't change.
-    private func note(_ s: TitrationStep, prev: Double?, first: Bool) -> String? {
-        guard s.changed, let mg = s.mg else { return nil }
-        if first { return "Started" }
-        guard let prev else { return "New dose" }
-        if mg > prev { return "Up from \(Fmt.num(prev, 1)) mg" }
-        if mg < prev { return "Down from \(Fmt.num(prev, 1)) mg" }
+    /// "Started", "Switched from Tirzepatide", "Up from 2 mg" or "Down from 3 mg".
+    static func note(_ s: TitrationStep, prev: TitrationStep?) -> String {
+        guard let prev, let prevMg = prev.mg, let mg = s.mg else { return "Started" }
+        if prev.dose.compound?.lowercased() != s.dose.compound?.lowercased() {
+            return "Switched from \(MLFmt.compound(prev.dose.compound))"
+        }
+        if mg > prevMg { return "Up from \(DosePlanRow.amount(prevMg)) mg" }
+        if mg < prevMg { return "Down from \(DosePlanRow.amount(prevMg)) mg" }
         return "New dose"
     }
 
-    private func row(_ s: TitrationStep, prev: Double?, first: Bool) -> some View {
+    private func row(_ s: TitrationStep, prev: TitrationStep?) -> some View {
         let d = s.dose
-        let what = d.skipped == true ? "Skipped \(MLFmt.compound(d.compound))" : "\(Fmt.num(s.mg, 1)) mg \(MLFmt.compound(d.compound))"
+        let what = "\(DosePlanRow.amount(s.mg)) mg \(MLFmt.compound(d.compound))"
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(d.takenDate.map(MLFmt.day) ?? "—").font(.footnote).foregroundStyle(LogColor.ink2)
                 Text(what).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
-                let bits = [note(s, prev: prev, first: first), d.site.flatMap { $0.isEmpty ? nil : MLFmt.site($0) }].compactMap { $0 }
+                let bits = [Self.note(s, prev: prev), d.site.flatMap { $0.isEmpty ? nil : MLFmt.site($0) }].compactMap { $0 }
                 if !bits.isEmpty {
                     Text(bits.joined(separator: " · ")).font(.footnote).foregroundStyle(LogColor.ink2)
                 }
@@ -73,7 +75,7 @@ struct MLTitrationCard: View {
         }
         .contentShape(Rectangle())
         .overlay(alignment: .topLeading) {
-            Circle().fill(s.changed ? LogColor.s3 : LogColor.axis)
+            Circle().fill(LogColor.s3)
                 .frame(width: 10, height: 10)
                 .overlay(Circle().stroke(LogColor.surface, lineWidth: 2))
                 .offset(x: -18, y: 4)
