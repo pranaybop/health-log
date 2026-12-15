@@ -3,20 +3,19 @@
 A GLP-1 and health tracker built on top of the private `log` schema in Supabase project `qnbshmenmurdaogslmrj` (`supabase/`):
 
 - **iPhone app (`ios-app/`):** native SwiftUI app (embedded web/Capacitor code was removed on Nov 26, 2026). Features, build, and install instructions are in [`ios-app/README.md`](ios-app/README.md#features).
-- **Web dashboard (`web/`):** authenticated web app supporting email/password sign-in (`log-auth`) and the owner passcode, backed by `log-dashboard` and `log-write` (unit tests in `tests/web/`).
 - **ML pipeline (`ml/`):** local Python pipeline (`features.py`, `train.py`, `predict.py`, `explore.py`, tests in `ml/test_pipeline.py`) that trains on `log.ml_daily_features` and publishes next-day sleep-crash risk, predicted HRV, plain-English drivers, and verified personal patterns to `log.ml_predictions`.
 - **Daily context sync (`scripts/sync_daily_context.py`):** syncs daily external context (DFW weather and barometric pressure delta) into `log.daily_context`.
 - **Supabase backend (`supabase/`):** Edge Functions (`supabase/functions/`) and versioned SQL migrations (`supabase/migrations/`).
 
-Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`, `tests/web/`, `ml/test_pipeline.py`).
+Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`, `ml/test_pipeline.py`).
 
-Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement. The iPhone app and the web dashboard count the retatrutide switch from the first logged retatrutide dose, then from `profile.settings.switchOn` when no dose is logged yet. A later dose does not move that date. The seeded protocol `started_on` of 2026-12-06 matches the first logged dose.
+Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement. The iPhone app counts the retatrutide switch from the first logged retatrutide dose, then from `profile.settings.switchOn` when no dose is logged yet. A later dose does not move that date. The seeded protocol `started_on` of 2026-12-06 matches the first logged dose.
 
 Calorie and protein targets come from active `log.goals` rows (`kind` `calories` / `protein`, set with `goal_set`).
 
 ## Endpoints
 
-`log-dashboard`, `log-write`, `health-meals`, and `office-report` take a signed-in session (`Authorization: Bearer`, from `log-auth`) or the original log's `x-log-passcode` / `x-log-token`. The passcode and the bot token must match the `LOG_APP_PASSCODE` and `LOG_DASHBOARD_TOKEN` function secrets. Failed auth waits 600ms and returns 401. Both the iPhone app and the web dashboard call them directly. `p_user` is the signed-in account, or null for the owner (passcode or bot token).
+`log-dashboard`, `log-write`, `health-meals`, and `office-report` take a signed-in session (`Authorization: Bearer`, from `log-auth`) or the original log's `x-log-passcode` / `x-log-token`. The passcode and the bot token must match the `LOG_APP_PASSCODE` and `LOG_DASHBOARD_TOKEN` function secrets. Failed auth waits 600ms and returns 401. The iPhone app calls them directly. `p_user` is the signed-in account, or null for the owner (passcode or bot token).
 
 | Function | Method | URL | Role |
 | --- | --- | --- | --- |
