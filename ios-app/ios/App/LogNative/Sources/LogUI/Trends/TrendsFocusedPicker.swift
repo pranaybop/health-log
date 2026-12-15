@@ -8,7 +8,7 @@ struct TrFocusedSectionPicker: View {
     var active: String
     var onPick: (String) -> Void
 
-    private static let primaryIds: Set<String> = ["summary", "weight", "food", "meds", "body", "biology"]
+    private static let primaryIds: Set<String> = ["summary", "labs", "weight", "food", "meds", "body", "biology"]
 
     private var visibleSections: [TrSection] {
         TrSection.all.filter { Self.primaryIds.contains($0.id) || $0.id == active }

@@ -47,12 +47,22 @@ public enum AskTools {
                 ] as [String: any Sendable],
                 "required": ["metric", "start", "end"],
              ]),
+        Spec(name: "get_labs",
+             description: "Standardized bloodwork and lab readings with LOINC codes, units, reference ranges, and source document + page citations. Omit query to list every tracked biomarker and its latest reading; pass query (such as 'LDL', 'A1c', 'lipids', or a LOINC code) to inspect full history.",
+             parameters: [
+                "type": "object",
+                "properties": [
+                    "query": ["type": "string", "description": "Optional biomarker name, panel, or LOINC code"] as [String: any Sendable],
+                ] as [String: any Sendable],
+                "required": [] as [String],
+             ]),
     ]
 
     /// The line added to the system prompt when tools are on.
     public static let hint = """
     The snapshot covers about two weeks. For anything older or more detailed, call the tools \
-    (dates as YYYY-MM-DD) instead of guessing; call more than one if the question needs it.
+    (dates as YYYY-MM-DD) instead of guessing; call more than one if the question needs it. \
+    When quoting lab values from get_labs, always cite the source report and page number returned by the tool.
     """
 
     // MARK: Provider formats
@@ -89,7 +99,12 @@ public enum AskTools {
     }
 
     /// Runs a tool and returns its text result (an explanation when the arguments are wrong).
-    public static func run(_ name: String, arguments: [String: Any], d: Dashboard, now: Date = Date()) -> String {
+    public static func run(_ name: String, arguments: [String: Any], d: Dashboard, now: Date = Date(),
+                           recordScope: String? = nil, labsOverride: LabRecordSnapshot? = nil) -> String {
+        if name == "get_labs" {
+            let snap = labsOverride ?? recordScope.map { LabStore.readSnapshot(scope: $0) } ?? LabRecordSnapshot()
+            return labs(snap, query: arguments["query"] as? String)
+        }
         let today = LogTime.today(now)
         guard var start = day(arguments["start"]), var end = day(arguments["end"]) else {
             return "Give start and end as YYYY-MM-DD."
@@ -105,6 +120,61 @@ public enum AskTools {
         case "get_metric": return metric(d, arguments["metric"] as? String ?? "", start, end)
         default: return "There's no tool called \(name)."
         }
+    }
+
+    static func labs(_ snapshot: LabRecordSnapshot, query: String?) -> String {
+        guard !snapshot.readings.isEmpty else {
+            return "No lab reports imported on this iPhone yet."
+        }
+        let docsById = Dictionary(uniqueKeysWithValues: snapshot.documents.map { ($0.id, $0) })
+        let allSeries = LabStore.groupSeries(snapshot.readings)
+        let needle = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        func sourceRef(_ r: LabReading) -> String {
+            let doc = r.documentId.flatMap { docsById[$0] }
+            let name = doc?.labName ?? doc?.title ?? "Manual entry"
+            if let page = r.pageNumber { return "\(name) p.\(page)" }
+            return name
+        }
+
+        func rangeText(_ r: LabReading) -> String {
+            switch (r.refLow, r.refHigh) {
+            case let (lo?, hi?): return "\(f(lo, r.digits))-\(f(hi, r.digits))"
+            case let (nil, hi?): return "<\(f(hi, r.digits))"
+            case let (lo?, nil): return ">\(f(lo, r.digits))"
+            case (nil, nil): return ""
+            }
+        }
+
+        if needle.isEmpty {
+            var out = ["biomarker|loinc|latest_day|value|unit|ref|status|count|source"]
+            for s in allSeries.prefix(80) {
+                guard let latest = s.latest else { continue }
+                out.append("\(s.displayName)|\(s.loincCode ?? "")|\(latest.collectedOn)|\(f(latest.value, latest.digits))|\(latest.unit)|\(rangeText(latest))|\(latest.status.label)|\(s.readings.count)|\(sourceRef(latest))")
+            }
+            return out.joined(separator: "\n")
+        }
+
+        let resolved = LabCatalog.resolve(needle).analyte
+        let folded = LabCatalog.normalizeName(needle)
+        let matches = allSeries.filter { s in
+            if let resolved, s.loincCode == resolved.loinc || s.id == resolved.id { return true }
+            if LabCatalog.normalizeName(s.displayName).contains(folded) { return true }
+            if LabCatalog.normalizeName(s.panel.rawValue).contains(folded) { return true }
+            if let loinc = s.loincCode, LabCatalog.normalizeName(loinc) == folded { return true }
+            return s.readings.contains { LabCatalog.normalizeName($0.rawName).contains(folded) }
+        }
+        guard !matches.isEmpty else {
+            return "No lab readings matched '\(needle)'."
+        }
+        var out = ["biomarker|loinc|day|value|unit|ref|status|raw|source"]
+        for s in matches.prefix(15) {
+            for r in s.readings.reversed().prefix(20) {
+                let rawNote = r.convertedFromRaw ? "\(f(r.rawValue, 2)) \(r.rawUnit)" : ""
+                out.append("\(s.displayName)|\(s.loincCode ?? "")|\(r.collectedOn)|\(f(r.value, r.digits))|\(r.unit)|\(rangeText(r))|\(r.status.label)|\(rawNote)|\(sourceRef(r))")
+            }
+        }
+        return out.joined(separator: "\n")
     }
 
     static func days(_ d: Dashboard, _ start: String, _ endKey: String) -> String {
