@@ -11,6 +11,14 @@ final class DemoFlowsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testPastReadinessKeepsItsDate() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00", "-dayOffset", "-1"])
+        reveal(app.buttons["today.readiness.detail.2026-11-23"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["Monday, November 23"].waitForExistence(timeout: 8))
+        waitHittable(app.buttons["Done"]).tap()
+        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
+    }
+
     func testTodayWeightDetailsExpand() {
         let app = launch("today", ["-now", "2026-11-24T23:20:00-06:00", "-scrollTo", "progress"])
         let details = app.buttons["today.weight.details"].firstMatch
