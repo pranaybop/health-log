@@ -142,7 +142,12 @@ public enum LogTime {
 
     /// The food day a meal eaten at `date` belongs to (the calendar day when the day ends at midnight).
     public static func foodDayKey(_ date: Date) -> String {
-        dayKey(date.addingTimeInterval(-Double(foodDayStartHour) * 3600))
+        // Compare wall-clock hours before moving to the preceding calendar day.
+        // Subtracting elapsed seconds can cross a clock change and miss by one hour.
+        let cutoff = foodDayStartHour
+        let local = state.withLock { $0.calendar.dateComponents([.year, .month, .day, .hour], from: date) }
+        let key = String(format: "%04d-%02d-%02d", local.year ?? 0, local.month ?? 0, local.day ?? 0)
+        return (local.hour ?? 0) < cutoff ? shift(key, -1) : key
     }
 
     /// Noon standard time on the key's date in the person's zone (18:00 UTC for Central).
