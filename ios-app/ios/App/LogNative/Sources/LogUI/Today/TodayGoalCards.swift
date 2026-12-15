@@ -189,7 +189,7 @@ struct TodayRemindersPrompt: View {
     var body: some View {
         if !dismissed && !Self.hidden && !model.settings.checkin && !model.settings.weighIn {
             LogCard("Reminders") {
-                Text("A nudge for the evening check-in (\(ReminderSettings.clock(model.settings.checkinHour, model.settings.checkinMinute))) and the morning weigh-in (\(ReminderSettings.clock(model.settings.weighHour, model.settings.weighMinute))). Change the times in Log › Reminders.")
+                Text("A nudge for the evening check-in (\(ReminderSettings.clock(model.settings.checkinHour, model.settings.checkinMinute))) and the morning weigh-in (\(ReminderSettings.clock(model.settings.weighHour, model.settings.weighMinute))). Change the times in Account › Reminders.")
                     .font(.subheadline).foregroundStyle(LogColor.ink).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button(busy ? "Turning on…" : "Turn on") {

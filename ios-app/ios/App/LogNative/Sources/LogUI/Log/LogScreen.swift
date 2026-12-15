@@ -47,30 +47,6 @@ public struct LogScreen: View {
                     MLVialForm(open: folded("vial")).id("vial")
                     MLReconForm(open: folded("recon")).id("recon")
                 }
-                TodaySectionHeader("Settings")
-                    .id("settings")
-                LogCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        DisclosureGroup("Customize layout & sensors", isExpanded: folded("set-customize")) {
-                            CustomizeSettingsCard().padding(.top, 8)
-                        }
-                        .font(.headline)
-                        .id("customize")
-                        Rectangle().fill(LogColor.hairline).frame(height: 1)
-                        DisclosureGroup("Reminders", isExpanded: folded("set-reminders")) {
-                            ReminderSettingsCard().padding(.top, 8)
-                        }
-                        .font(.headline)
-                        .id("reminders")
-                    }
-                }
-                DataSourcesSettings()
-                Text(MLAppVersion.text)
-                    .font(.footnote)
-                    .foregroundStyle(LogColor.ink2)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                    .id("version")
             }
             .environment(\.mlKeyboardDoneShown, true)
             .modifier(MLKeyboardDoneOverlay())
