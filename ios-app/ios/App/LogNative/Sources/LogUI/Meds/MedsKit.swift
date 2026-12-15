@@ -110,23 +110,6 @@ struct MLLegendLine: View {
     }
 }
 
-struct MLTile: View {
-    let label: String
-    let value: String
-    let detail: String?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(LogColor.ink2)
-            Text(value).font(.logNumber(24)).foregroundStyle(LogColor.ink)
-            if let detail { Text(detail).font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(LogColor.surface2, in: RoundedRectangle(cornerRadius: LogMetric.innerRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// A thin divider in the hairline color.
 struct MLHairline: View {
     var body: some View { Rectangle().fill(LogColor.hairline).frame(height: 1) }
