@@ -15,6 +15,7 @@ struct TrLabsSectionView: View {
     @State private var viewingSource: LabReading?
     @State private var deletingDoc: LabSourceDocument?
     @State private var showGenetics = false
+    @State private var showOpenBotShare = false
 
     private var scopeKey: String { LocalRecordScope.currentKey(from: store) }
 
@@ -65,6 +66,9 @@ struct TrLabsSectionView: View {
         }
         .sheet(isPresented: $showGenetics) {
             TrendsGeneticsSheet(geneticsStore: geneticsStore)
+        }
+        .sheet(isPresented: $showOpenBotShare) {
+            LabOpenBotShareSheet(labStore: labStore)
         }
         .sheet(item: $importMode) { mode in
             LabImportSheet(initialMode: mode, labStore: labStore)
@@ -132,6 +136,17 @@ struct TrLabsSectionView: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .accessibilityIdentifier("labs.import.manual")
+            }
+            if !allSeries.isEmpty {
+                Button { showOpenBotShare = true } label: {
+                    Label("Prepare for OpenBot", systemImage: "sparkles.rectangle.stack")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityIdentifier("labs.openbot.share")
             }
             Caption("Stored privately on this iPhone under your signed-in account. Offline LOINC codes and UCUM unit conversions keep trends consistent across labs.")
         }
