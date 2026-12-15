@@ -576,10 +576,20 @@ struct MLReconForm: View {
 }
 
 enum MLAppVersion {
-    static var text: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        guard let v = info["CFBundleShortVersionString"] as? String, !v.isEmpty, v != "dev" else { return "Log, development copy" }
-        let b = (info["CFBundleVersion"] as? String).flatMap { $0.isEmpty ? nil : " (build \($0))" } ?? ""
-        return "Log \(v)\(b)"
+    static var text: String { text(Bundle.main.infoDictionary ?? [:]) }
+
+    /// "Log 2.0 (build 247, a1b2c3d)". Development copies keep their build and commit too, so a
+    /// tester can always tell which IPA they're on. The placeholder build "1" is left out.
+    static func text(_ info: [String: Any]) -> String {
+        func value(_ key: String) -> String? {
+            guard let s = info[key] as? String, !s.isEmpty, !s.hasPrefix("$(") else { return nil }
+            return s
+        }
+        let version = value("CFBundleShortVersionString").flatMap { $0 == "dev" ? nil : $0 }
+        let name = version.map { "Log \($0)" } ?? "Log, development copy"
+        let build = value("CFBundleVersion").flatMap { $0 == "1" ? nil : "build \($0)" }
+        let commit = value("LogGitCommit").map { String($0.prefix(7)) }
+        let details = [build, commit].compactMap { $0 }
+        return details.isEmpty ? name : "\(name) (\(details.joined(separator: ", ")))"
     }
 }
