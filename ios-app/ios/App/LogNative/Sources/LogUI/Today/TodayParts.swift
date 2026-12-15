@@ -194,12 +194,8 @@ enum TodayText {
         return "in \(n) days"
     }
 
-    static func writeError(_ error: Error) -> String {
-        if let e = error as? LogError {
-            if e == .unauthorized { return "Passcode was rejected. Lock and unlock again." }
-            return "Could not save: \(e.message)"
-        }
-        return "Could not save: \(error.localizedDescription)"
+    static func writeError(_ error: Error, action: String? = nil) -> String {
+        SaveText.failure(error, action: action)
     }
 }
 

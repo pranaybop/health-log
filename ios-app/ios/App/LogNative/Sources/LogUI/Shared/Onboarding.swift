@@ -275,13 +275,13 @@ public struct Onboarding: View {
             try check(await store.write("account_setup", ["done": true]))
             await store.refresh()
         } catch {
-            message = (error as? LogError)?.message ?? "Couldn’t save. Try again."
+            message = SaveText.failure(error)
         }
     }
 
     private func check(_ result: [String: Any]) throws {
         if (result["ok"] as? Bool) == false {
-            throw LogError.server((result["error"] as? String).map { "Couldn’t save (\($0))." } ?? "Couldn’t save.")
+            throw LogError.server((result["error"] as? String) ?? "save_failed")
         }
     }
 }

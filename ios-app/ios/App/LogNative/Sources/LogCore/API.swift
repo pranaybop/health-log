@@ -116,12 +116,11 @@ public enum LogAPI {
         req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         req.setValue("max-age=3600", forHTTPHeaderField: "cache-control")
         req.httpBody = body
-        let (data, response) = try await send(req)
+        let (_, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw LogError.network("No response.") }
         guard (200..<300).contains(http.statusCode) else {
-            let bodyText = String(data: data, encoding: .utf8) ?? ""
-            let snippet = bodyText.count > 180 ? String(bodyText.prefix(180)) : bodyText
-            throw LogError.server(snippet.isEmpty ? "The photo upload returned \(http.statusCode)." : snippet)
+            // Storage answers with raw JSON; keep it out of the app.
+            throw LogError.server("The photo upload didn’t go through. Try again.")
         }
     }
 

@@ -126,12 +126,12 @@ struct MealSheet: View {
             do {
                 let r = try await store.write("meal_log", MealAI.payload(clean, mealType: mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: usedAI))
                 if (r["ok"] as? Bool) == false {
-                    message = "Couldn’t save (\((r["error"] as? String) ?? "error"))."
+                    message = SaveText.failure(code: (r["error"] as? String) ?? "write_failed", field: r["field"] as? String, action: "meal_log")
                 } else {
                     dismiss()
                 }
             } catch {
-                message = (error as? LogError)?.message ?? "Couldn’t save."
+                message = SaveText.failure(error, action: "meal_log")
             }
         }
     }
