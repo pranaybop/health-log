@@ -64,6 +64,17 @@ struct TodaySummaryModel: Equatable {
     let detail: String
     let footnote: String
 
+    /// Names the compound, because the drug still in your system can differ from the next one
+    /// on the plan (for example after a switch): "Next dose: Retatrutide 2 mg in 2 days."
+    static func nextDoseLine(compound: String?, doseMg: Double?, days: Int) -> String {
+        let name = MLFmt.compound(compound ?? "")
+        let dose = doseMg.map { " \(DosePlanRow.amount($0)) mg" } ?? ""
+        let what = name.isEmpty ? "Next dose" : "Next dose: \(name)\(dose)"
+        if days < 0 { return "\(what) is overdue." }
+        if days == 0 { return "\(what) is due today." }
+        return "\(what) \(TodayText.daysWord(days))."
+    }
+
     static func make(_ m: TodayModel, readiness: Readiness.Day?, updatedAt: Date?) -> TodaySummaryModel {
         let refTime = m.isToday ? m.now : LogTime.noon(m.key).addingTimeInterval(6 * 3600)
         let levels = Analytics.compoundLevels(m.d, at: refTime)
@@ -108,12 +119,10 @@ struct TodaySummaryModel: Equatable {
 
         if !levels.isEmpty {
             let amounts = levels.map { "\($0.name) \($0.amountText(at: refTime))" }.joined(separator: ", ")
+            lines.append("Estimated remaining: \(amounts).")
             if let plan = Analytics.nextPlanned(m.d, now: m.now), m.isToday {
                 let days = LogTime.daysUntil(LogTime.noon(plan.plannedOn), now: m.now)
-                let timing = days <= 0 ? "next dose due" : "next dose \(TodayText.daysWord(days))"
-                lines.append("Estimated remaining: \(amounts) (\(timing)).")
-            } else {
-                lines.append("Estimated remaining: \(amounts).")
+                lines.append(nextDoseLine(compound: plan.compound, doseMg: plan.doseMg, days: days))
             }
         } else if let cal = m.totals?.calories, let target = m.targets.calories, target > 0 {
             let left = target - cal
