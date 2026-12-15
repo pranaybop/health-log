@@ -9,7 +9,7 @@ A GLP-1 and health tracker built on top of the private `log` schema in Supabase 
 
 Do not put passcodes, access tokens, API keys or other secrets in this repo; it's public. Tests and CI screenshots run on made-up data only (`ios-app/ios/screenshots/demo.json`, `ios-app/ios/App/LogNative/Tests`, `ml/test_pipeline.py`).
 
-Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement.
+Times follow each account's time zone (the original log is America/Chicago). Meal macros may be estimates. Drug level is a half-life model (tirzepatide 5 days / 120 hours, retatrutide 6 days / 144 hours), not a lab measurement. The iPhone app counts the retatrutide switch from the first logged retatrutide dose, then from `profile.settings.switchOn` when no dose is logged yet. A later dose does not move that date. The seeded protocol `started_on` of 2026-12-06 matches the first logged dose.
 
 Calorie and protein targets come from active `log.goals` rows (`kind` `calories` / `protein`, set with `goal_set`).
 
@@ -19,7 +19,7 @@ Calorie and protein targets come from active `log.goals` rows (`kind` `calories`
 
 | Function | Method | URL | Role |
 | --- | --- | --- | --- |
-| `log-auth` | POST | `https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-auth` | Server-side proxy to Supabase Auth so clients never embed a Supabase key. Actions: `signup`, `signin`, `refresh`, `google_url`, `google_finish`, `apple_finish`, `reset`, `signout`, `me`, and passcode-gated `claim`. |
+| `log-auth` | POST | `https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-auth` | Server-side proxy to Supabase Auth so clients never embed a Supabase key. Actions: `signup`, `signin`, `refresh`, `google_url`, `google_finish`, `reset`, `signout`, `me`, and passcode-gated `claim`. |
 | `log-dashboard` | GET | `https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-dashboard` | Read-only. Calls `public.log_dashboard_payload_for(p_user)` and returns that user's JSON (`as_of`, meals, weights, doses, daily_totals, weekly_summary, daily_health, health_metrics, workouts, workout_count, run_weeks, health_span, checkins, side_effects, food_thoughts, protocol, dose_plan, vials, measurements, profile, regimens, goals, ml_prediction). Adds `account` and signed `progress_photos`. |
 | `log-write` | POST | `https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/log-write` | Body: `{ "action": "<name>", "payload": { ... } }`. Calls that action's `*_for` RPC, except `progress_photo_sign` (upload URL only). |
 | `health-meals` | PATCH, legacy POST | `https://qnbshmenmurdaogslmrj.supabase.co/functions/v1/health-meals` | Syncs meals written to Apple Health (e.g. MyFitnessPal) for a `[from, to]` date range via `public.log_health_meals_merge_for`. Missing items and nutrients are preserved because Apple Health can hide them when read access changes. A meal removed in the source app can be removed from Log’s meal history. |

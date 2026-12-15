@@ -12,7 +12,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 - **Offline:** the last data opens without a connection, and simple logs queue until you're back online.
 
 ### Today
-- One day at a time: swipe, use the week strip or month picker to move between days.
+- Swipe between days or tap the date to open the month picker.
 - **Readiness** right under the weight: a gauge with the 0–10 score, a meter per scored signal showing better or worse than your normal, one line naming the one or two signals that moved it most, and the last 7 days.
 - **Weight hero:** current weight and trend, change since start, pace as lb a week and % of body weight.
 - **Goal coaching** (`LogCore/GoalCoach.swift`): a **weekly check-in** in the Food card once a week when you have a calorie target (last week's intake and scale trend against maintenance; the target moves at most 150 kcal a week; it says when the scale and your logged food disagree by 0.75 lb a week or more), a **protein** suggestion of 1.4 g per kg of goal weight, **Holding at goal** once your trend has reached the goal (goal ± 3 lb), a **This week** row (strength sessions out of 3, water and fiber today), a one-time offer to turn on the check-in and weigh-in **reminders**, and a look back **14–56 days after a GLP-1 switch** (food noise, side effects and weight trend, before and after).
@@ -37,7 +37,7 @@ Log is a GLP-1 and health tracker for iPhone. Version 2.0 is fully native: Today
 - **Summary:** tiles for weight, food, maintenance, medication and recovery that open their section.
 - **Ask your data:** chat with your log in the app, answered by Apple Intelligence on the phone or your own AI key (details below).
 - **Weight:** smoothed trend line over weigh-ins, ranges 1M / 3M / 1Y / All / Since GLP-1, swipe back through history with the scale refitting to what's on screen, compare-with overlays (calories, steps, sleep, resting HR, HRV, food thoughts, food noise), a straight-line projection, goal line and dose markers. **Progress** (counted from your first GLP-1 shot, so years-old Apple Health weigh-ins don't count): % of the way to goal, lost and to go, pace (the same as the Weight card's), predicted goal date, 5 lb milestones (ticked on the first weigh-in at or under each, with an expected date for the rest), today's trend change, lowest trend, change over 1 week to all time. **Stall check**, **body composition** (BMI, body fat, lean mass, share of loss that was lean) and **progress photos**.
-- **Food:** daily calories and protein against targets, the **calorie breakdown** for an average logged day in the last 30, **maintenance calories** (from food logs and weight trend, and from the Apple Watch), **protein target** hit rate, **food thoughts** by day and time.
+- **Food:** daily calories and protein against the GoalCoach targets (the weekly check-in calorie target, and protein at 1.4 g per kg of goal weight), the **calorie breakdown** for an average logged day in the last 30, **maintenance calories** (from food logs and weight trend, and from the Apple Watch), **protein target** hit rate, **food thoughts** by day and time.
 - **Meds:** wear-off, the week after a shot, appetite by drug level, retatrutide vs tirzepatide, cycle recaps, feel report, side effects.
 - **Body:** **Readiness** score (below), off your normal history, heart, everything else from Apple Health, measurements.
 - **Training:** steps and workouts.
