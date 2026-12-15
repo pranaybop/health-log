@@ -152,7 +152,10 @@ final class TrendsTests: XCTestCase {
         XCTAssertEqual(r.tirz.effectAvg ?? 0, 2.5, accuracy: 1e-9)
         XCTAssertEqual(r.tirz.rhr ?? 0, 63.785714285714285, accuracy: 1e-9)
         XCTAssertEqual(r.tirz.burn ?? 0, 2833, accuracy: 1e-9)
-        XCTAssertEqual(r.tirz.sleep ?? 0, 6.916785714285715, accuracy: 1e-9)
+        // Oct 27 through Nov 23 contains 27 reported nights, totalling 191.22 h.
+        // Nov 22 has only Deep + REM (147 min), so it cannot stand in for a full night.
+        XCTAssertNil(Analytics.sleepHours(d, on: "2026-11-22"))
+        XCTAssertEqual(try XCTUnwrap(r.tirz.sleep), 191.22 / 27.0, accuracy: 1e-9)
     }
 
     func testExplorerAndWall() {

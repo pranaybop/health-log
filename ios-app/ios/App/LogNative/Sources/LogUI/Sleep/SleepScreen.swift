@@ -58,8 +58,20 @@ public struct SleepScreen: View {
                 Spacer(minLength: 0)
             }
 
-            if let s = r.stages, s.total > 0 {
-                stagesBar(s)
+            if let stages = r.stages {
+                if r.restorativePct != nil {
+                    stagesBar(stages)
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(r.source == "WHOOP" ? "Watch stages · Separate source" : "Sleep stages · Incomplete")
+                            .font(.subheadline.weight(.medium))
+                        Text("Deep \(stageMinutes(stages.deep)) · REM \(stageMinutes(stages.rem)) · Core \(stageMinutes(stages.core))")
+                        Text("Stages are excluded from this score.")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(LogColor.ink2)
+                    .accessibilityIdentifier("sleep.partialStages")
+                }
             }
         }
         .accessibilityIdentifier("sleep.hero")
@@ -122,6 +134,11 @@ public struct SleepScreen: View {
         .frame(width: 82, height: 82)
     }
 
+    private func stageMinutes(_ value: Double?) -> String {
+        guard let value, value >= 0 else { return "missing" }
+        return "\(Fmt.num(value))m"
+    }
+
     private func stagesBar(_ s: SleepStages) -> some View {
         let total = max(1, s.total)
         let deep = s.deep ?? 0
@@ -178,7 +195,7 @@ public struct SleepScreen: View {
                 metricTile(
                     title: "Restorative (Deep+REM)",
                     value: r.restorativePct.map { "\(Int($0.rounded()))%" } ?? "—",
-                    sub: "Target 35–45%",
+                    sub: r.restorativePct == nil ? "Needs matching stage data" : "Target 35–45%",
                     good: (r.restorativePct ?? 0) >= 35
                 )
                 metricTile(
