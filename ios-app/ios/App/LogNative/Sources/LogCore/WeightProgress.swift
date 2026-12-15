@@ -82,7 +82,7 @@ public enum WeightProgress {
         // The Weight card's pace (a line through the last 4 weeks of weigh-ins, or as many
         // as this run has), so both cards agree; else the trend's change over what there is.
         let span = last.at.timeIntervalSince(first.at) / 86400
-        let weekly = Analytics.Trends.recentPace(sm, days: 28)?.weekly
+        let weekly = Analytics.recentPace(sm, days: 28)?.weekly
             ?? (span >= 7 ? Analytics.trendRate(sm, days: min(28, span)) : nil)
         let towardPerWeek = weekly.map { $0 * dir } ?? 0
 

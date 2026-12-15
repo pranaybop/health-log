@@ -46,7 +46,7 @@ struct TrWeightModel {
     var byTime: [Date: WeightPoint]
     var goal: Double?
     var proj: TrendsCalc.Projection?
-    var pace: TrendsCalc.Pace?
+    var pace: WeightPace?
     var loss: TrendsCalc.LossRate?
     var glp1: Date
     var reta: Date?
@@ -64,7 +64,7 @@ struct TrWeightModel {
         byTime = map
         goal = d.profile?.goalWeightLb
         proj = TrendsCalc.weightProjection(sm)
-        pace = TrendsCalc.recentPace(sm, days: 28)
+        pace = Analytics.recentPace(sm, days: 28)
         loss = TrendsCalc.lossRate(sm)
         glp1 = TrendsCalc.firstGlp1At(d)
         reta = Analytics.retaSwitchAt(d)
