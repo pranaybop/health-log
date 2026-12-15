@@ -36,7 +36,6 @@ public struct LogScreen: View {
                     CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
                 }
                 .id("checkin")
-                MLEarnItCard().id("earn")
                 TodaySectionHeader("More to log")
                     .id("more")
                 Group {

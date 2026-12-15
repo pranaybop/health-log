@@ -203,7 +203,6 @@ public struct MedsScreen: View {
         case .history:
             if let synced = store.dashboard { MLDoseHistoryCard(data: synced).id("history") }
             MLTitrationCard(data: data).id("titration")
-            SwitchCard().id("switch")
             if !data.protocols.isEmpty { MLProtocolCard(data: data).id("protocol") }
         }
     }
