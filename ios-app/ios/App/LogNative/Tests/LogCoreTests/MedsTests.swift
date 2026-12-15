@@ -168,6 +168,7 @@ final class MedsTests: XCTestCase {
     }
 
     /// The first logged retatrutide dose sets the switch. A later, larger dose does not move it.
+    @MainActor
     func testFirstRetatrutideDoseSetsTheSwitch() throws {
         let json = """
         {"protocol":[{"compound":"retatrutide","status":"paused","started_on":"2026-12-06","half_life_hours":144}],
