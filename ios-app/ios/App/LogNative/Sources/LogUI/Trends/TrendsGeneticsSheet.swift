@@ -47,12 +47,12 @@ struct TrendsGeneticsSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: [.plainText, .commaSeparatedText, .data],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImport(result)
+            .sheet(isPresented: $showImporter) {
+                DocumentPickerSheet(contentTypes: [.plainText, .commaSeparatedText, .data]) { result in
+                    showImporter = false
+                    if let result { handleImport(result) }
+                }
+                .ignoresSafeArea()
             }
             .confirmationDialog("Delete all stored genetic markers for this account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete genetic data", role: .destructive) {
@@ -215,26 +215,18 @@ struct TrendsGeneticsSheet: View {
         }
     }
 
-    private func handleImport(_ result: Result<[URL], Error>) {
+    private func handleImport(_ result: Result<PickedDocumentFile, Error>) {
         errorMessage = nil
         switch result {
         case .failure(let err):
-            errorMessage = err.localizedDescription
-        case .success(let urls):
-            guard let url = urls.first else { return }
+            errorMessage = "Could not read that file: \(err.localizedDescription)"
+        case .success(let file):
             busy = true
             Task {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let text = try String(contentsOf: url, encoding: .utf8)
-                    let name = url.lastPathComponent
-                    let parsed = geneticsStore.importText(text, filename: name)
-                    if parsed.calls.isEmpty {
-                        errorMessage = "Scanned \(parsed.totalRowsScanned) rows in \(name), but none matched the curated pharmacogenomics rsID panel."
-                    }
-                } catch {
-                    errorMessage = "Could not read that file: \(error.localizedDescription)"
+                let text = String(data: file.data, encoding: .utf8) ?? String(decoding: file.data, as: UTF8.self)
+                let parsed = geneticsStore.importText(text, filename: file.filename)
+                if parsed.calls.isEmpty {
+                    errorMessage = "Scanned \(parsed.totalRowsScanned) rows in \(file.filename), but none matched the curated pharmacogenomics rsID panel."
                 }
                 busy = false
             }

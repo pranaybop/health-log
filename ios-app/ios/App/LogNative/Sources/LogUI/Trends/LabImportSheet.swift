@@ -6,14 +6,76 @@ import Vision
 import UniformTypeIdentifiers
 import LogCore
 
-enum LabImportMode: Identifiable {
+struct PickedDocumentFile: Sendable, Equatable, Identifiable {
+    let id = UUID()
+    let filename: String
+    let fileExtension: String
+    let data: Data
+}
+
+/// Native iOS document picker backed by `UIDocumentPickerViewController(..., asCopy: true)`.
+/// Copying into the app sandbox avoids iCloud/Files security-scoped read errors and SwiftUI
+/// `.fileImporter` presentation glitches when used inside sheets.
+struct DocumentPickerSheet: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
+    let onComplete: (Result<PickedDocumentFile, Error>?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onComplete: onComplete)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onComplete: (Result<PickedDocumentFile, Error>?) -> Void
+
+        init(onComplete: @escaping (Result<PickedDocumentFile, Error>?) -> Void) {
+            self.onComplete = onComplete
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else {
+                onComplete(nil)
+                return
+            }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let picked = PickedDocumentFile(
+                    filename: url.lastPathComponent,
+                    fileExtension: url.pathExtension.lowercased(),
+                    data: data
+                )
+                onComplete(.success(picked))
+            } catch {
+                onComplete(.failure(error))
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onComplete(nil)
+        }
+    }
+}
+
+enum LabImportMode: Identifiable, Equatable {
     case pdf
+    case pickedFile(PickedDocumentFile)
     case photo
     case manual
 
     var id: String {
         switch self {
         case .pdf: return "pdf"
+        case .pickedFile(let file): return "picked-\(file.id.uuidString)"
         case .photo: return "photo"
         case .manual: return "manual"
         }
@@ -98,20 +160,20 @@ struct LabImportSheet: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [.pdf, .commaSeparatedText, .plainText],
-                allowsMultipleSelection: false
-            ) { result in
-                handleFileImport(result)
+            .sheet(isPresented: $showFileImporter) {
+                DocumentPickerSheet(contentTypes: [.pdf, .commaSeparatedText, .plainText]) { result in
+                    showFileImporter = false
+                    if let result { handlePickedDocument(result) }
+                }
+                .ignoresSafeArea()
             }
             .onChange(of: selectedPhoto) { _, item in
                 guard let item else { return }
                 Task { await handlePhotoImport(item) }
             }
-            .onAppear {
-                if initialMode == .pdf && !hasPickedSource {
-                    showFileImporter = true
+            .task {
+                if case .pickedFile(let file) = initialMode, !hasPickedSource {
+                    await processPickedDocument(file)
                 }
             }
         }
@@ -119,7 +181,7 @@ struct LabImportSheet: View {
 
     private var titleText: String {
         switch initialMode {
-        case .pdf: return "Import lab PDF"
+        case .pdf, .pickedFile: return "Import lab PDF"
         case .photo: return "Import lab photo"
         case .manual: return "Add lab reading"
         }
@@ -358,45 +420,64 @@ struct LabImportSheet: View {
 
     // MARK: - Actions
 
-    private func handleFileImport(_ result: Result<[URL], Error>) {
+    private func handlePickedDocument(_ result: Result<PickedDocumentFile, Error>) {
         errorMessage = nil
         statusMessage = nil
         switch result {
         case .failure(let err):
-            errorMessage = err.localizedDescription
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            busy = true
-            Task {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let data = try Data(contentsOf: url)
-                    let ext = url.pathExtension.lowercased()
-                    let name = url.lastPathComponent
-                    var pages: [LabPageText] = []
-                    if ext == "pdf", let pdf = PDFDocument(data: data) {
-                        for idx in 0..<pdf.pageCount {
-                            let text = pdf.page(at: idx)?.string ?? ""
-                            pages.append(LabPageText(pageNumber: idx + 1, text: text))
-                        }
-                        mediaKind = .pdf
-                        sourceData = data
-                        sourceExtension = "pdf"
-                    } else {
-                        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-                        pages = [LabPageText(pageNumber: 1, text: text)]
-                        mediaKind = .manual
-                        sourceData = nil
-                        sourceExtension = nil
-                    }
-                    applyParsedPages(pages, filename: name)
-                } catch {
-                    errorMessage = "Could not read that file: \(error.localizedDescription)"
-                }
-                busy = false
-            }
+            errorMessage = "Could not read that file: \(err.localizedDescription)"
+        case .success(let file):
+            Task { await processPickedDocument(file) }
         }
+    }
+
+    private func processPickedDocument(_ file: PickedDocumentFile) async {
+        errorMessage = nil
+        statusMessage = nil
+        busy = true
+        defer { busy = false }
+
+        let isPDF = file.fileExtension == "pdf" || file.data.starts(with: Data("%PDF".utf8))
+        var pages: [LabPageText] = []
+        if isPDF, let pdf = PDFDocument(data: file.data) {
+            for idx in 0..<pdf.pageCount {
+                let page = pdf.page(at: idx)
+                var text = page?.string ?? ""
+                // Fall back to on-device Vision OCR for scanned/image-only PDF pages.
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let page,
+                   let cgImage = renderPDFPage(page) {
+                    text = (try? await recognizeText(in: cgImage)) ?? ""
+                }
+                pages.append(LabPageText(pageNumber: idx + 1, text: text))
+            }
+            mediaKind = .pdf
+            sourceData = file.data
+            sourceExtension = "pdf"
+        } else {
+            let text = String(data: file.data, encoding: .utf8) ?? String(decoding: file.data, as: UTF8.self)
+            pages = [LabPageText(pageNumber: 1, text: text)]
+            mediaKind = .manual
+            sourceData = nil
+            sourceExtension = nil
+        }
+        applyParsedPages(pages, filename: file.filename)
+    }
+
+    private func renderPDFPage(_ page: PDFPage) -> CGImage? {
+        let bounds = page.bounds(for: .mediaBox)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale: CGFloat = 2.0
+        let targetSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let image = renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: targetSize))
+            ctx.cgContext.translateBy(x: 0, y: targetSize.height)
+            ctx.cgContext.scaleBy(x: scale, y: -scale)
+            page.draw(with: .mediaBox, to: ctx.cgContext)
+        }
+        return image.cgImage
     }
 
     private func handlePhotoImport(_ item: PhotosPickerItem) async {
