@@ -111,8 +111,12 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
 
     private override init() { super.init() }
 
+    /// Call from application(_:didFinishLaunchingWithOptions:). Starts following the log right away,
+    /// so a background launch (the Apple Health refresh) that never loads a screen still cancels a
+    /// shot reminder for a plan row removed elsewhere (the web app or the bot).
     public func install() {
         UNUserNotificationCenter.current().delegate = self
+        Task { @MainActor in self.startObserving() }
     }
 
     /// Reschedule whenever the dashboard changes, and once with whatever is already loaded.
@@ -123,6 +127,13 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
             HomeWidgets.publish(d)
             ProgressNotifier.check(d)
         }
+        startObserving()
+    }
+
+    /// Follows the dashboard once, however many times it's called. No reschedule here: with nothing
+    /// loaded yet that would clear every reminder until data arrives.
+    @MainActor
+    private func startObserving() {
         guard !observing else { return }
         observing = true
         observe()
