@@ -3,38 +3,6 @@ import UIKit
 import LogCore
 
 
-struct TrSummarySectionView: View {
-    var m: TrSummaryModel
-    var open: (String) -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    /// One column at accessibility text sizes, so labels and values don't split mid-word.
-    static func columns(_ size: DynamicTypeSize) -> Int { size.isAccessibilitySize ? 1 : 2 }
-
-    var body: some View {
-        let columns = Self.columns(typeSize)
-        let pairCount = (m.tiles.count / columns) * columns
-        let paired = Array(m.tiles.prefix(pairCount))
-        let oddTile = pairCount == m.tiles.count ? nil : m.tiles.last
-        VStack(alignment: .leading, spacing: LogMetric.stack) {
-            VStack(alignment: .leading, spacing: 10) {
-                if !paired.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
-                        ForEach(paired) { t in
-                            TrSummaryTileView(tile: t) { open(t.section) }
-                        }
-                    }
-                }
-                if let oddTile {
-                    TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
-                }
-            }
-            .id("summary-tiles")
-            TrWeightCard(m: m.weight).id("weight")
-        }
-    }
-}
-
 struct TrSummaryTileView: View {
     var tile: TrendsCalc.SummaryTile
     var action: () -> Void
@@ -78,9 +46,33 @@ struct TrSummaryTileView: View {
 struct TrWeightSectionView: View {
     var m: TrWeightSection
     var photos: [ProgressPhoto] = []
+    var open: (String) -> Void = { _ in }
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One column at accessibility text sizes, so labels and values don't split mid-word.
+    static func columns(_ size: DynamicTypeSize) -> Int { size.isAccessibilitySize ? 1 : 2 }
 
     var body: some View {
+        let columns = Self.columns(typeSize)
+        let pairCount = (m.tiles.count / columns) * columns
+        let paired = Array(m.tiles.prefix(pairCount))
+        let oddTile = pairCount == m.tiles.count ? nil : m.tiles.last
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            if !m.tiles.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !paired.isEmpty {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
+                            ForEach(paired) { t in
+                                TrSummaryTileView(tile: t) { open(t.section) }
+                            }
+                        }
+                    }
+                    if let oddTile {
+                        TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                    }
+                }
+                .id("summary-tiles")
+            }
             TrWeightCard(m: m.weight).id("weight")
             if let p = m.weight.progress { TrProgressCard(p: p, now: m.weight.now).id("progress") }
             TrStallCard(s: m.stall).id("stall")

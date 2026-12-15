@@ -2,18 +2,17 @@ import SwiftUI
 import LogCore
 import LogWhoop
 
-/// Dedicated Sleep & Overnight Recovery tab combining Apple Watch and WHOOP data
+/// Sleep & Overnight Recovery detail view combining Apple Watch and WHOOP data
 /// with research-backed sleep scoring (AASM, NSF, Nedeltcheva 2010, Sleep Regularity).
-public struct SleepScreen: View {
+/// Opened from Today's Sleep ring or Trends → Body instead of occupying a dedicated tab.
+struct SleepDetailContent: View {
     @Environment(LogStore.self) private var store
     @State private var showResearchNotes = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         let now = TodayDebug.now ?? Date()
-        ScreenScaffold("Sleep", subtitle: store.dashboard.map { _ in LogTime.longDate(now, now: now) }) {
+        VStack(alignment: .leading, spacing: LogMetric.stack) {
             if let d = store.dashboard {
                 let r = SleepCalc.report(d, now: now)
                 heroCard(r)
@@ -148,18 +147,18 @@ public struct SleepScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             GeometryReader { g in
                 HStack(spacing: 2) {
-                    if deep > 0 { RoundedRectangle(cornerRadius: 3).fill(Color.indigo).frame(width: g.size.width * deep / total) }
-                    if rem > 0 { RoundedRectangle(cornerRadius: 3).fill(Color.cyan).frame(width: g.size.width * rem / total) }
-                    if core > 0 { RoundedRectangle(cornerRadius: 3).fill(Color.blue.opacity(0.65)).frame(width: g.size.width * core / total) }
-                    if awake > 0 { RoundedRectangle(cornerRadius: 3).fill(Color.orange.opacity(0.7)).frame(width: g.size.width * awake / total) }
+                    if deep > 0 { RoundedRectangle(cornerRadius: 3).fill(LogColor.s3).frame(width: g.size.width * deep / total) }
+                    if rem > 0 { RoundedRectangle(cornerRadius: 3).fill(LogColor.s4).frame(width: g.size.width * rem / total) }
+                    if core > 0 { RoundedRectangle(cornerRadius: 3).fill(LogColor.s1).frame(width: g.size.width * core / total) }
+                    if awake > 0 { RoundedRectangle(cornerRadius: 3).fill(LogColor.axis).frame(width: g.size.width * awake / total) }
                 }
             }
             .frame(height: 10)
             HStack(spacing: 12) {
-                stageLegend("Deep", min: deep, color: .indigo)
-                stageLegend("REM", min: rem, color: .cyan)
-                stageLegend("Core", min: core, color: .blue.opacity(0.65))
-                if awake > 0 { stageLegend("Awake", min: awake, color: .orange.opacity(0.7)) }
+                stageLegend("Deep", min: deep, color: LogColor.s3)
+                stageLegend("REM", min: rem, color: LogColor.s4)
+                stageLegend("Core", min: core, color: LogColor.s1)
+                if awake > 0 { stageLegend("Awake", min: awake, color: LogColor.axis) }
             }
         }
         .padding(.top, 4)
@@ -345,5 +344,41 @@ public struct SleepScreen: View {
                 (src == "Watch" ? LogColor.surface2 : LogColor.accent.opacity(0.12)),
                 in: Capsule()
             )
+    }
+}
+
+/// Pushed Sleep detail page (used from Trends → Body).
+struct SleepDetailPage: View {
+    var body: some View {
+        ScrollView {
+            SleepDetailContent()
+                .padding(LogMetric.gutter)
+        }
+        .background(LogColor.bg.ignoresSafeArea())
+        .navigationTitle("Sleep & recovery")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Modal Sleep detail sheet (opened from Today's Sleep ring).
+struct SleepDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                SleepDetailContent()
+                    .padding(LogMetric.gutter)
+            }
+            .background(LogColor.bg.ignoresSafeArea())
+            .navigationTitle("Sleep & recovery")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.large])
     }
 }
