@@ -6,30 +6,25 @@
 #      ios/screenshots/demo.json into the app bundle (Release builds leave it out).
 #   3. XCUI tests (AppUITests) on that Debug build, launched with -demo so they read the
 #      bundled demo.json. Only when shots is "all" (a push to main, or Run workflow).
-#      A feature-branch push (shots=quick) skips them: on pranay-mac-mini the step took
-#      122 seconds, longer than the quick screenshot set, so it stays off that path.
+#      shots=quick skips them.
 #   4. screenshots: the app opens on each tab with -demo <tab>, from every list in
 #      ios-app/ios/screenshots/*.txt (one line each: name tab light|dark [more launch arguments]).
 #      They're printed into the log as base64 JPEG lines (IMGDATA <name> ...), so they can be read
 #      without downloading artifacts.
 #
-# Called by ios-ipa.yml (main) and native.yml (dispatch only). With soft: true every
-# check still runs and the summary line says NATIVE-CHECK: PASS or FAIL, but the run itself never
-# fails, so work in progress sends no failure emails.
+# Called only by ios-ipa.yml, on a push to main or a manual workflow_dispatch.
+# Pull requests do not call this workflow.
 name: iPhone app checks
 
 on:
   workflow_call:
     inputs:
-      soft:
-        type: boolean
-        default: false
       # JSON text, not a YAML list. "macos-15" or ["self-hosted","macOS","ARM64","mac-mini"].
       runs_on:
         type: string
         default: '"macos-15"'
       # "all": every list in ios-app/ios/screenshots (about 75 shots, ~20 min).
-      # "quick": only base.txt (one shot per tab), for routine .ipa builds.
+      # "quick": only base.txt (one shot per tab). The .ipa workflow passes all.
       shots:
         type: string
         default: all
@@ -46,24 +41,6 @@ jobs:
     # and a group would cancel a waiting build whenever another job queued behind it.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 2
-
-      - name: Check changed Swift lines for unsafe casts, tries and unwraps
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -eu
-          if ! git diff --quiet "$BASE_SHA" HEAD -- ':(glob)ios-app/**/*.swift' ':(exclude,glob)**/WhoopRS/**'; then
-            lint_dir=$(mktemp -d "$RUNNER_TEMP/swiftlint.XXXXXX")
-            curl --fail --location --silent --show-error --retry 2 \
-              https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip -o "$lint_dir/tool.zip"
-            echo "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  $lint_dir/tool.zip" | shasum -a 256 -c -
-            unzip -q "$lint_dir/tool.zip" swiftlint -d "$lint_dir"
-            export PATH="$lint_dir:$PATH"
-          fi
-          python3 ios-app/ci/lint-changes.py "$BASE_SHA"
 
       - name: Pick Xcode
         run: |
@@ -234,19 +211,17 @@ jobs:
           exit $fail
 
       - name: Result
-        env:
-          SOFT: ${{ inputs.soft }}
         run: |
           P="${{ steps.package.outcome }}"; B="${{ steps.build.outcome }}"; U="${{ steps.uitests.outcome }}"; S="${{ steps.shots.outcome }}"
           echo "package tests: $P, build: $B, ui tests: $U, screenshots: $S"
           echo "Runner: $RUNNER_NAME ($RUNNER_ENVIRONMENT)"
-          # skipped: the quick path leaves UI tests off. A ran step still has to succeed.
+          # skipped: shots=quick leaves UI tests off. A ran step still has to succeed.
           if [ "$U" = success ] || [ "$U" = skipped ]; then UI_OK=1; else UI_OK=0; fi
           if [ "$P" = success ] && [ "$B" = success ] && [ "$UI_OK" = 1 ] && [ "$S" = success ]; then R=PASS; else R=FAIL; fi
           echo "NATIVE-CHECK: $R"
           echo "### NATIVE-CHECK: $R (package tests $P, build $B, ui tests $U, screenshots $S)" >> "$GITHUB_STEP_SUMMARY"
           echo "Runner: $RUNNER_NAME ($RUNNER_ENVIRONMENT)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$R" = FAIL ] && [ "$SOFT" != "true" ]; then exit 1; fi
+          if [ "$R" = FAIL ]; then exit 1; fi
 
       - name: Clean up the self-hosted runner
         if: always() && runner.environment == 'self-hosted'
