@@ -97,6 +97,8 @@ public struct TrendsScreen: View {
         switch active {
         case "biology":
             TrBiologySectionView(dashboard: d, now: now)
+        case "labs":
+            TrLabsSectionView()
         case "weight":
             TrWeightSectionView(m: cache.get("weight", stamp: stamp) {
                 TrWeightSection(weight: TrWeightModel(d, now: now), stall: TrendsCalc.stallCheck(d, now: now), body: TrendsCalc.bodyComp(d))

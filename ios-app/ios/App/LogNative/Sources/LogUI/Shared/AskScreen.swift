@@ -237,7 +237,8 @@ struct AskSectionView: View {
                     answer = r.answer
                 } else {
                     guard let cfg else { throw LogError.server("Add an AI key under Account first.") }
-                    answer = try await AskCloud.send(cfg, system: Self.toolInstructions(d), turns: history, dashboard: d)
+                    answer = try await AskCloud.send(cfg, system: Self.toolInstructions(d), turns: history, dashboard: d,
+                                                     recordScope: LocalRecordScope.currentKey(from: store))
                     guard !Task.isCancelled, !store.isLocked else { return }
                 }
                 appendTurn(AskTurn(role: .assistant, text: answer))

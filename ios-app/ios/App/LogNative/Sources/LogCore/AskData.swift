@@ -189,7 +189,7 @@ public enum AskCloud {
     static let maxRounds = 6
 
     public static func send(_ config: MealAIConfig, system: String, turns: [AskTurn], dashboard: Dashboard? = nil,
-                            now: Date = Date()) async throws -> String {
+                            now: Date = Date(), recordScope: String? = nil) async throws -> String {
         let name = config.provider.name
         var messages = initialMessages(config.provider, turns: turns)
         for _ in 0..<maxRounds {
@@ -206,7 +206,7 @@ public enum AskCloud {
                     messages.append(["role": "assistant", "content": content])
                     messages.append(["role": "user", "content": calls.map { c -> [String: Any] in
                         ["type": "tool_result", "tool_use_id": c["id"] as? String ?? "",
-                         "content": AskTools.run(c["name"] as? String ?? "", arguments: c["input"] as? [String: Any] ?? [:], d: d, now: now)]
+                         "content": AskTools.run(c["name"] as? String ?? "", arguments: c["input"] as? [String: Any] ?? [:], d: d, now: now, recordScope: recordScope)]
                     }])
                     continue
                 }
@@ -221,7 +221,7 @@ public enum AskCloud {
                         let argText = fn["arguments"] as? String ?? "{}"
                         let args = (try? JSONSerialization.jsonObject(with: Data(argText.utf8))) as? [String: Any] ?? [:]
                         messages.append(["role": "tool", "tool_call_id": c["id"] as? String ?? "",
-                                         "content": AskTools.run(fn["name"] as? String ?? "", arguments: args, d: d, now: now)])
+                                         "content": AskTools.run(fn["name"] as? String ?? "", arguments: args, d: d, now: now, recordScope: recordScope)])
                     }
                     continue
                 }
@@ -234,7 +234,7 @@ public enum AskCloud {
                     messages.append(content)
                     messages.append(["role": "user", "parts": calls.map { c -> [String: Any] in
                         let fname = c["name"] as? String ?? ""
-                        let result = AskTools.run(fname, arguments: c["args"] as? [String: Any] ?? [:], d: d, now: now)
+                        let result = AskTools.run(fname, arguments: c["args"] as? [String: Any] ?? [:], d: d, now: now, recordScope: recordScope)
                         let response: [String: Any] = ["name": fname, "response": ["result": result]]
                         return ["functionResponse": response]
                     }])
