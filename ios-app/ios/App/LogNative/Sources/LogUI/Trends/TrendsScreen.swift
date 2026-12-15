@@ -53,6 +53,22 @@ public struct TrendsScreen: View {
                     ProgressView("Loading trends…").frame(maxWidth: .infinity).padding()
                 }
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        ForEach(TrSection.all) { section in
+                            Button { select(section.id, proxy: proxy) } label: {
+                                if section.id == active { Label(section.label, systemImage: "checkmark") }
+                                else { Text(section.label) }
+                            }
+                        }
+                    } label: {
+                        Label("All sections", systemImage: "list.bullet")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .accessibilityIdentifier("trends.allSections")
+                }
+            }
             .task(id: store.dataTime) { await debugScroll(proxy) }
             .onAppear { openPending() }
             .onReceive(NotificationCenter.default.publisher(for: TrendsRouter.opened)) { _ in openPending() }
