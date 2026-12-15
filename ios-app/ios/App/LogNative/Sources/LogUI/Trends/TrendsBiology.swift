@@ -1,8 +1,6 @@
 import SwiftUI
 import LogCore
 
-/// Trends > Biology tab: Bevel-style Biological Age radial dial followed by the
-/// Biomarkers sparkline stack (Weight, HRV, RHR, Body Fat %, Lean Body Mass, VO2 Max, Blood Pressure).
 struct TrBiologySectionView: View {
     let dashboard: Dashboard
     let now: Date
