@@ -3,12 +3,44 @@ import LogCore
 
 
 struct TrBodySectionView: View {
+    @Environment(LogStore.self) private var store
     @State private var showMore = false
     var m: TrBodyModel
     var canSync: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            if let d = store.dashboard {
+                let r = SleepCalc.report(d, now: m.now)
+                NavigationLink {
+                    SleepDetailPage().environment(store)
+                } label: {
+                    LogCard("Sleep & recovery") {
+                        HStack(alignment: .center, spacing: 12) {
+                            Image(systemName: "bed.double.fill")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(LogColor.ringSleep)
+                                .frame(width: 40, height: 40)
+                                .background(LogColor.ringSleep.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.hours.map { "\(Fmt.num($0, 1)) h asleep" } ?? r.band)
+                                    .font(.headline)
+                                    .foregroundStyle(LogColor.ink)
+                                Text(r.score.map { "Score \($0) · \(r.band)" } ?? "Stages, debt, efficiency & overnight vitals")
+                                    .font(.footnote)
+                                    .foregroundStyle(LogColor.ink2)
+                            }
+                            Spacer(minLength: 6)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(LogColor.ink2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .id("sleep-link")
+                .accessibilityIdentifier("trends.body.sleep")
+            }
             if let latest = m.readiness.last { TrReadinessCard(latest: latest, days: m.readiness).id("readiness") }
             if let off = m.off { TrOffNormalCard(o: off, now: m.now).id("off-normal") }
             DisclosureGroup(isExpanded: $showMore) {
