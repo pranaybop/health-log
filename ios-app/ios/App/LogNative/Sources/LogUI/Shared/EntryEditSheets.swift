@@ -83,7 +83,7 @@ struct WeightEditSheet: View {
             withAnimation { message = MLMessage(ok: false, text: "Enter a weight.") }
             return
         }
-        var payload: [String: Any] = [
+        let payload: [String: Any] = [
             "id": id,
             "weight_lb": w,
             "measured_at": MLTime.iso(min(measuredAt, Date())),

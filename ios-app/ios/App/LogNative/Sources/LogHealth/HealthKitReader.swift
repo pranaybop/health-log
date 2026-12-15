@@ -96,6 +96,13 @@ final class HealthKitReader: @unchecked Sendable {
         try Task.checkCancellation()
         let (responses, reply) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
         defer { reply.finish() }
+        startAuthorization(core: core, reply: reply)
+        try await waitForHealthResponse(responses, timeout: .seconds(120), timeoutError: .authorizationTimedOut)
+    }
+
+    /// The callback form, so the wait above can time out (the async form can hang without a reply).
+    @MainActor
+    private func startAuthorization(core: Bool, reply: AsyncThrowingStream<Void, Error>.Continuation) {
         store.requestAuthorization(toShare: [], read: Self.readTypes(core: core)) { success, error in
             if success {
                 reply.yield(())
@@ -104,7 +111,6 @@ final class HealthKitReader: @unchecked Sendable {
                 reply.finish(throwing: error ?? HealthSyncError.notAllowedYet)
             }
         }
-        try await waitForHealthResponse(responses, timeout: .seconds(120), timeoutError: .authorizationTimedOut)
     }
 
     // MARK: Reads

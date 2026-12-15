@@ -1,7 +1,8 @@
 import XCTest
 @testable import LogUI
 
-private final class PostCount {
+/// Only touched from main-queue observers.
+private final class PostCount: @unchecked Sendable {
     var reminders = 0
     var trends = 0
 }
