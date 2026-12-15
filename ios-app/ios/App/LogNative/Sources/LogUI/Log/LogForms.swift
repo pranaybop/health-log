@@ -365,39 +365,153 @@ struct MLDoseForm: View {
 struct MLSideEffectForm: View {
     @Binding var open: Bool
     @Environment(LogStore.self) private var store
+    @State private var quickNote = ""
+    @State private var excludedCodes: Set<String> = []
     @State private var effect = ""
     @State private var severity: Int? = 5
     @State private var notes = ""
     @State private var busy = false
     @State private var message: MLMessage?
 
+    private var parsed: SymptomParseResult {
+        SymptomParser.parse(quickNote, defaultSeverity: severity ?? 5)
+    }
+
+    private var selectedParsed: [ParsedSymptom] {
+        parsed.active.filter { !excludedCodes.contains($0.icpc3Code) }
+    }
+
     var body: some View {
-        MLFold("Side effect", hint: "Name it and rate it 1 to 10", icon: "waveform.path.ecg", open: $open) {
+        MLFold("Side effect", hint: "Type a quick note or pick an effect", icon: "waveform.path.ecg", open: $open) {
             VStack(alignment: .leading, spacing: 16) {
-                MLInput(label: "Effect", text: $effect, placeholder: "Headache, nausea…", maxLength: 80)
+                VStack(alignment: .leading, spacing: 8) {
+                    MLInput(label: "Quick note (understands “no …”)", text: $quickNote, placeholder: "Mild nausea after shot, no headache…", maxLength: 240, identifier: "side.quickNote")
+                    if !parsed.isEmpty {
+                        parsedPreview
+                    }
+                }
+                MLHairline()
+                MLInput(label: "Effect (manual)", text: $effect, placeholder: "Headache, nausea…", maxLength: 80)
                 MLScale(label: "Severity", value: $severity)
                 MLInput(label: "Notes", text: $notes)
-                MLSaveButton(title: "Save side effect", busy: busy, action: save)
+                MLSaveButton(title: saveButtonTitle, busy: busy, action: save)
                 MLMessageView(message: message)
             }
+        }
+        .onChange(of: quickNote) { _, _ in
+            excludedCodes = excludedCodes.intersection(Set(parsed.active.map(\.icpc3Code)))
         }
         .modifier(MLAutoClear(message: $message))
     }
 
+    private var saveButtonTitle: String {
+        if trimmed(effect).isEmpty && !selectedParsed.isEmpty {
+            return selectedParsed.count == 1 ? "Save \(selectedParsed[0].name.lowercased())" : "Save \(selectedParsed.count) symptoms"
+        }
+        return "Save side effect"
+    }
+
+    private var parsedPreview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !parsed.active.isEmpty {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(parsed.active) { item in
+                        let included = !excludedCodes.contains(item.icpc3Code)
+                        Button {
+                            if included { excludedCodes.insert(item.icpc3Code) }
+                            else { excludedCodes.remove(item.icpc3Code) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                                    .font(.caption2)
+                                Text("\(item.name) · \(item.severity)/10")
+                                    .font(.caption.weight(.semibold))
+                                Text(item.icpc3Code)
+                                    .font(.caption2.monospaced())
+                                    .opacity(0.75)
+                            }
+                            .foregroundStyle(included ? LogColor.goodInk : LogColor.ink2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(included ? LogColor.goodSoft : LogColor.surface2, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if !parsed.negated.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "minus.circle")
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                    Text("Skipped (negated): \(parsed.negated.map(\.name).joined(separator: ", "))")
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+            if !parsed.vitals.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "heart.text.square")
+                        .font(.caption)
+                        .foregroundStyle(LogColor.link)
+                    Text("Noted in text: \(parsed.vitals.map { "\($0.kind) \($0.summary)" }.joined(separator: " · "))")
+                        .font(.caption)
+                        .foregroundStyle(LogColor.ink2)
+                }
+            }
+        }
+    }
+
     private func save() {
         guard !busy else { return }
-        let name = trimmed(effect)
-        if name.isEmpty { withAnimation { message = MLMessage(ok: false, text: "Name the side effect.") }; return }
-        var payload: [String: Any] = ["effect": name, "severity": String(severity ?? 5)]
-        let n = trimmed(notes)
-        if !n.isEmpty { payload["notes"] = n }
+        let manualName = trimmed(effect)
+        if !manualName.isEmpty {
+            var payload: [String: Any] = ["effect": manualName, "severity": String(severity ?? 5)]
+            let combinedNotes = [trimmed(notes), trimmed(quickNote)].filter { !$0.isEmpty }.joined(separator: " · ")
+            if !combinedNotes.isEmpty { payload["notes"] = combinedNotes }
+            busy = true
+            message = nil
+            Task {
+                let m = await MLWrite.send(store, "side_effect_upsert", payload, success: "Logged \(manualName).")
+                busy = false
+                withAnimation { message = m }
+                if m.ok { effect = ""; severity = 5; notes = ""; quickNote = ""; excludedCodes = [] }
+            }
+            return
+        }
+
+        let toSave = selectedParsed
+        guard !toSave.isEmpty else {
+            withAnimation { message = MLMessage(ok: false, text: "Name the side effect or describe an active symptom.") }
+            return
+        }
         busy = true
         message = nil
+        let rawNote = trimmed(quickNote)
+        let extra = trimmed(notes)
         Task {
-            let m = await MLWrite.send(store, "side_effect_upsert", payload, success: "Logged \(name).")
+            var lastMessage = MLMessage(ok: true, text: "")
+            var savedNames: [String] = []
+            for item in toSave {
+                let noteParts = ["[\(item.icpc3Code)]", rawNote, extra].filter { !$0.isEmpty }
+                let payload: [String: Any] = [
+                    "effect": item.name,
+                    "severity": String(item.severity),
+                    "notes": noteParts.joined(separator: " · "),
+                ]
+                let m = await MLWrite.send(store, "side_effect_upsert", payload, success: "Logged \(item.name).")
+                lastMessage = m
+                if m.ok { savedNames.append(item.name) }
+                else { break }
+            }
             busy = false
-            withAnimation { message = m }
-            if m.ok { effect = ""; severity = 5; notes = "" }
+            if savedNames.count == toSave.count {
+                let summary = savedNames.count == 1 ? "Logged \(savedNames[0])." : "Logged \(savedNames.joined(separator: ", "))."
+                withAnimation { message = MLMessage(ok: true, text: summary) }
+                quickNote = ""; excludedCodes = []; notes = ""; severity = 5
+            } else {
+                withAnimation { message = lastMessage }
+            }
         }
     }
 }
