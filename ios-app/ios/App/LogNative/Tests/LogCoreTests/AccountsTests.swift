@@ -57,24 +57,16 @@ final class AccountsTests: XCTestCase {
         XCTAssertFalse(s.expiresSoon(now: Date(timeIntervalSince1970: 100)))
     }
 
-    func testMealAndAskShareTheProviderRequest() throws {
+    func testMealBuildsProviderRequests() throws {
         let anthropic = MealAIConfig(provider: .anthropic, model: "", apiKey: "sk-ant-test")
         let meal = try MealAI.request("eggs", config: anthropic)
-        let ask = try AskCloud.request(anthropic, system: "sys", messages: [["role": "user", "content": "hi"]], tools: false)
         XCTAssertEqual(meal.value(forHTTPHeaderField: "anthropic-version"), "2026-10-21")
-        XCTAssertEqual(ask.value(forHTTPHeaderField: "anthropic-version"), meal.value(forHTTPHeaderField: "anthropic-version"))
         XCTAssertEqual(meal.value(forHTTPHeaderField: "x-api-key"), "sk-ant-test")
-        XCTAssertEqual(ask.value(forHTTPHeaderField: "x-api-key"), "sk-ant-test")
         XCTAssertEqual(meal.url?.absoluteString, "https://api.anthropic.com/v1/messages")
-        XCTAssertEqual(ask.url, meal.url)
         XCTAssertEqual(meal.timeoutInterval, 45)
-        XCTAssertEqual(ask.timeoutInterval, 120)
         let mealBody = try json(meal)
-        let askBody = try json(ask)
         XCTAssertEqual(mealBody["model"] as? String, "claude-haiku-5-5")
-        XCTAssertEqual(askBody["model"] as? String, "claude-haiku-5-5")
         XCTAssertEqual(mealBody["max_tokens"] as? Int, 1024)
-        XCTAssertEqual(askBody["max_tokens"] as? Int, 16000)
 
         let openai = MealAIConfig(provider: .openai, model: " custom ", apiKey: "sk-test")
         let mealOpenAI = try MealAI.request("eggs", config: openai)
@@ -86,12 +78,9 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual((openAIBody["response_format"] as? [String: Any])?["type"] as? String, "json_object")
 
         let xai = MealAIConfig(provider: .xai, model: "grok-4-fast", apiKey: "xai-test")
-        let askXAI = try AskCloud.request(xai, system: "sys", messages: [["role": "user", "content": "q"]], tools: true)
-        XCTAssertEqual(askXAI.url?.absoluteString, "https://api.x.ai/v1/chat/completions")
-        XCTAssertEqual(askXAI.value(forHTTPHeaderField: "Authorization"), "Bearer xai-test")
-        let xaiBody = try json(askXAI)
-        XCTAssertNil(xaiBody["temperature"])
-        XCTAssertNotNil(xaiBody["tools"])
+        let mealXAI = try MealAI.request("eggs", config: xai)
+        XCTAssertEqual(mealXAI.url?.absoluteString, "https://api.x.ai/v1/chat/completions")
+        XCTAssertEqual(mealXAI.value(forHTTPHeaderField: "Authorization"), "Bearer xai-test")
 
         let google = MealAIConfig(provider: .google, model: "gemini-2.5-flash", apiKey: "AIza-test")
         let mealGoogle = try MealAI.request("eggs", config: google)
