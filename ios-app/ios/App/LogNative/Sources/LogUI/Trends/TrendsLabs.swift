@@ -7,12 +7,14 @@ import LogCore
 struct TrLabsSectionView: View {
     @Environment(LogStore.self) private var store
     @State private var labStore = LabStore.shared
+    @State private var geneticsStore = GeneticsStore.shared
     @State private var selectedFilter: String = "all"
     @State private var searchText: String = ""
     @State private var importMode: LabImportMode?
     @State private var selectedSeries: LabSeries?
     @State private var viewingSource: LabReading?
     @State private var deletingDoc: LabSourceDocument?
+    @State private var showGenetics = false
 
     private var scopeKey: String { LocalRecordScope.currentKey(from: store) }
 
@@ -51,9 +53,19 @@ struct TrLabsSectionView: View {
             if !labStore.documents.isEmpty {
                 reportsLibraryCard
             }
+            geneticsCard
         }
-        .onAppear { labStore.load(scope: scopeKey) }
-        .onChange(of: scopeKey) { _, next in labStore.load(scope: next) }
+        .onAppear {
+            labStore.load(scope: scopeKey)
+            geneticsStore.load(scope: scopeKey)
+        }
+        .onChange(of: scopeKey) { _, next in
+            labStore.load(scope: next)
+            geneticsStore.load(scope: next)
+        }
+        .sheet(isPresented: $showGenetics) {
+            TrendsGeneticsSheet(geneticsStore: geneticsStore)
+        }
         .sheet(item: $importMode) { mode in
             LabImportSheet(initialMode: mode, labStore: labStore)
         }
@@ -288,6 +300,33 @@ struct TrLabsSectionView: View {
             }
         }
         .id("labs-reports")
+    }
+
+    private var geneticsCard: some View {
+        LogCard("Genetics & CPIC", accessory: {
+            if let summary = geneticsStore.summary {
+                TrBadge("\(summary.calls.count) markers", tone: .steady)
+            }
+        }) {
+            if let summary = geneticsStore.summary {
+                Text("\(summary.filename) · \(summary.format.rawValue)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(LogColor.ink)
+                Caption("Search drug-gene coverage (statins, PPIs, NSAIDs, caffeine) with exact array site counts.")
+            } else {
+                EmptyNote("Import a 23andMe, AncestryDNA, MyHeritage CSV, or VCF file to check CPIC drug-gene coverage on this iPhone.")
+            }
+            Button { showGenetics = true } label: {
+                Label(geneticsStore.summary == nil ? "Open Genetics & CPIC" : "Search drugs & genes", systemImage: "helix")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("labs.openGenetics")
+        }
+        .id("labs-genetics")
     }
 
     private func statusBadge(_ status: LabStatus) -> some View {

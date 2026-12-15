@@ -56,6 +56,15 @@ public enum AskTools {
                 ] as [String: any Sendable],
                 "required": [] as [String],
              ]),
+        Spec(name: "get_genetics",
+             description: "Conservative CPIC drug-gene coverage and curated rsID calls from the user's on-device genotype upload. Never predicts clinical phenotype or recommends medication changes. Pass a drug name, gene symbol, or rsID (or omit to summarize covered pharmacogenes).",
+             parameters: [
+                "type": "object",
+                "properties": [
+                    "query": ["type": "string", "description": "Optional drug name (e.g. simvastatin), gene (CYP2C19), or rsID (rs4149056)"] as [String: any Sendable],
+                ] as [String: any Sendable],
+                "required": [] as [String],
+             ]),
     ]
 
     /// The line added to the system prompt when tools are on.
@@ -100,10 +109,15 @@ public enum AskTools {
 
     /// Runs a tool and returns its text result (an explanation when the arguments are wrong).
     public static func run(_ name: String, arguments: [String: Any], d: Dashboard, now: Date = Date(),
-                           recordScope: String? = nil, labsOverride: LabRecordSnapshot? = nil) -> String {
+                           recordScope: String? = nil, labsOverride: LabRecordSnapshot? = nil,
+                           geneticsOverride: GenotypeImportSummary? = nil) -> String {
         if name == "get_labs" {
             let snap = labsOverride ?? recordScope.map { LabStore.readSnapshot(scope: $0) } ?? LabRecordSnapshot()
             return labs(snap, query: arguments["query"] as? String)
+        }
+        if name == "get_genetics" {
+            let summary = geneticsOverride ?? recordScope.flatMap { GeneticsStore.readSnapshot(scope: $0) }
+            return genetics(summary, query: arguments["query"] as? String)
         }
         let today = LogTime.today(now)
         guard var start = day(arguments["start"]), var end = day(arguments["end"]) else {
@@ -173,6 +187,30 @@ public enum AskTools {
                 let rawNote = r.convertedFromRaw ? "\(f(r.rawValue, 2)) \(r.rawUnit)" : ""
                 out.append("\(s.displayName)|\(s.loincCode ?? "")|\(r.collectedOn)|\(f(r.value, r.digits))|\(r.unit)|\(rangeText(r))|\(r.status.label)|\(rawNote)|\(sourceRef(r))")
             }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    static func genetics(_ summary: GenotypeImportSummary?, query: String?) -> String {
+        guard let summary, !summary.calls.isEmpty else {
+            return "No genetic data imported on this iPhone yet."
+        }
+        let needle = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let evals = GeneticsEngine.evaluate(calls: summary.calls, query: needle)
+        guard !evals.isEmpty else {
+            return "No curated pharmacogenomics gene or drug matched '\(needle)'."
+        }
+        var out = [
+            "source: \(summary.filename) (\(summary.format.rawValue), imported \(summary.importedOn))",
+            "note: \(GeneticsCatalog.safetyDisclaimer)",
+            "gene|level|coverage|status|called_sites|missing|no_call|drugs",
+        ]
+        for ev in evals.prefix(15) {
+            let called = ev.calledSites.map { "\($0.rsid)=\($0.genotype)" }.joined(separator: ",")
+            let missing = ev.missingRsids.joined(separator: ",")
+            let noCall = ev.noCallRsids.joined(separator: ",")
+            let drugs = ev.rule.drugs.prefix(5).joined(separator: ",")
+            out.append("\(ev.rule.gene)|\(ev.rule.cpicLevel)|\(ev.coverageLabel)|\(ev.statusLabel)|\(called)|\(missing)|\(noCall)|\(drugs)")
         }
         return out.joined(separator: "\n")
     }
