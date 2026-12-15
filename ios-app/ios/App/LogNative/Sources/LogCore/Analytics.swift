@@ -117,9 +117,13 @@ public enum Analytics {
         row.plannedOn < LogTime.today(now)
     }
 
+    /// The retatrutide switch: the first logged dose, then an explicit profile
+    /// setting, then the protocol row's started_on. A built-in date is only the last fallback.
     public static func retaSwitchAt(_ d: Dashboard) -> Date? {
+        if let at = firstRetaDose(d)?.takenDate { return at }
+        if let key = d.profile?.settings?.switchOn, let t = LogTime.parse(key) { return t }
         if let started = protocolRow(d, "retatrutide")?.startedOn, !started.isEmpty {
-            return LogTime.noon(started)
+            return LogTime.noon(String(started.prefix(10)))
         }
         return LogTime.switchStart
     }
