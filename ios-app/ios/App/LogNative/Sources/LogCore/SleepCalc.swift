@@ -38,9 +38,12 @@ public enum SleepCalc {
         public var efficiencyPct: Double?
         /// 7-night duration regularity score 0–100 (higher = more consistent).
         public var consistencyScore: Int?
-        /// Cumulative sleep deficit over the last 7 logged nights (hours).
+        /// Cumulative sleep deficit over the last 7 logged nights (hours). 0 when no night is
+        /// logged; check `hasDebtData` before showing it, so no data doesn't read as "Low".
         public var debt7dHours: Double
         public var debtBand: String
+        /// At least one night in the last 7 has sleep data.
+        public var hasDebtData: Bool
         /// Actionable weight-loss / metabolic cue tied to recent sleep & hunger logs.
         public var metabolicCue: String
         public var metabolicIsWarning: Bool
@@ -165,6 +168,7 @@ public enum SleepCalc {
         }()
 
         let debtBand: String = {
+            if loggedHours.isEmpty { return "Needs a night of sleep data" }
             if debt < 2.0 { return "Low" }
             if debt < 5.0 { return "Moderate" }
             return "High"
@@ -198,6 +202,7 @@ public enum SleepCalc {
             consistencyScore: consistency,
             debt7dHours: (debt * 10).rounded() / 10,
             debtBand: debtBand,
+            hasDebtData: !loggedHours.isEmpty,
             metabolicCue: metabolicCue,
             metabolicIsWarning: metabolicIsWarning,
             last7Nights: nights,

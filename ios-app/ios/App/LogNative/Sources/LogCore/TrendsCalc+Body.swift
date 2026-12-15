@@ -265,10 +265,13 @@ extension Analytics.Trends {
         if kcal != nil {
             foodSub = "\(num(pro)) g protein a day"
             if let hits { foodSub += ", target hit \(hits) of \(week.count)" }
+        } else if let last = foodSpark.last {
+            foodSub = "Last logged \(LogTime.shortDate(key: last.key))"
         }
         let foodValue = kcal.map { "\(num($0)) kcal" } ?? "Not logged"
+        // "Not logged" this week shouldn't sit on a line drawn from older meals.
         tiles.append(SummaryTile(section: "food", label: "Food, last 7 days", value: foodValue, sub: foodSub,
-                                 spark: foodSpark.filter { $0.at >= t30 }, sparkFrom: t30, sparkTo: now))
+                                 spark: kcal == nil ? [] : foodSpark.filter { $0.at >= t30 }, sparkFrom: t30, sparkTo: now))
 
         let m = maintenance(d, now: now)
         let mFrom = LogTime.noon(m.start).addingTimeInterval(-12 * 3600)
