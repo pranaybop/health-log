@@ -51,8 +51,25 @@ public struct Caption: View {
 public struct PropRow: View {
     let label: String
     let value: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     public init(_ label: String, _ value: String) { self.label = label; self.value = value }
     public var body: some View {
+        // At accessibility text sizes the label sits above the value, so neither wraps word by word.
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).foregroundStyle(LogColor.ink2)
+                Text(value).foregroundStyle(LogColor.ink)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.subheadline)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .combine)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label).foregroundStyle(LogColor.ink2)
             Spacer(minLength: 8)
