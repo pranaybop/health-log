@@ -1,58 +1,35 @@
--- 2026-12-06: Code review security, multi-tenant isolation, migration reconciliation,
--- and performance hardening.
+-- 2026-12-11: Code review hardening, rebased on the live schema.
 --
--- Addresses:
---   1. Multi-tenant PKs (user_id, day) on log.ml_predictions and log.daily_context
---   2. Multi-tenant + timezone-aware derived views (daily_eating_window, daily_glp1_level,
---      daily_training_load, ml_daily_features) with bounded GLP-1 lookback
---   3. security_invoker = true on daily_totals & weekly_summary; REVOKE on visit tables
---   4. Reconciled log_health_meals_sync_for (sargable + hoisted MFP days) and
---      log_office_visits_for (preserving office/home/gym + open visits on fresh resets)
---   5. Lock-free read path in log_claim_owner (FOR UPDATE only when p_by_passcode is true)
---   6. Progress photo user-scoped paths, lookup-before-delete helper, and dashboard ETag sig
---   7. Partial unique index on active log.goals, advisory lock on health_sync,
---      settings size cap, NULLIF macro casts, boolean cast guards, timestamp bounds,
---      backdated dose_log next_site guard, and Edge Function rate-limit store.
-
--- ---------------------------------------------------------------------------
--- 1. Multi-tenant PKs on log.ml_predictions and log.daily_context
--- ---------------------------------------------------------------------------
-DO $$
-DECLARE
-  v_owner uuid;
-  v_pk text;
-BEGIN
-  SELECT user_id INTO v_owner FROM log.owner WHERE singleton LIMIT 1;
-
-  IF v_owner IS NOT NULL THEN
-    UPDATE log.ml_predictions SET user_id = v_owner WHERE user_id IS NULL;
-    UPDATE log.daily_context SET user_id = v_owner WHERE user_id IS NULL;
-  END IF;
-
-  ALTER TABLE log.ml_predictions
-    ALTER COLUMN user_id SET DEFAULT log.current_user_id(),
-    ALTER COLUMN user_id SET NOT NULL;
-
-  SELECT conname INTO v_pk
-  FROM pg_constraint
-  WHERE conrelid = 'log.ml_predictions'::regclass AND contype = 'p';
-  IF v_pk IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE log.ml_predictions DROP CONSTRAINT %I', v_pk);
-  END IF;
-  ALTER TABLE log.ml_predictions ADD PRIMARY KEY (user_id, day);
-
-  ALTER TABLE log.daily_context
-    ALTER COLUMN user_id SET DEFAULT log.current_user_id(),
-    ALTER COLUMN user_id SET NOT NULL;
-
-  SELECT conname INTO v_pk
-  FROM pg_constraint
-  WHERE conrelid = 'log.daily_context'::regclass AND contype = 'p';
-  IF v_pk IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE log.daily_context DROP CONSTRAINT %I', v_pk);
-  END IF;
-  ALTER TABLE log.daily_context ADD PRIMARY KEY (user_id, day);
-END $$;
+-- Replaces 20261206223000_code_review_hardening.sql, which was never applied: it still
+-- selected the daily_context meeting columns that 20261207185214 dropped, and it predated
+-- later live changes. Each function below was three-way merged (repo before the hardening,
+-- live, hardening) so live fixes are kept:
+--   * log_write keeps the by-day Apple Health weigh-in dedupe (20261207185227).
+--   * log_health_meals_sync_for is left alone: 20261208203600 replaced its body.
+--   * The ml_predictions/daily_context keys are already live (20261211203852).
+--   * log_dashboard_payload stays the live wrapper (dose-plan times via log_local_iso); the
+--     hardened payload moves to log_dashboard_payload_base, which the wrapper calls.
+--   * log_meal_for's hardened body goes to log_meal_insert_for, so it works before or after
+--     20261211230000 (write receipts) adds its wrapper.
+-- Section 11 records objects that exist live but were never in a repo migration.
+--
+-- Deploy note: apply this together with the repo's Edge Functions. They call
+-- log_resolve_user_id, log_progress_photo_lookup_for and log_rate_limit_check, and they
+-- upload new progress photos under <user_id>/YYYY/MM/, which log_progress_photo_save now
+-- requires.
+--
+-- Addresses (numbering kept from the original file; section 1 is gone):
+--   2. security_invoker on daily_totals & weekly_summary; REVOKE on visit tables
+--   3. Multi-tenant, timezone-aware derived views (meeting columns removed)
+--   4. Partial unique index on active log.goals
+--   5. Edge Function rate-limit store
+--   6. Dashboard payload: strict ml_predictions scoping + progress photo ETag sig
+--   7. log_office_visits_for (preserving office/home/gym + open visits on fresh resets)
+--   8. Lock-free read path in log_claim_owner
+--   9. Progress photo user-scoped paths and lookup-before-delete helper
+--  10. RPC validation: settings cap, NULLIF casts, boolean guards, timestamp bounds,
+--      backdated dose_log next_site guard
+--  11. Live-only schema now recorded in the repo
 
 -- ---------------------------------------------------------------------------
 -- 2. Explicit privilege revocation on visit tables & security_invoker on views
@@ -64,8 +41,11 @@ ALTER VIEW log.weekly_summary SET (security_invoker = true);
 REVOKE ALL ON log.daily_totals, log.weekly_summary FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 3. Multi-tenant, timezone-aware derived views (20261205 hardening)
+-- 3. Multi-tenant, timezone-aware derived views (meeting columns removed)
 -- ---------------------------------------------------------------------------
+-- ml_daily_features reads the three helper views, so drop it first and rebuild it last.
+DROP VIEW IF EXISTS log.ml_daily_features;
+
 CREATE OR REPLACE VIEW log.daily_eating_window
 WITH (security_invoker = true) AS
 WITH u AS MATERIALIZED (
@@ -262,7 +242,7 @@ FROM rolled;
 
 REVOKE ALL ON log.daily_training_load FROM PUBLIC, anon, authenticated;
 
-CREATE OR REPLACE VIEW log.ml_daily_features
+CREATE VIEW log.ml_daily_features
 WITH (security_invoker = true) AS
 WITH u AS MATERIALIZED (
   SELECT
@@ -416,11 +396,6 @@ SELECT
   c.wind_max_mph,
   c.pressure_mean_hpa,
   c.pressure_delta_24h_hpa,
-  c.meeting_count,
-  c.meeting_minutes,
-  c.late_meeting_minutes,
-  c.first_meeting_hour,
-  c.last_meeting_hour,
   ci.food_noise,
   ci.energy,
   ci.mood,
@@ -536,7 +511,7 @@ GRANT EXECUTE ON FUNCTION public.log_rate_limit_check(text, integer, integer) TO
 -- ---------------------------------------------------------------------------
 -- 6. Dashboard payload: strict user_id scoping on ml_predictions + photo ETag sig
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.log_dashboard_payload()
+CREATE OR REPLACE FUNCTION public.log_dashboard_payload_base()
  RETURNS jsonb
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -630,126 +605,39 @@ AS $function$
   );
 $function$;
 
--- ---------------------------------------------------------------------------
--- 7. Reconcile & optimize log_health_meals_sync_for and log_office_visits_for
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.log_health_meals_sync_for(p_user uuid, p_payload jsonb)
+-- The app reads log_dashboard_payload: the base payload plus dose-plan rows with their
+-- scheduled times in the user's time zone. Same as live.
+CREATE OR REPLACE FUNCTION public.log_dashboard_payload()
  RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-DECLARE
-  v_user uuid;
-  v_tz text;
-  v_from date;
-  v_to date;
-  v_from_ts timestamptz;
-  v_to_ts timestamptz;
-  v_mfp_days date[];
-  v_row jsonb;
-  v_at timestamptz;
-  v_day date;
-  v_day_start timestamptz;
-  v_day_end timestamptz;
-  v_name text;
-  v_type text;
-  v_app text;
-  v_deleted integer := 0;
-  v_n integer := 0;
-BEGIN
-  PERFORM public.log_as(p_user);
-  v_user := log.current_user_id();
-  v_tz := log.current_tz();
-  IF v_user IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'no_user');
-  END IF;
-  BEGIN
-    v_from := (p_payload->>'from')::date;
-    v_to := (p_payload->>'to')::date;
-  EXCEPTION WHEN others THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'invalid_date', 'field', 'from');
-  END;
-  IF v_from IS NULL OR v_to IS NULL OR v_to < v_from OR v_to - v_from > 31
-     OR v_to > (now() AT TIME ZONE v_tz)::date + 1 THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'invalid_window', 'field', 'from');
-  END IF;
-  IF jsonb_typeof(p_payload->'meals') IS DISTINCT FROM 'array' OR jsonb_array_length(p_payload->'meals') > 400 THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'invalid_list', 'field', 'meals');
-  END IF;
+  select b.payload || jsonb_build_object('dose_plan', coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'planned_on', d.planned_on,
+             'week', d.week,
+             'compound', d.compound,
+             'dose_mg', d.dose_mg,
+             'units', d.units,
+             'vial_draw', d.vial_draw,
+             'notes', d.notes,
+             'scheduled_at', public.log_local_iso(d.scheduled_at, coalesce(log.current_tz(), 'America/Chicago')),
+             'scheduled_until', public.log_local_iso(d.scheduled_until, coalesce(log.current_tz(), 'America/Chicago'))
+           ) order by d.planned_on)
+    from log.dose_plan d
+    where d.user_id = (b.payload->>'user_id')::uuid), '[]'::jsonb))
+  from (select public.log_dashboard_payload_base() as payload) b
+$function$;
 
-  -- Sargable timestamp window for meals_user_eaten_at_idx.
-  v_from_ts := (v_from::timestamp AT TIME ZONE v_tz);
-  v_to_ts := ((v_to + 1)::timestamp AT TIME ZONE v_tz);
+REVOKE ALL ON FUNCTION public.log_dashboard_payload_base() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.log_dashboard_payload_base() TO service_role;
+REVOKE ALL ON FUNCTION public.log_dashboard_payload() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.log_dashboard_payload() TO service_role;
 
-  DELETE FROM log.meals
-  WHERE user_id = v_user
-    AND source = 'apple_health'
-    AND eaten_at >= v_from_ts
-    AND eaten_at < v_to_ts;
-  GET DIAGNOSTICS v_deleted = ROW_COUNT;
-
-  -- Hoist MyFitnessPal diary days once for the whole window instead of per-meal EXISTS.
-  SELECT COALESCE(array_agg(DISTINCT (m.eaten_at AT TIME ZONE v_tz)::date), ARRAY[]::date[])
-  INTO v_mfp_days
-  FROM log.meals m
-  WHERE m.user_id = v_user
-    AND m.source = 'myfitnesspal'
-    AND m.eaten_at >= v_from_ts
-    AND m.eaten_at < v_to_ts;
-
-  FOR v_row IN SELECT value FROM jsonb_array_elements(p_payload->'meals') LOOP
-    BEGIN
-      v_at := (v_row->>'eaten_at')::timestamptz;
-    EXCEPTION WHEN others THEN
-      RAISE EXCEPTION 'invalid eaten_at' USING ERRCODE = 'invalid_text_representation';
-    END;
-    v_day := (v_at AT TIME ZONE v_tz)::date;
-    IF v_at IS NULL OR v_day NOT BETWEEN v_from AND v_to THEN
-      RAISE EXCEPTION 'meal outside window' USING ERRCODE = 'check_violation';
-    END IF;
-    v_name := NULLIF(left(trim(COALESCE(v_row->>'meal', '')), 60), '');
-    v_app := NULLIF(left(trim(COALESCE(v_row->>'source_app', '')), 60), '');
-    v_type := CASE lower(COALESCE(v_name, ''))
-      WHEN 'breakfast' THEN 'breakfast' WHEN 'lunch' THEN 'lunch' WHEN 'dinner' THEN 'dinner'
-      WHEN 'snack' THEN 'snack' WHEN 'snacks' THEN 'snack' ELSE NULL END;
-
-    IF v_day = ANY (v_mfp_days) THEN
-      IF v_type IS NOT NULL THEN
-        v_day_start := (v_day::timestamp AT TIME ZONE v_tz);
-        v_day_end := ((v_day + 1)::timestamp AT TIME ZONE v_tz);
-        UPDATE log.meals m SET eaten_at = v_at
-        WHERE m.user_id = v_user
-          AND m.source = 'myfitnesspal'
-          AND m.meal_type = v_type
-          AND m.eaten_at >= v_day_start
-          AND m.eaten_at < v_day_end;
-      END IF;
-      CONTINUE;
-    END IF;
-
-    INSERT INTO log.meals (eaten_at, meal_type, item, calories, protein_g, carbs_g, fat_g, fiber_g, source, notes, logged_by)
-    VALUES (
-      v_at, v_type,
-      COALESCE(v_name, 'Food') || COALESCE(' (' || v_app || ')', ''),
-      LEAST(GREATEST(NULLIF(v_row->>'calories', '')::numeric, 0), 20000),
-      LEAST(GREATEST(NULLIF(v_row->>'protein_g', '')::numeric, 0), 2000),
-      LEAST(GREATEST(NULLIF(v_row->>'carbs_g', '')::numeric, 0), 2000),
-      LEAST(GREATEST(NULLIF(v_row->>'fat_g', '')::numeric, 0), 2000),
-      LEAST(GREATEST(NULLIF(v_row->>'fiber_g', '')::numeric, 0), 2000),
-      'apple_health',
-      'From ' || COALESCE(v_app, 'a food app') || ' via Apple Health',
-      'healthkit'
-    );
-    v_n := v_n + 1;
-  END LOOP;
-
-  RETURN jsonb_build_object('ok', true, 'action', 'health_meals', 'deleted', v_deleted, 'meals', v_n);
-EXCEPTION
-  WHEN check_violation OR invalid_text_representation OR numeric_value_out_of_range OR datetime_field_overflow OR not_null_violation THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'validation_failed');
-END $function$;
-
+-- ---------------------------------------------------------------------------
+-- 7. log_office_visits_for (log_health_meals_sync_for: see 20261208203600)
+-- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.log_office_visits_for(p_user uuid, p_days integer DEFAULT 56)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1054,7 +942,7 @@ EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
   RETURN jsonb_build_object('ok', false, 'error', 'validation_failed');
 END $function$;
 
-CREATE OR REPLACE FUNCTION public.log_meal_for(p_user uuid, p_payload jsonb)
+CREATE OR REPLACE FUNCTION public.log_meal_insert_for(p_user uuid, p_payload jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1113,6 +1001,29 @@ BEGIN
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format OR datetime_field_overflow THEN
   RETURN jsonb_build_object('ok', false, 'error', 'validation_failed');
 END $function$;
+
+REVOKE ALL ON FUNCTION public.log_meal_insert_for(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.log_meal_insert_for(uuid, jsonb) TO service_role;
+
+-- log-write calls log_meal_for. 20261211230000 makes it a receipt-checking wrapper around
+-- log_meal_insert_for. Until that runs, point log_meal_for straight at the hardened body.
+DO $meal$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE oid = to_regprocedure('public.log_meal_for(uuid, jsonb)')
+      AND prosrc LIKE '%log_meal_insert_for%'
+  ) THEN
+    CREATE OR REPLACE FUNCTION public.log_meal_for(p_user uuid, p_payload jsonb)
+     RETURNS jsonb
+     LANGUAGE sql
+     SECURITY DEFINER
+     SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $function$ SELECT public.log_meal_insert_for(p_user, p_payload) $function$;
+  END IF;
+END $meal$;
+REVOKE ALL ON FUNCTION public.log_meal_for(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.log_meal_for(uuid, jsonb) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.log_dose_update(p_payload jsonb)
  RETURNS jsonb
@@ -1916,6 +1827,7 @@ BEGIN
       END LOOP;
     END IF;
 
+    -- Weigh-ins from Apple Health: insert only, skipping any already logged on the same Chicago day at the same weight (sync resends past days with run-time stamps).
     IF jsonb_typeof(p_payload->'weights') = 'array' THEN
       IF jsonb_array_length(p_payload->'weights') > 200 THEN
         RETURN jsonb_build_object('ok', false, 'error', 'too_many', 'field', 'weights');
@@ -1926,7 +1838,7 @@ BEGIN
         IF v_num BETWEEN 50 AND 600 AND v_at <= now() + interval '1 day'
            AND NOT EXISTS (
              SELECT 1 FROM log.weights w
-             WHERE w.user_id = log.current_user_id() AND w.measured_at BETWEEN v_at - interval '2 minutes' AND v_at + interval '2 minutes'
+             WHERE w.user_id = log.current_user_id() AND (w.measured_at AT TIME ZONE 'America/Chicago')::date = (v_at AT TIME ZONE 'America/Chicago')::date
                AND abs(w.weight_lb - v_num) < 0.15) THEN
           INSERT INTO log.weights (measured_at, weight_lb, notes) VALUES (v_at, v_num, 'Apple Health');
           v_n2 := v_n2 + 1;
@@ -2002,3 +1914,37 @@ EXCEPTION
     RAISE;
 END;
 $function$;
+
+-- ---------------------------------------------------------------------------
+-- 11. Live-only schema now recorded in the repo
+-- ---------------------------------------------------------------------------
+-- Lab results imported from lab reports (service role only, like the other log tables).
+CREATE TABLE IF NOT EXISTS log.lab_results (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  collected_on date NOT NULL,
+  lab_provider text,
+  panel text,
+  marker text NOT NULL,
+  value numeric NOT NULL,
+  unit text,
+  ref_low numeric,
+  ref_high numeric,
+  flag text CHECK (flag IS NULL OR flag = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])),
+  source_file text,
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  user_id uuid DEFAULT log.current_user_id(),
+  UNIQUE (user_id, collected_on, marker)
+);
+ALTER TABLE log.lab_results ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON log.lab_results FROM PUBLIC, anon, authenticated;
+
+-- Dose-plan rows carry an optional scheduled window (read by log_dashboard_payload).
+ALTER TABLE log.dose_plan
+  ADD COLUMN IF NOT EXISTS scheduled_at timestamptz,
+  ADD COLUMN IF NOT EXISTS scheduled_until timestamptz;
+
+CREATE INDEX IF NOT EXISTS goals_user_id_idx ON log.goals USING btree (user_id);
+CREATE INDEX IF NOT EXISTS protocol_user_id_idx ON log.protocol USING btree (user_id);
+CREATE INDEX IF NOT EXISTS regimen_user_id_idx ON log.regimen USING btree (user_id);
+CREATE INDEX IF NOT EXISTS vials_user_id_idx ON log.vials USING btree (user_id);
