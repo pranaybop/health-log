@@ -46,7 +46,7 @@ public enum LogColor {
     public static let macroProtein = dyn(0x2563EB, 0x60A5FA)
     public static let macroFiber = dyn(0x6550C7, 0xAD9AFF)
     /// Fills (buttons, selected pills) carry white text; `link` is the darker blue for small text on white.
-    public static let accent = dyn(0x007AFF, 0x0A84FF)
+    public static let accent = dyn(0x005DBF, 0x0066D6)
     public static let link = dyn(0x0066D6, 0x4DA3FF)
     public static let accentSoft = dyn(0xE6F0FF, 0x0B2545)
     /// The inverted "next dose" card (near-black in light, raised graphite in dark).

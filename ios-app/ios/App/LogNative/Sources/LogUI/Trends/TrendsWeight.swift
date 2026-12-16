@@ -23,13 +23,9 @@ struct TrSummaryTileView: View {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(LogColor.ink2.opacity(0.75))
                 }
-                Text(tile.value).font(.logNumber(26)).foregroundStyle(LogColor.ink).lineLimit(1).minimumScaleFactor(0.6)
+                Text(tile.value).font(.title3.bold().monospacedDigit()).foregroundStyle(LogColor.ink).lineLimit(1).minimumScaleFactor(0.6)
                 Text(tile.sub).font(.caption).foregroundStyle(LogColor.ink2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                if !tile.spark.isEmpty {
-                    TrSparkline(points: tile.spark, from: tile.sparkFrom, to: tile.sparkTo)
-                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(14)
@@ -55,8 +51,16 @@ struct TrWeightSectionView: View {
     var m: TrWeightSection
     var photos: [ProgressPhoto] = []
     var prediction: MLPrediction? = nil
-    var open: (String) -> Void = { _ in }
+    var open: (String, String?) -> Void = { _, _ in }
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func show(_ tile: TrendsCalc.SummaryTile) {
+        switch tile.section {
+        case "weight": open("weight", "weight")
+        case "food": open("food", tile.id == "Maintenance" ? "maintenance" : "food-trends")
+        default: open(tile.section, nil)
+        }
+    }
 
     /// One column at accessibility text sizes, so labels and values don't split mid-word.
     static func columns(_ size: DynamicTypeSize) -> Int { size.isAccessibilitySize ? 1 : 2 }
@@ -72,7 +76,7 @@ struct TrWeightSectionView: View {
                     #if os(macOS)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], alignment: .leading, spacing: 12) {
                         ForEach(m.tiles) { t in
-                            TrSummaryTileView(tile: t) { open(t.section) }
+                            TrSummaryTileView(tile: t) { show(t) }
                         }
                     }
                     #else
@@ -80,12 +84,12 @@ struct TrWeightSectionView: View {
                         if !paired.isEmpty {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
                                 ForEach(paired) { t in
-                                    TrSummaryTileView(tile: t) { open(t.section) }
+                                    TrSummaryTileView(tile: t) { show(t) }
                                 }
                             }
                         }
                         if let oddTile {
-                            TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                            TrSummaryTileView(tile: oddTile) { show(oddTile) }
                         }
                     }
                     #endif

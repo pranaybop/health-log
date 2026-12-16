@@ -9,6 +9,7 @@ public struct TrendsScreen: View {
     #if DEBUG && targetEnvironment(simulator) && LOG_HOT_RELOAD
     @ObservedObject private var hotReload = HotReload.shared
     #endif
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LogStore.self) var store
     @AppStorage("log.trendsSection") var savedSection: String = "weight"
     @State var picked: String? = nil
@@ -83,7 +84,7 @@ public struct TrendsScreen: View {
                 guard let card = pendingCard else { return }
                 pendingCard = nil
                 DispatchQueue.main.async {
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(card, anchor: .top) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(card, anchor: .top) }
                 }
             }
         }
@@ -104,7 +105,7 @@ public struct TrendsScreen: View {
         picked = id
         savedSection = id
         UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("trends-top", anchor: .top) }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("trends-top", anchor: .top) }
     }
 
     private var scaffoldTitle: String {
@@ -118,10 +119,10 @@ public struct TrendsScreen: View {
     @ViewBuilder
     func section(_ d: Dashboard) -> some View {
         let now = TodayDebug.now ?? Date()
-        let stamp = "\(store.dataTime?.timeIntervalSince1970 ?? 0)|\(LogTime.today(now))"
+        let stamp = "\(store.dataTime?.timeIntervalSince1970 ?? 0)|\(LogTime.today(now))|\(LogTime.foodDayKey(now))"
         let t = TrendsCalc.targets(d)
         let targets = TrTargets(calories: t.calories, protein: t.protein)
-        let open: (String) -> Void = { id in
+        let open: (String, String?) -> Void = { id, card in
             if id == "meds" {
                 #if os(macOS)
                 if let route = MacWorkspaceRouter.onOpenMeds { route() } else { TodayTabs.select(1) }
@@ -132,7 +133,8 @@ public struct TrendsScreen: View {
                 let normalized = TrSection.normalize(id)
                 #if os(macOS)
                 if let route = MacWorkspaceRouter.onOpenTrendsSection {
-                    route(normalized, nil)
+                    route(normalized, card)
+                    return
                 } else {
                     picked = normalized
                     savedSection = normalized
@@ -141,6 +143,8 @@ public struct TrendsScreen: View {
                 picked = normalized
                 savedSection = normalized
                 #endif
+                pendingCard = card ?? "trends-top"
+                routeTick += 1
             }
         }
         switch active {
@@ -198,6 +202,7 @@ public struct TrendsScreen: View {
 
 /// The section chips: a sideways-scrolling row that keeps the chosen one in view.
 struct TrSectionPicker: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var active: String
     var onPick: (String) -> Void
 
@@ -225,12 +230,12 @@ struct TrSectionPicker: View {
                         .accessibilityAddTraits(on ? [.isSelected] : [])
                     }
                 }
-                .animation(.snappy(duration: 0.2), value: active)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: active)
                 .padding(.vertical, 2)
             }
             .scrollClipDisabled()
             .onAppear { p.scrollTo("chip-\(active)", anchor: .center) }
-            .onChange(of: active) { _, v in withAnimation { p.scrollTo("chip-\(v)", anchor: .center) } }
+            .onChange(of: active) { _, v in withAnimation(reduceMotion ? nil : .default) { p.scrollTo("chip-\(v)", anchor: .center) } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Trends sections")
