@@ -6,48 +6,116 @@ import LogHealth
 import LogUI
 import LogWhoop
 
-/// Sidebar sections matching the iOS Log app tabs.
-enum MacSection: Int, CaseIterable, Identifiable {
-    case today = 0
-    case meds = 1
-    case trends = 2
-    case log = 3
-    case sleep = 4
+/// Grouped sidebar sections for the native macOS workspace.
+enum MacSection: String, CaseIterable, Identifiable {
+    // Daily
+    case today
+    case log
+    // Analytics (replaces iOS Trends chip bar & pushed Sleep detail)
+    case weight
+    case nutrition
+    case sleep
+    case body
+    case training
+    case labs
+    // Medication (replaces iOS Meds push-navigation tiles)
+    case medsOverview
+    case medsVials
+    case medsInsights
 
-    var id: Int { rawValue }
+    var id: String { rawValue }
 
-    var slug: String {
-        switch self {
-        case .today: return "today"
-        case .meds: return "meds"
-        case .trends: return "trends"
-        case .log: return "log"
-        case .sleep: return "sleep"
-        }
-    }
+    static let dailySections: [MacSection] = [.today, .log]
+    static let analyticsSections: [MacSection] = [.weight, .nutrition, .sleep, .body, .training, .labs]
+    static let medicationSections: [MacSection] = [.medsOverview, .medsVials, .medsInsights]
 
     var title: String {
         switch self {
         case .today: return "Today"
-        case .meds: return "Meds"
-        case .trends: return "Trends"
-        case .log: return "Log"
-        case .sleep: return "Sleep"
+        case .log: return "Quick Log"
+        case .weight: return "Weight"
+        case .nutrition: return "Nutrition"
+        case .sleep: return "Sleep & Recovery"
+        case .body: return "Body & Vitals"
+        case .training: return "Training"
+        case .labs: return "Labs"
+        case .medsOverview: return "Plan & Levels"
+        case .medsVials: return "Vials & Mixing"
+        case .medsInsights: return "Insights & History"
         }
     }
 
     var symbol: String {
         switch self {
         case .today: return "calendar"
-        case .meds: return "syringe"
-        case .trends: return "chart.xyaxis.line"
         case .log: return "plus.circle"
+        case .weight: return "scalemass"
+        case .nutrition: return "fork.knife"
         case .sleep: return "bed.double.fill"
+        case .body: return "heart.text.square"
+        case .training: return "figure.run"
+        case .labs: return "cross.vial"
+        case .medsOverview: return "syringe"
+        case .medsVials: return "testtube.2"
+        case .medsInsights: return "clock.arrow.circlepath"
         }
     }
 
-    var shortcut: KeyEquivalent {
-        KeyEquivalent(Character("\(rawValue + 1)"))
+    var accentColor: Color {
+        switch self {
+        case .today: return LogColor.accent
+        case .log: return LogColor.link
+        case .weight: return LogColor.s1
+        case .nutrition: return LogColor.ringCalories
+        case .sleep: return LogColor.ringSleep
+        case .body: return LogColor.ringReadiness
+        case .training: return LogColor.s4
+        case .labs: return LogColor.s3
+        case .medsOverview, .medsVials, .medsInsights: return LogColor.ringDrug
+        }
+    }
+
+    var shortcut: KeyEquivalent? {
+        switch self {
+        case .today: return "1"
+        case .log: return "2"
+        case .weight: return "3"
+        case .nutrition: return "4"
+        case .sleep: return "5"
+        case .body: return "6"
+        case .training: return "7"
+        case .labs: return "8"
+        case .medsOverview: return "9"
+        default: return nil
+        }
+    }
+
+    static func fromTrendsSection(_ sectionID: String) -> MacSection {
+        switch sectionID {
+        case "food": return .nutrition
+        case "body": return .body
+        case "training": return .training
+        case "labs": return .labs
+        case "sleep": return .sleep
+        default: return .weight
+        }
+    }
+
+    static func fromDemoSlug(_ slug: String) -> MacSection? {
+        switch slug.lowercased() {
+        case "today": return .today
+        case "log": return .log
+        case "meds", "medsoverview": return .medsOverview
+        case "vials", "medsvials": return .medsVials
+        case "medsinsights": return .medsInsights
+        case "trends", "weight": return .weight
+        case "food", "nutrition": return .nutrition
+        case "sleep": return .sleep
+        case "body": return .body
+        case "training": return .training
+        case "labs": return .labs
+        default: return MacSection(rawValue: slug)
+        }
     }
 }
 
@@ -69,8 +137,10 @@ final class MacShellState {
     private init() {
         #if DEBUG
         if let demo = LogStore.shared.demoTab,
-           let match = MacSection.allCases.first(where: { $0.slug == demo }) {
+           let match = MacSection.fromDemoSlug(demo) {
             selected = match
+        } else if let demoSection = LogStore.shared.demoSection {
+            selected = MacSection.fromTrendsSection(demoSection)
         }
         #endif
     }
@@ -81,8 +151,26 @@ final class MacShellState {
         let store = LogStore.shared
 
         TodayTabs.onSelect = { [weak self] index in
-            guard let self, let section = MacSection(rawValue: index) else { return }
-            self.selected = section
+            guard let self else { return }
+            switch index {
+            case 0: self.selected = .today
+            case 1: self.selected = .medsOverview
+            case 2:
+                let saved = UserDefaults.standard.string(forKey: "log.trendsSection") ?? "weight"
+                self.selected = MacSection.fromTrendsSection(saved)
+            case 3: self.selected = .log
+            default: self.selected = .today
+            }
+        }
+
+        MacWorkspaceRouter.onOpenTrendsSection = { [weak self] sectionID, _ in
+            self?.selected = MacSection.fromTrendsSection(sectionID)
+        }
+        MacWorkspaceRouter.onOpenSleep = { [weak self] in
+            self?.selected = .sleep
+        }
+        MacWorkspaceRouter.onOpenMeds = { [weak self] in
+            self?.selected = .medsOverview
         }
 
         store.onLockChange = { [weak self] locked in
@@ -210,9 +298,10 @@ struct LogMacApp: App {
             MacMainWindowContainer(shell: shell)
                 .environment(store)
                 .tint(LogColor.link)
-                .frame(minWidth: 820, minHeight: 600)
+                .frame(minWidth: 880, minHeight: 620)
         }
-        .defaultSize(width: 1240, height: 840)
+        .defaultSize(width: 1280, height: 860)
+        .windowToolbarStyle(.unified)
         .commands {
             LogMacCommands(shell: shell, store: store)
         }
@@ -249,7 +338,7 @@ private struct LogMacCommands: Commands {
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(store.isLocked || store.needsOnboarding)
 
-            Button("Open Log Entry") {
+            Button("Open Quick Log") {
                 shell.selected = .log
             }
             .keyboardShortcut("n", modifiers: [.command])
@@ -258,11 +347,18 @@ private struct LogMacCommands: Commands {
 
         CommandMenu("Navigate") {
             ForEach(MacSection.allCases) { section in
-                Button(section.title) {
-                    shell.selected = section
+                if let shortcut = section.shortcut {
+                    Button(section.title) {
+                        shell.selected = section
+                    }
+                    .keyboardShortcut(shortcut, modifiers: [.command])
+                    .disabled(store.isLocked || store.needsOnboarding)
+                } else {
+                    Button(section.title) {
+                        shell.selected = section
+                    }
+                    .disabled(store.isLocked || store.needsOnboarding)
                 }
-                .keyboardShortcut(section.shortcut, modifiers: [.command])
-                .disabled(store.isLocked || store.needsOnboarding)
             }
 
             Divider()

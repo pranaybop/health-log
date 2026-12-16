@@ -31,6 +31,7 @@ public struct TodayScreen: View {
     public var body: some View {
         let model: TodayModel? = store.dashboard.map { TodayModelCache.model(for: $0, offset: dayOffset, now: now) }
         VStack(spacing: 0) {
+            #if !os(macOS)
             TodayPinnedHeader(
                 dayLabel: model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today",
                 dateText: model.map { LogTime.shortDate(key: $0.key) } ?? LogTime.shortDate(now),
@@ -39,12 +40,9 @@ public struct TodayScreen: View {
                 displayName: store.dashboard?.profile?.displayName,
                 openMonth: { if model != nil { monthOpen = true } },
                 jumpToday: { if let model { go(to: 0, model) } },
-                openAccount: { showAccount = true },
-                canStepPrevious: model.map { $0.offset > $0.minOffset } ?? false,
-                canStepNext: model.map { $0.offset < 0 } ?? false,
-                stepPrevious: { if let model { go(to: model.offset - 1, model) } },
-                stepNext: { if let model { go(to: model.offset + 1, model) } }
+                openAccount: { showAccount = true }
             )
+            #endif
             if let dashboard = store.dashboard, let model {
                 #if os(macOS)
                 dayPage(model)
@@ -65,7 +63,13 @@ public struct TodayScreen: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #else
-        .navigationTitle("Today")
+        .navigationTitle(model.map { TrendsCalc.dayTitle($0.key, now: $0.now) } ?? "Today")
+        .navigationSubtitle(macSubtitle(model))
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                macDateControls(model: model)
+            }
+        }
         #endif
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
@@ -111,6 +115,63 @@ public struct TodayScreen: View {
         .onAppear { openCheckinReminder() }
         .onReceive(NotificationCenter.default.publisher(for: ReminderRouter.opened)) { _ in openCheckinReminder() }
     }
+
+    #if os(macOS)
+    private func macSubtitle(_ model: TodayModel?) -> String {
+        var bits: [String] = []
+        bits.append(model.map { LogTime.shortDate(key: $0.key) } ?? LogTime.shortDate(now))
+        if let badge = headerStatusBadge {
+            bits.append(badge.text)
+        } else if let t = store.dataTime {
+            bits.append("Updated \(LogTime.time(t))")
+        }
+        return bits.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func macDateControls(model: TodayModel?) -> some View {
+        let canPrev = model.map { $0.offset > $0.minOffset } ?? false
+        let canNext = model.map { $0.offset < 0 } ?? false
+        let isToday = model?.isToday ?? true
+        let dateText = model.map { LogTime.shortDate(key: $0.key) } ?? LogTime.shortDate(now)
+
+        HStack(spacing: 4) {
+            Button {
+                if let model { go(to: model.offset - 1, model) }
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(!canPrev)
+            .help("Previous day")
+
+            Button {
+                if model != nil { monthOpen = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                    Text(dateText)
+                        .monospacedDigit()
+                }
+            }
+            .help("Jump to date")
+
+            Button {
+                if let model { go(to: model.offset + 1, model) }
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(!canNext)
+            .help("Next day")
+
+            if !isToday {
+                Button("Today") {
+                    if let model { go(to: 0, model) }
+                }
+                .help("Back to today")
+            }
+        }
+    }
+    #endif
 
     private var headerStatusBadge: TodayPinnedHeader.StatusBadge? {
         if store.refreshFailed {
@@ -177,7 +238,7 @@ public struct TodayScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 #if os(macOS)
                 .padding(.horizontal, 24)
-                .padding(.top, 4)
+                .padding(.top, 16)
                 .padding(.bottom, 28)
                 #else
                 .padding(.horizontal, LogMetric.gutter)
@@ -199,17 +260,72 @@ public struct TodayScreen: View {
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
             if m.isToday {
                 RejectedSavesNotice()
+                #if os(macOS)
+                HStack(alignment: .center, spacing: 10) {
+                    Text(TodayHeroMetrics.makeGreeting(m))
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(LogColor.ink)
+                    Spacer(minLength: 12)
+                    MacQuickPillButton(title: "Weigh in", icon: "scalemass") {
+                        showWeighIn = true
+                    }
+                    MacQuickPillButton(title: "Check in", icon: "checkmark.circle") {
+                        checkinDay = CheckinDay(key: m.key, isToday: true)
+                    }
+                }
+                #else
                 LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
                     checkinDay = CheckinDay(key: m.key, isToday: true)
                 })
+                #endif
+            } else {
+                #if os(macOS)
+                Text(TodayHeroMetrics.makeGreeting(m))
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(LogColor.ink)
+                #endif
             }
             TodayHeroRings(
                 m: m,
                 readiness: readiness,
                 onTapCalories: { scrollTo("food") },
-                onTapReadiness: { TrendsRouter.open("body", card: "readiness") },
-                onTapSleep: { showSleep = true },
-                onTapDrug: { if m.isToday { TodayTabs.select(1) } else { scrollTo("meds") } }
+                onTapReadiness: {
+                    #if os(macOS)
+                    if let route = MacWorkspaceRouter.onOpenTrendsSection {
+                        route("body", "readiness")
+                    } else {
+                        TrendsRouter.open("body", card: "readiness")
+                    }
+                    #else
+                    TrendsRouter.open("body", card: "readiness")
+                    #endif
+                },
+                onTapSleep: {
+                    #if os(macOS)
+                    if let route = MacWorkspaceRouter.onOpenSleep {
+                        route()
+                    } else {
+                        showSleep = true
+                    }
+                    #else
+                    showSleep = true
+                    #endif
+                },
+                onTapDrug: {
+                    if m.isToday {
+                        #if os(macOS)
+                        if let route = MacWorkspaceRouter.onOpenMeds {
+                            route()
+                        } else {
+                            TodayTabs.select(1)
+                        }
+                        #else
+                        TodayTabs.select(1)
+                        #endif
+                    } else {
+                        scrollTo("meds")
+                    }
+                }
             )
             .id("rings")
 

@@ -8,12 +8,23 @@ struct TodaySectionHeader: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
+        #if os(macOS)
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.6)
+            .textCase(.uppercase)
+            .foregroundStyle(LogColor.ink2)
+            .padding(.horizontal, 2)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+        #else
         Text(title)
             .font(.system(size: 18, weight: .bold))
             .foregroundStyle(LogColor.ink)
             .padding(.horizontal, 4)
             .padding(.top, 6)
             .accessibilityAddTraits(.isHeader)
+        #endif
     }
 }
 

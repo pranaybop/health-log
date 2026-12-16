@@ -2,6 +2,7 @@ import SwiftUI
 import LogCore
 
 public struct LogCard<Content: View, Accessory: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String?
     let accessory: Accessory
     let content: Content
@@ -13,6 +14,31 @@ public struct LogCard<Content: View, Accessory: View>: View {
     }
 
     public var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 10) {
+            if title != nil || !(accessory is EmptyView) {
+                HStack(alignment: .firstTextBaseline) {
+                    if let title { Text(title).font(.logCardTitle).foregroundStyle(LogColor.ink).accessibilityAddTraits(.isHeader) }
+                    Spacer(minLength: 8)
+                    accessory
+                }
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(LogMetric.cardPad)
+        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
+                .strokeBorder(LogColor.cardBorder.opacity(colorScheme == .dark ? 0.85 : 0.75), lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.045),
+            radius: colorScheme == .dark ? 8 : 6,
+            x: 0,
+            y: 2
+        )
+        #else
         VStack(alignment: .leading, spacing: 12) {
             if title != nil || !(accessory is EmptyView) {
                 HStack(alignment: .firstTextBaseline) {
@@ -30,6 +56,7 @@ public struct LogCard<Content: View, Accessory: View>: View {
             RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
                 .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
         )
+        #endif
     }
 }
 
@@ -183,25 +210,8 @@ public struct ScreenScaffold<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LogMetric.stack) {
                 #if os(macOS)
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(LogColor.ink)
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(LogColor.ink2)
-                        }
-                    }
-                    Spacer(minLength: 12)
-                    if let line = statusLine {
-                        Text(line)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(store.refreshFailed ? LogColor.critInk : LogColor.ink2)
-                    }
-                }
-                .padding(.bottom, 2)
+                // On macOS the title and sync status live natively in the window titlebar/subtitle
+                // instead of repeating a large iOS header inside the scroll canvas.
                 #else
                 if subtitle != nil || statusLine != nil {
                     VStack(alignment: .leading, spacing: 2) {
@@ -231,6 +241,9 @@ public struct ScreenScaffold<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .background(LogColor.bg.ignoresSafeArea())
         .navigationTitle(title)
+        #if os(macOS)
+        .navigationSubtitle(macNavigationSubtitle)
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh(syncHealth: true) }
@@ -256,6 +269,12 @@ public struct ScreenScaffold<Content: View>: View {
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
         #endif
     }
+
+    #if os(macOS)
+    private var macNavigationSubtitle: String {
+        [subtitle, statusLine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    #endif
 
     private var statusLine: String? {
         guard let line = baseStatus else { return nil }

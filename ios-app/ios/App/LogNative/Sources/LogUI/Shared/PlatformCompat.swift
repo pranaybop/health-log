@@ -253,5 +253,124 @@ extension View {
     func macSheetSize(width: CGFloat = 520, height: CGFloat = 560) -> some View {
         frame(minWidth: width, idealWidth: width + 40, minHeight: height, idealHeight: height + 60)
     }
+
+    func macHoverCard(accent: Color? = nil, cornerRadius: CGFloat = LogMetric.cardRadius) -> some View {
+        modifier(MacHoverCardModifier(accent: accent, cornerRadius: cornerRadius))
+    }
+}
+
+/// Interactive desktop card chrome with subtle elevation, border highlight on hover, and pointer cursor.
+struct MacHoverCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovered = false
+    @State private var cursorPushed = false
+    var accent: Color?
+    var cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let borderColor: Color = {
+            if hovered {
+                return (accent ?? LogColor.accent).opacity(colorScheme == .dark ? 0.55 : 0.45)
+            }
+            return LogColor.cardBorder.opacity(colorScheme == .dark ? 0.85 : 0.75)
+        }()
+
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(LogColor.surface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill((accent ?? LogColor.accent).opacity(hovered ? (colorScheme == .dark ? 0.06 : 0.03) : 0))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: hovered ? 1.25 : 1)
+            )
+            .shadow(
+                color: Color.black.opacity(hovered ? (colorScheme == .dark ? 0.30 : 0.08) : (colorScheme == .dark ? 0.20 : 0.04)),
+                radius: hovered ? 10 : 6,
+                x: 0,
+                y: hovered ? 3 : 2
+            )
+            .animation(.easeOut(duration: 0.14), value: hovered)
+            .onHover { isOver in
+                hovered = isOver
+                if isOver && !cursorPushed {
+                    NSCursor.pointingHand.push()
+                    cursorPushed = true
+                } else if !isOver && cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+            }
+            .onDisappear {
+                if cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+            }
+    }
+}
+
+/// Compact desktop pill button used in Today's header command bar instead of full-width mobile tiles.
+struct MacQuickPillButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovered = false
+    let title: String
+    let icon: String
+    var prominent: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(prominent ? Color.white : LogColor.ink)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(prominent ? LogColor.accent : (hovered ? LogColor.surface2 : LogColor.surface))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            prominent ? Color.clear : LogColor.cardBorder.opacity(hovered ? 1 : 0.8),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.16 : 0.03),
+                    radius: 3,
+                    y: 1
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovered)
+    }
+}
+
+/// Bridge so cross-tab taps inside LogUI (e.g. hero rings, Trends summary tiles) route cleanly
+/// to the grouped macOS sidebar destination.
+@MainActor
+public enum MacWorkspaceRouter {
+    public static var onOpenTrendsSection: ((String, String?) -> Void)?
+    public static var onOpenSleep: (() -> Void)?
+    public static var onOpenMeds: (() -> Void)?
+}
+
+/// Public desktop Sleep & Recovery workspace view driven by the macOS sidebar.
+public struct MacSleepWorkspaceScreen: View {
+    public init() {}
+
+    public var body: some View {
+        ScreenScaffold("Sleep & Recovery") {
+            SleepDetailContent()
+        }
+    }
 }
 #endif

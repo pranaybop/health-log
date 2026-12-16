@@ -46,6 +46,25 @@ struct TrLabsSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            #if os(macOS)
+            if allSeries.isEmpty {
+                MacTwoColumn(breakpoint: 860) {
+                    summaryAndImportCard
+                    if !labStore.documents.isEmpty { reportsLibraryCard }
+                } trailing: {
+                    geneticsCard
+                }
+            } else {
+                MacTwoColumn(breakpoint: 860) {
+                    summaryAndImportCard
+                    if !labStore.documents.isEmpty { reportsLibraryCard }
+                    geneticsCard
+                } trailing: {
+                    filterAndSearchBar
+                    biomarkersCard
+                }
+            }
+            #else
             summaryAndImportCard
             if !allSeries.isEmpty {
                 filterAndSearchBar
@@ -55,6 +74,7 @@ struct TrLabsSectionView: View {
                 reportsLibraryCard
             }
             geneticsCard
+            #endif
         }
         .onAppear {
             labStore.load(scope: scopeKey)
@@ -66,19 +86,34 @@ struct TrLabsSectionView: View {
         }
         .sheet(isPresented: $showGenetics) {
             TrendsGeneticsSheet(geneticsStore: geneticsStore)
+                #if os(macOS)
+                .macSheetSize(width: 560, height: 600)
+                #endif
         }
         .sheet(isPresented: $showOpenBotShare) {
             LabOpenBotShareSheet(labStore: labStore)
+                #if os(macOS)
+                .macSheetSize(width: 540, height: 560)
+                #endif
         }
         .sheet(item: $importMode) { mode in
             LabImportSheet(initialMode: mode, labStore: labStore)
+                #if os(macOS)
+                .macSheetSize(width: 560, height: 620)
+                #endif
         }
         .sheet(item: $selectedSeries) { series in
             LabSeriesDetailSheet(series: series, labStore: labStore)
+                #if os(macOS)
+                .macSheetSize(width: 600, height: 640)
+                #endif
         }
         .sheet(item: $viewingSource) { reading in
             let doc = labStore.document(id: reading.documentId)
             LabSourceViewerSheet(reading: reading, document: doc, fileURL: doc.flatMap { labStore.sourceFileURL(for: $0) })
+                #if os(macOS)
+                .macSheetSize(width: 680, height: 720)
+                #endif
         }
         .confirmationDialog(
             "Delete this lab report and its readings?",

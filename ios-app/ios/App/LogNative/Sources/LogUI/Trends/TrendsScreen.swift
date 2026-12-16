@@ -16,18 +16,46 @@ public struct TrendsScreen: View {
     @State var didDebugScroll = false
     @State var pendingCard: String?
     @State var routeTick = 0
+    #if os(macOS)
+    private let fixedSection: String?
+    private let customTitle: String?
+    #endif
 
-    public init() {}
+    public init() {
+        #if os(macOS)
+        self.fixedSection = nil
+        self.customTitle = nil
+        #endif
+    }
+
+    #if os(macOS)
+    public init(fixedSection: String, title: String) {
+        self.fixedSection = TrSection.normalize(fixedSection)
+        self.customTitle = title
+    }
+    #endif
 
     var active: String {
-        TrSection.normalize(picked ?? store.demoSection ?? savedSection)
+        #if os(macOS)
+        if let fixedSection { return fixedSection }
+        #endif
+        return TrSection.normalize(picked ?? store.demoSection ?? savedSection)
     }
 
     public var body: some View {
         ScrollViewReader { proxy in
-            ScreenScaffold("Trends") {
+            ScreenScaffold(scaffoldTitle) {
+                #if os(macOS)
+                if fixedSection == nil {
+                    TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                        .id("trends-top")
+                } else {
+                    Color.clear.frame(height: 0).id("trends-top")
+                }
+                #else
                 TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
                     .id("trends-top")
+                #endif
                 if let d = store.dashboard {
                     if active == "weight", !d.hasTrendRecords {
                         ContentUnavailableView("No trends yet", systemImage: "chart.xyaxis.line",
@@ -79,6 +107,14 @@ public struct TrendsScreen: View {
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("trends-top", anchor: .top) }
     }
 
+    private var scaffoldTitle: String {
+        #if os(macOS)
+        return customTitle ?? "Trends"
+        #else
+        return "Trends"
+        #endif
+    }
+
     @ViewBuilder
     func section(_ d: Dashboard) -> some View {
         let now = TodayDebug.now ?? Date()
@@ -87,11 +123,24 @@ public struct TrendsScreen: View {
         let targets = TrTargets(calories: t.calories, protein: t.protein)
         let open: (String) -> Void = { id in
             if id == "meds" {
+                #if os(macOS)
+                if let route = MacWorkspaceRouter.onOpenMeds { route() } else { TodayTabs.select(1) }
+                #else
                 TodayTabs.select(1)
+                #endif
             } else {
                 let normalized = TrSection.normalize(id)
+                #if os(macOS)
+                if let route = MacWorkspaceRouter.onOpenTrendsSection {
+                    route(normalized, nil)
+                } else {
+                    picked = normalized
+                    savedSection = normalized
+                }
+                #else
                 picked = normalized
                 savedSection = normalized
+                #endif
             }
         }
         switch active {
@@ -104,6 +153,21 @@ public struct TrendsScreen: View {
         case "training":
             TrTrainingSectionView(m: cache.get("training", stamp: stamp) { TrTrainingModel(d, now: now) })
         default:
+            #if os(macOS)
+            TrWeightSectionView(
+                m: cache.get("weight", stamp: stamp) {
+                    TrWeightSection(
+                        tiles: TrendsCalc.summary(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein),
+                        weight: TrWeightModel(d, now: now),
+                        stall: TrendsCalc.stallCheck(d, now: now),
+                        body: TrendsCalc.bodyComp(d)
+                    )
+                },
+                photos: d.progressPhotos,
+                prediction: d.mlPrediction,
+                open: open
+            )
+            #else
             TrForecastCard(prediction: d.mlPrediction)
             TrWeightSectionView(
                 m: cache.get("weight", stamp: stamp) {
@@ -117,6 +181,7 @@ public struct TrendsScreen: View {
                 photos: d.progressPhotos,
                 open: open
             )
+            #endif
         }
     }
 
