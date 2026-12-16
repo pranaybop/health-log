@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import LogCore
 import Whoop5Protocol
@@ -387,3 +388,4 @@ final class WhoopTests: XCTestCase {
         XCTAssertEqual(report.last7Nights.count, 7)
     }
 }
+#endif

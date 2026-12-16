@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import LogCore
 
 /// What the Add vials sheet opens with: sealed stock (one or many) or a vial already in use,

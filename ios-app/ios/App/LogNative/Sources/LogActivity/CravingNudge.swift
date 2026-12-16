@@ -17,7 +17,11 @@ public enum CravingNudge {
         guard enabled, let tip = CravingCoach.tip(dashboard, strength: strength, now: now) else { return }
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
+        #if os(iOS)
         guard status == .authorized || status == .provisional || status == .ephemeral else { return }
+        #else
+        guard status == .authorized || status == .provisional else { return }
+        #endif
         let c = UNMutableNotificationContent()
         c.title = tip.title
         c.body = tip.body

@@ -14,11 +14,21 @@ struct TodayHeroRings: View {
     var body: some View {
         let metrics = TodayHeroMetrics.make(m, readiness: readiness)
         VStack(alignment: .leading, spacing: 14) {
+            #if !os(macOS)
             Text(metrics.greeting)
                 .font(.title.bold())
                 .foregroundStyle(LogColor.ink)
                 .accessibilityAddTraits(.isHeader)
+            #endif
 
+            #if os(macOS)
+            MacAdaptiveFourUpLayout(fourUpBreakpoint: 760, spacing: 12) {
+                HeroRingButton(item: metrics.calories, icon: "fork.knife", color: LogColor.ringCalories, action: onTapCalories)
+                HeroRingButton(item: metrics.readiness, icon: "heart.fill", color: LogColor.ringReadiness, action: onTapReadiness)
+                HeroRingButton(item: metrics.sleep, icon: "moon.fill", color: LogColor.ringSleep, action: onTapSleep)
+                HeroRingButton(item: metrics.drug, icon: "pills.fill", color: LogColor.ringDrug, action: onTapDrug)
+            }
+            #else
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
                                      count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 HeroRingButton(item: metrics.calories, icon: "fork.knife", color: LogColor.ringCalories, action: onTapCalories)
@@ -26,6 +36,7 @@ struct TodayHeroRings: View {
                 HeroRingButton(item: metrics.sleep, icon: "moon.fill", color: LogColor.ringSleep, action: onTapSleep)
                 HeroRingButton(item: metrics.drug, icon: "pills.fill", color: LogColor.ringDrug, action: onTapDrug)
             }
+            #endif
         }
         .padding(.top, 2)
     }
@@ -189,6 +200,57 @@ private struct HeroRingButton: View {
 
     var body: some View {
         Button(action: action) {
+            #if os(macOS)
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    Circle().stroke(LogColor.surface2, lineWidth: 4)
+                    Circle().trim(from: 0, to: item.fill)
+                        .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+                .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(LogColor.ink2)
+                        .lineLimit(1)
+                    if let hint = item.hint {
+                        Text(hint)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(LogColor.ink2)
+                            .lineLimit(1)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(item.primary)
+                                .font(.logNumber(21, weight: .bold))
+                                .foregroundStyle(LogColor.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                            if let unit = item.unit {
+                                Text(unit)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(LogColor.ink2)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(LogColor.ink2.opacity(0.6))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .macHoverCard(accent: color)
+            .contentShape(RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            #else
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     ZStack {
@@ -219,6 +281,7 @@ private struct HeroRingButton: View {
             .padding(14)
             .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius))
             .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

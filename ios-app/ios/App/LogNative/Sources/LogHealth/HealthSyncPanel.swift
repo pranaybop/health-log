@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import UIKit
 import LogCore
@@ -132,3 +133,4 @@ struct HealthSyncCompactRow: View {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import BackgroundTasks
 import HealthKit
@@ -293,3 +294,4 @@ public final class NativeHealthSync: @unchecked Sendable {
         return false
     }
 }
+#endif

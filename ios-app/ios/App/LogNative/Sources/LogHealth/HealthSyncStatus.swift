@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import HealthKit
 import Observation
@@ -238,3 +239,4 @@ public final class HealthSyncStatus {
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: Self.backfillKey) }
     }
 }
+#endif
