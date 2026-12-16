@@ -127,14 +127,28 @@ final class MacShellState {
     var selected: MacSection = .today
     var showAccount = false
     var showMealSheet = false
-    var showAppLock = false
-    var appUnlockedOnce = false
-    var leftAt: Date?
+    var showMealFallback = false
+    private(set) var showAppLock: Bool
+    private var leftAt: Date?
+
+    // Hide the summary as soon as a protected app loses focus. The one-minute
+    // grace period controls reauthentication only, never visibility while away.
+    var hidesPrivateData: Bool { showAppLock || leftAt != nil }
+
+    var canAccessWorkspace: Bool {
+        !hidesPrivateData && !LogStore.shared.isLocked && !LogStore.shared.needsOnboarding
+    }
+
+    var canLogMeal: Bool {
+        canAccessWorkspace && !showAccount && !showMealSheet && !showMealFallback
+    }
 
     private var started = false
     private var refreshTimer: Timer?
 
     private init() {
+        let store = LogStore.shared
+        showAppLock = AppLock.enabled && !store.isLocked && !store.isDemo
         #if DEBUG
         if let demo = LogStore.shared.demoTab,
            let match = MacSection.fromDemoSlug(demo) {
@@ -179,36 +193,46 @@ final class MacShellState {
 
         ReminderScheduler.shared.bind()
 
-        if AppLock.enabled, !store.isLocked, !store.isDemo, !appUnlockedOnce {
-            showAppLock = true
-        }
-
         Task { await store.start() }
         schedulePeriodicRefresh()
     }
 
     func didBecomeActive() {
         let store = LogStore.shared
-        Task { await store.refresh() }
-        ReminderScheduler.shared.reschedule(store.dashboard)
-        if AppLock.enabled, !store.isLocked, !store.isDemo,
-           let left = leftAt, Date().timeIntervalSince(left) > 60 {
+        if let leftAt, AppLock.enabled, !store.isLocked, !store.isDemo,
+           Date().timeIntervalSince(leftAt) > 60 {
             showAppLock = true
         }
+        leftAt = nil
+        Task { await store.refresh() }
+        ReminderScheduler.shared.reschedule(store.dashboard)
         schedulePeriodicRefresh()
     }
 
-    func didResignActive() {
+    func willResignActive() {
         refreshTimer?.invalidate()
         refreshTimer = nil
-        if !showAppLock {
+        let store = LogStore.shared
+        if AppLock.enabled, !store.isLocked, !store.isDemo, !hidesPrivateData {
             leftAt = Date()
+            MacStatusBarController.shared.hideSummary()
         }
     }
 
     func unlockApp() {
-        appUnlockedOnce = true
         showAppLock = false
+    }
+
+    func logMeal(using openURL: OpenURLAction) {
+        guard canLogMeal else { return }
+        MealLogAction.open(LogStore.shared.mealLoggingMode, using: openURL) { [weak self] action in
+            guard let self, self.canLogMeal else { return }
+            self.openMainWindow()
+            switch action {
+            case .manual: self.showMealSheet = true
+            case .unavailable: self.showMealFallback = true
+            }
+        }
     }
 
     var openMainWindowAction: (() -> Void)?
@@ -229,8 +253,10 @@ final class MacShellState {
 
     private func handleLockChange(_ locked: Bool) {
         if locked {
-            appUnlockedOnce = false
+            MacStatusBarController.shared.hideSummary()
+            leftAt = nil
             showAppLock = false
+            showMealFallback = false
             showAccount = false
             showMealSheet = false
             LogStore.shared.cancelWearableCatchUp()
@@ -238,7 +264,6 @@ final class MacShellState {
             WhoopClient.shared.signOut()
             HealthSyncStatus.resetSaved()
         } else {
-            appUnlockedOnce = true
             Task { await LogStore.shared.start() }
         }
     }
@@ -267,15 +292,11 @@ final class LogMacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        Task { @MainActor in
-            MacShellState.shared.didBecomeActive()
-        }
+        MacShellState.shared.didBecomeActive()
     }
 
-    func applicationDidResignActive(_ notification: Notification) {
-        Task { @MainActor in
-            MacShellState.shared.didResignActive()
-        }
+    func applicationWillResignActive(_ notification: Notification) {
+        MacShellState.shared.willResignActive()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -303,7 +324,7 @@ struct LogMacApp: App {
         .defaultSize(width: 1280, height: 860)
         .windowToolbarStyle(.unified)
         .commands {
-            LogMacCommands(shell: shell, store: store)
+            LogMacCommands(shell: shell)
         }
 
         Settings {
@@ -328,21 +349,21 @@ private struct MacMainWindowContainer: View {
 
 private struct LogMacCommands: Commands {
     var shell: MacShellState
-    var store: LogStore
+    @Environment(\.openURL) private var openURL
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Log a Meal…") {
-                shell.showMealSheet = true
+                shell.logMeal(using: openURL)
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(store.isLocked || store.needsOnboarding)
+            .disabled(!shell.canLogMeal)
 
             Button("Open Quick Log") {
                 shell.selected = .log
             }
             .keyboardShortcut("n", modifiers: [.command])
-            .disabled(store.isLocked || store.needsOnboarding)
+            .disabled(!shell.canAccessWorkspace)
         }
 
         CommandMenu("Navigate") {
@@ -352,12 +373,12 @@ private struct LogMacCommands: Commands {
                         shell.selected = section
                     }
                     .keyboardShortcut(shortcut, modifiers: [.command])
-                    .disabled(store.isLocked || store.needsOnboarding)
+                    .disabled(!shell.canAccessWorkspace)
                 } else {
                     Button(section.title) {
                         shell.selected = section
                     }
-                    .disabled(store.isLocked || store.needsOnboarding)
+                    .disabled(!shell.canAccessWorkspace)
                 }
             }
 
@@ -367,13 +388,13 @@ private struct LogMacCommands: Commands {
                 shell.refreshNow()
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(store.isLocked)
+            .disabled(!shell.canAccessWorkspace)
 
             Button("Account & Settings…") {
                 shell.showAccount = true
             }
             .keyboardShortcut(",", modifiers: [.command])
-            .disabled(store.isLocked || store.needsOnboarding)
+            .disabled(!shell.canAccessWorkspace)
         }
     }
 }
@@ -388,10 +409,12 @@ private struct MacSettingsView: View {
                 .onChange(of: showMenuBar) { _, newValue in
                     MacStatusBarController.shared.setEnabled(newValue)
                 }
-            if let email = store.accountEmail {
-                LabeledContent("Signed in as", value: email)
-            } else if !store.isLocked {
-                LabeledContent("Session", value: store.isDemo ? "Demo data" : "Passcode")
+            if MacShellState.shared.canAccessWorkspace {
+                if let email = store.accountEmail {
+                    LabeledContent("Signed in as", value: email)
+                } else {
+                    LabeledContent("Session", value: store.isDemo ? "Demo data" : "Passcode")
+                }
             }
             LabeledContent("Sync", value: "Supabase (shared with iPhone)")
         }
