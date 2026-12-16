@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import HealthKit
 import LogCore
@@ -542,3 +543,4 @@ final class HealthKitReader: @unchecked Sendable {
         }
     }
 }
+#endif

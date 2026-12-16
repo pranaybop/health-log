@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 import LogCore
 
@@ -83,9 +87,22 @@ struct LabOpenBotShareSheet: View {
     }
 
     private func copyExpiring() {
+        #if canImport(UIKit)
         let item: [String: Any] = [UTType.utf8PlainText.identifier: jsonText]
         let expiry = Date().addingTimeInterval(300)
         UIPasteboard.general.setItems([item], options: [.expirationDate: expiry])
+        #elseif canImport(AppKit)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(jsonText, forType: .string)
+        let count = pb.changeCount
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000_000)
+            if NSPasteboard.general.changeCount == count {
+                NSPasteboard.general.clearContents()
+            }
+        }
+        #endif
         copied = true
     }
 }

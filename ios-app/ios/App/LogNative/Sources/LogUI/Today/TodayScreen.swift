@@ -53,7 +53,9 @@ public struct TodayScreen: View {
             }
         }
         .background(LogColor.bg.ignoresSafeArea())
+        #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        #endif
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }

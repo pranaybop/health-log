@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import LogCore
 
 // Edit and delete sheets for weigh-ins and meals, plus compact delete lists for food thoughts,

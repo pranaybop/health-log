@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import HealthKit
 @testable import LogHealth
@@ -514,3 +515,4 @@ final class LogHealthTests: XCTestCase {
         XCTAssertEqual(restarted?.running, true)
     }
 }
+#endif

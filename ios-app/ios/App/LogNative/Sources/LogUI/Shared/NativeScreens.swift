@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SwiftUI
 import UIKit
 import LogCore
@@ -37,3 +38,4 @@ public enum NativeScreens {
         return host
     }
 }
+#endif

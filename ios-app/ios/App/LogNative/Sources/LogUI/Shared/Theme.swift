@@ -1,10 +1,18 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import LogCore
 
 public enum LogColor {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+        #if canImport(UIKit)
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+        #elseif canImport(AppKit)
+        Color(NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: dark) : NSColor(hex: light) })
+        #endif
     }
     // Log 2.1: iOS grouped neutrals (near-black in dark mode), white or graphite cards, one blue
     // accent. Green and red stay for change and status (good / crit), not decoration.
@@ -49,11 +57,19 @@ public enum LogColor {
     public static let critSoft = dyn(0xFBE5E5, 0x331617)
 }
 
+#if canImport(UIKit)
 extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
+#elseif canImport(AppKit)
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+#endif
 
 public enum LogMetric {
     public static let gutter: CGFloat = 16

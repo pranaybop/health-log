@@ -208,6 +208,7 @@ struct WeightWidgetView: View {
     @ViewBuilder
     func content(_ s: WidgetSnapshot) -> some View {
         switch family {
+        #if os(iOS)
         case .accessoryCircular:
             Gauge(value: s.fraction ?? 0) {
                 Text("lb")
@@ -226,6 +227,7 @@ struct WeightWidgetView: View {
         case .accessoryInline:
             Text("\(wnum(s.trend, 1)) lb · \(wsigned(s.weekly, 1))/wk")
                 .privacySensitive()
+        #endif
         case .systemMedium:
             HStack(spacing: 14) {
                 summary(s)
@@ -269,7 +271,11 @@ public struct WeightWidget: Widget {
         }
         .configurationDisplayName("Weight trend")
         .description("Your smoothed weight, how far you've come and how far to go.")
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        #else
+        .supportedFamilies([.systemSmall, .systemMedium])
+        #endif
     }
 }
 
@@ -289,6 +295,7 @@ struct ReadinessWidgetView: View {
     @ViewBuilder
     func content(_ s: WidgetSnapshot, _ score: Double) -> some View {
         switch family {
+        #if os(iOS)
         case .accessoryCircular:
             Gauge(value: score, in: 0...10) {
                 Text("Ready")
@@ -306,6 +313,7 @@ struct ReadinessWidgetView: View {
         case .accessoryInline:
             Text("Readiness \(wnum(score, 1)) · \(s.readinessBand ?? "")")
                 .privacySensitive()
+        #endif
         default:
             VStack(spacing: 6) {
                 Text("Readiness").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -332,7 +340,11 @@ public struct ReadinessWidget: Widget {
         }
         .configurationDisplayName("Readiness")
         .description("Today's 0–10 score from HRV, sleep, wrist temperature, blood oxygen and training.")
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        #else
+        .supportedFamilies([.systemSmall])
+        #endif
     }
 }
 
@@ -364,6 +376,7 @@ struct FoodWidgetView: View {
         let protein = s.isToday(entry.date) ? (s.protein ?? 0) : 0
         let remain = left(s)
         switch family {
+        #if os(iOS)
         case .accessoryCircular:
             Gauge(value: share(remain ?? 0, s.calorieTarget)) {
                 Text("kcal")
@@ -381,6 +394,7 @@ struct FoodWidgetView: View {
         case .accessoryInline:
             Text("\(wnum(remain)) kcal left · \(wnum(protein)) g protein")
                 .privacySensitive()
+        #endif
         default:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Food today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -405,6 +419,10 @@ public struct FoodWidget: Widget {
         }
         .configurationDisplayName("Food today")
         .description("Calories left and protein against your targets.")
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        #else
+        .supportedFamilies([.systemSmall])
+        #endif
     }
 }

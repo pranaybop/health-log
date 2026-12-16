@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import LogCore
 
 /// Each section's numbers are worked out once per payload (TrendsCache), not on every render.

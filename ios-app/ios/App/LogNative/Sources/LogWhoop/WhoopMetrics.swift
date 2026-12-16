@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import LogCore
 // Whoop5Reassembler is a plain value type (a byte buffer and a counter) that the package hasn't
@@ -465,3 +466,4 @@ public struct WhoopDailySummary: Sendable, Equatable, Codable {
         return rows
     }
 }
+#endif
