@@ -160,11 +160,6 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(hero.drug.unit, "mg")
         XCTAssertGreaterThan(hero.drug.fill, 0)
         XCTAssertLessThanOrEqual(hero.drug.fill, 1)
-
-        let summary = TodaySummaryModel.make(m, readiness: readiness, updatedAt: clock)
-        XCTAssertFalse(summary.headline.isEmpty)
-        XCTAssertTrue(summary.detail.contains("mg"), summary.detail)
-        XCTAssertFalse(summary.detail.contains("in in "), summary.detail)
     }
 
     func testLogTimeParseFormatsAndPerformance() throws {

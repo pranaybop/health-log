@@ -110,46 +110,4 @@ public enum GoalCoach {
         let fiber = Analytics.totals(on: today, d)?.fiberG
         return Habits(strength: strength, waterOz: water, fiberG: fiber)
     }
-
-    // MARK: After a switch
-
-    public struct SwitchReview: Hashable, Sendable {
-        public var name: String
-        public var switchedOn: Date
-        public var daysSince: Int
-        public var noiseBefore: Double?
-        public var noiseAfter: Double?
-        /// Side effects logged per week.
-        public var effectsBefore: Double
-        public var effectsAfter: Double
-        /// Trend change per week.
-        public var paceBefore: Double?
-        public var paceAfter: Double?
-    }
-
-    /// From 14 to 56 days after the switch: the weeks since against the same span before (up to 4 weeks).
-    public static func switchReview(_ d: Dashboard, points: [WeightPoint], now: Date) -> SwitchReview? {
-        guard let at = Analytics.retaSwitchAt(d) else { return nil }
-        let since = now.timeIntervalSince(at) / 86400
-        guard since >= 14, since <= 56 else { return nil }
-        let span = min(28, since)
-        let before = at.addingTimeInterval(-span * 86400)
-        let key = { (t: Date) in LogTime.dayKey(t) }
-        func noise(_ a: Date, _ b: Date) -> Double? {
-            Analytics.mean(d.checkins.filter { $0.day >= key(a) && $0.day < key(b) }.compactMap(\.foodNoise))
-        }
-        func effects(_ a: Date, _ b: Date) -> Double {
-            Double(d.sideEffects.filter { ($0.recordedOn ?? "") >= key(a) && ($0.recordedOn ?? "") < key(b) }.count) / (span / 7)
-        }
-        func pace(_ a: Date, _ b: Date) -> Double? {
-            guard let x = Analytics.trend(at: a, in: points), let y = Analytics.trend(at: b, in: points),
-                  points.contains(where: { $0.at >= a && $0.at <= b }) else { return nil }
-            return (y - x) / (b.timeIntervalSince(a) / 86400 / 7)
-        }
-        let end = at.addingTimeInterval(span * 86400)
-        return SwitchReview(name: LogTime.switchName, switchedOn: at, daysSince: Int(since),
-                            noiseBefore: noise(before, at), noiseAfter: noise(at, end),
-                            effectsBefore: effects(before, at), effectsAfter: effects(at, end),
-                            paceBefore: pace(before, at), paceAfter: pace(at, min(end, now)))
-    }
 }

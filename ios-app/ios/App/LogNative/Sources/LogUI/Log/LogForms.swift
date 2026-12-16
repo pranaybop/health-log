@@ -119,65 +119,6 @@ struct MLWeighInCard: View {
     }
 }
 
-struct MLEarnItCard: View {
-    @Environment(LogStore.self) private var store
-    @State private var busy = false
-    @State private var message: MLMessage?
-
-    var body: some View {
-        let cur = store.dashboard?.checkins.first { $0.day == LogTime.today() }
-        let status = cur?.earned == true ? "You earned it today." : cur?.earned == false ? "Marked as not earned today." : "Not marked yet today."
-        LogCard("Earn It") {
-            Caption(status)
-            HStack(spacing: 10) {
-                Button { send(true) } label: {
-                    HStack(spacing: 6) {
-                        if cur?.earned == true {
-                            Image(systemName: "checkmark.circle.fill").font(.subheadline)
-                        }
-                        Text("Yes, earned it").font(.headline)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(LogColor.accent)
-                Button { send(false) } label: {
-                    HStack(spacing: 6) {
-                        if cur?.earned == false {
-                            Image(systemName: "xmark.circle.fill").font(.subheadline)
-                        }
-                        Text("Not today").font(.headline)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(cur?.earned == false ? LogColor.crit : LogColor.accent)
-            }
-            .disabled(busy)
-            MLMessageView(message: message)
-        }
-        .modifier(MLAutoClear(message: $message))
-        .onAppear {
-            if TodayDebug.flag("-sampleMessages") { message = MLMessage(ok: false, text: "Couldn’t reach the log. Check your connection.") }
-        }
-    }
-
-    private func send(_ earned: Bool) {
-        guard !busy else { return }
-        busy = true
-        message = nil
-        Task {
-            let m = await MLWrite.send(store, "earn_it", ["earned": earned], success: earned ? "Earned it." : "Marked as not earned.")
-            busy = false
-            withAnimation { message = m }
-        }
-    }
-}
-
 struct MLDoseForm: View {
     @Binding var open: Bool
     @Environment(LogStore.self) private var store
