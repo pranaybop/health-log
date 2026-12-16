@@ -22,6 +22,7 @@ struct TodayFoodCard: View {
         let t = m.targets
         let cal = m.totals?.calories
         let pro = m.totals?.proteinG
+        let fiber = FiberIntake(items: m.meals.map(\.fiberG), totals: m.totals)
         if !m.isToday && m.totals == nil {
             LogCard("Food") { EmptyNote("No food logged this day.") }
         } else {
@@ -35,28 +36,18 @@ struct TodayFoodCard: View {
                     }
                 }
             } content: {
-                HStack(alignment: .center, spacing: 18) {
-                    FoodRing(calories: share(cal, t.calories), protein: share(pro, t.protein))
-                    VStack(alignment: .leading, spacing: 12) {
-                        FoodStat(label: "Calories", color: LogColor.s1, value: cal, target: t.calories, unit: "kcal", big: true,
-                                 status: Self.status(kind: "calories", value: cal, target: t.calories, unit: "kcal", past: !m.isToday))
-                        FoodStat(label: "Protein", color: LogColor.s2, value: pro, target: t.protein, unit: "g", big: false,
-                                 status: Self.status(kind: "protein", value: pro, target: t.protein, unit: "g", past: !m.isToday))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let totals = m.totals, (totals.proteinG ?? 0) > 0 || (totals.carbsG ?? 0) > 0 || (totals.fatG ?? 0) > 0 {
-                    MacroDotRow(
-                        proteinG: totals.proteinG ?? 0,
-                        carbsG: totals.carbsG ?? 0,
-                        fatG: totals.fatG ?? 0,
-                        proteinTarget: t.protein
-                    )
-                }
-                if m.isToday {
-                    TodayTargetCoach(m: m, targets: t) { c, p in
-                        message = nil
-                        return await save(c, p)
+                VStack(alignment: .leading, spacing: 14) {
+                    FoodStat(label: "Calories", color: LogColor.s1, value: cal, target: t.calories, unit: "kcal",
+                             status: Self.status(kind: "calories", value: cal, target: t.calories, unit: "kcal", past: !m.isToday))
+                    FoodStat(label: "Protein", color: LogColor.s2, value: pro, target: t.protein, unit: "g",
+                             status: Self.status(kind: "protein", value: pro, target: t.protein, unit: "g", past: !m.isToday))
+                    FoodStat(label: "Fiber", color: LogColor.macroFiber, value: fiber.grams,
+                             target: GoalCoach.Habits.fiberGoal, unit: "g",
+                             status: fiberStatus(fiber), partial: fiber.isPartial)
+                        .accessibilityIdentifier("today.food.fiber")
+                    if let totals = m.totals, totals.carbsG != nil || totals.fatG != nil {
+                        Text("Carbs \(Fmt.num(totals.carbsG)) g   ·   Fat \(Fmt.num(totals.fatG)) g")
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(LogColor.ink2)
                     }
                 }
                 if editing && m.isToday {
@@ -70,22 +61,40 @@ struct TodayFoodCard: View {
                 if m.isToday {
                     LogMealButton()
                 }
-                TodayMeals(meals: m.meals, past: !m.isToday, fromHealth: m.totals?.fromHealth == true)
+                TodayMeals(meals: m.meals, past: !m.isToday, fromHealth: m.totals?.fromHealth == true,
+                           flagMissingFiber: fiber.isPartial)
                 if let b = CalorieBreakdown.make(meals: m.meals, totals: m.totals) {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
-                    CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
+                    DisclosureGroup("Calorie breakdown") {
+                        CalorieBreakdownView(b: b, targetDensity: CalorieBreakdown.targetDensity(protein: t.protein, calories: t.calories))
+                            .padding(.top, 8)
+                    }
+                    .tint(LogColor.link)
                 }
                 if m.isToday, let target = t.protein {
-                    ProteinLine(s: Analytics.proteinStreak(m.d, target: target, now: m.now))
+                    let streak = Analytics.proteinStreak(m.d, target: target, now: m.now).streak
+                    if streak > 0 {
+                        Text("\(MLFmt.count(streak, "day")) in a row at your protein target.")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.goodInk)
+                    }
                 }
                 TodayCaption(caption(t))
+                if m.isToday && !editing {
+                    TodayTargetCoach(m: m, targets: t) { c, p in
+                        message = nil
+                        return await save(c, p)
+                    }
+                }
             }
         }
     }
 
-    private func share(_ value: Double?, _ target: Double?) -> Double {
-        guard let value, let target, target > 0 else { return 0 }
-        return value / target
+    private func fiberStatus(_ fiber: FiberIntake) -> String {
+        guard let grams = fiber.grams else { return "Not logged" }
+        if fiber.isPartial { return "Partial total" }
+        let left = GoalCoach.Habits.fiberGoal - grams
+        if left <= 0 { return "Goal met" }
+        return "\(Fmt.mg(left)) g \(m.isToday ? "to go" : "short")"
     }
 
     private func caption(_ t: TodayTargets) -> String {
@@ -98,85 +107,71 @@ struct TodayFoodCard: View {
         } else {
             meals = "Nothing logged yet today"
         }
-        return t.isEmpty && !editing ? "\(meals). Set daily targets to track progress." : meals
+        return t.isEmpty && !editing && m.isToday ? "\(meals). Set calorie and protein targets to track progress." : meals
     }
 
     static func status(kind: String, value: Double?, target: Double?, unit: String, past: Bool) -> String {
         guard let value, let target, target > 0 else { return "" }
         let diff = target - value
         if kind == "protein" {
-            return diff > 0 ? "\(Fmt.num(diff, 0)) \(unit) \(past ? "short" : "to go")" : "Hit, \(Fmt.num(-diff, 0)) \(unit) over"
+            return diff > 0 ? "\(Fmt.num(diff, 0)) \(unit) \(past ? "short" : "to go")" : "Goal met"
         }
         return diff >= 0 ? "\(Fmt.num(diff, 0)) \(past ? "under" : "left")" : "\(Fmt.num(-diff, 0)) over"
     }
 }
 
-private struct FoodRing: View {
-    let calories: Double
-    let protein: Double
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 112
-
-    var body: some View {
-        let side = min(size, 140)
-        ZStack {
-            ring(calories, color: LogColor.s1, inset: 0, width: side * 0.095)
-            ring(protein, color: LogColor.s2, inset: side * 0.14, width: side * 0.08)
-        }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
-    }
-
-    private func ring(_ share: Double, color: Color, inset: CGFloat, width: CGFloat) -> some View {
-        ZStack {
-            Circle().stroke(LogColor.surface2, lineWidth: width)
-            Circle()
-                .trim(from: 0, to: max(0.001, min(1, share)) - (share > 1 ? 0.012 : 0))
-                .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .padding(inset + width / 2)
-    }
-}
-
-/// One line of the food card: the colored label, amount / target, and what's left.
+/// One scale per daily goal. A missing entry never paints a progress bar.
 private struct FoodStat: View {
     let label: String
     let color: Color
     let value: Double?
     let target: Double?
     let unit: String
-    let big: Bool
     let status: String
+    var partial = false
 
     var body: some View {
-        let hasTarget = (target ?? 0) > 0
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(color)
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(value != nil ? Fmt.num(value, 0) : "0").font(.logNumber(big ? 28 : 22, weight: .bold)).foregroundStyle(LogColor.ink)
-                Text(hasTarget ? " / \(Fmt.num(target, 0))" : " \(unit)").font(.logNumber(15, weight: .semibold)).foregroundStyle(LogColor.ink2)
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name
+                    note
+                    Spacer(minLength: 0)
+                    amount
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    name
+                    amount
+                    note
+                }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            if !status.isEmpty {
-                Text(status).font(.footnote).foregroundStyle(LogColor.ink2)
+            if let value, let target, target > 0 {
+                ShareBar(share: value / target, color: color, height: 6)
             }
         }
         .accessibilityElement(children: .combine)
     }
-}
 
-/// "88 g left to hit 150 g. No hit streak yet."
-private struct ProteinLine: View {
-    let s: ProteinStreak
+    private var name: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+        }
+    }
 
-    var body: some View {
-        let streak = s.streak == 0 ? "No hit streak yet." : "\(MLFmt.count(s.streak, "day")) in a row at your protein target."
-        let remain = s.hitToday ? "Target hit today." : "\(Fmt.num(s.remaining, 0)) g left to hit \(Fmt.num(s.target, 0)) g."
-        Text("\(remain) \(streak)")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(s.hitToday || s.streak >= 3 ? LogColor.goodInk : LogColor.ink)
-            .fixedSize(horizontal: false, vertical: true)
+    private var amount: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(value.map { Fmt.mg($0) + (partial ? "+" : "") } ?? "—")
+                .font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(LogColor.ink)
+            Text(target.map { " / \(Fmt.mg($0)) \(unit)" } ?? " \(unit)")
+                .font(.subheadline.monospacedDigit()).foregroundStyle(LogColor.ink2)
+        }
+    }
+
+    @ViewBuilder private var note: some View {
+        if !status.isEmpty {
+            Text(status).font(.footnote).foregroundStyle(LogColor.ink2)
+        }
     }
 }
 
@@ -204,7 +199,7 @@ private struct TargetsEditor: View {
                 field("Calories (kcal)", text: $calories, prompt: "e.g. 2200", tag: 0)
                 field("Protein (g)", text: $protein, prompt: "e.g. 150", tag: 1)
             }
-            TodayCaption("Daily targets. Leave a box empty to keep it as it is.")
+            TodayCaption("Leave a box empty to keep its target. Fiber uses a fixed \(Fmt.mg(GoalCoach.Habits.fiberGoal)) g goal.")
             if let error {
                 Text(error).font(.subheadline.weight(.medium)).foregroundStyle(LogColor.critInk)
                     .fixedSize(horizontal: false, vertical: true)

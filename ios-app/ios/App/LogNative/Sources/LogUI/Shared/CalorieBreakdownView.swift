@@ -89,7 +89,6 @@ struct CalorieBreakdownView: View {
         } else {
             text += "."
         }
-        if let f = b.fiber, f > 0 { text += " Fiber \(Fmt.num(f, 0)) g\(perDay ? " a day" : "")." }
         return (text, good)
     }
 }

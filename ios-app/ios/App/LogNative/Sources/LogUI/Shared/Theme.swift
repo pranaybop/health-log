@@ -42,10 +42,9 @@ public enum LogColor {
     public static let ringReadiness = dyn(0x1F9A4A, 0x34D399)
     public static let ringSleep = dyn(0x5B5BD6, 0x818CF8)
     public static let ringDrug = dyn(0x0284C7, 0x38BDF8)
-    /// Macro dot-matrix accents (Protein, Carbs, Fat).
+    /// Nutrient accents for the menu bar and daily totals.
     public static let macroProtein = dyn(0x2563EB, 0x60A5FA)
-    public static let macroCarbs = dyn(0xD97706, 0xFBBF24)
-    public static let macroFat = dyn(0xDC2626, 0xF87171)
+    public static let macroFiber = dyn(0x6550C7, 0xAD9AFF)
     /// Fills (buttons, selected pills) carry white text; `link` is the darker blue for small text on white.
     public static let accent = dyn(0x007AFF, 0x0A84FF)
     public static let link = dyn(0x0066D6, 0x4DA3FF)

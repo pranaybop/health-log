@@ -103,6 +103,7 @@ struct TodayMeals: View {
     }
     /// The day's totals came from Apple Health (MyFitnessPal), which has no meal-by-meal list here.
     var fromHealth = false
+    var flagMissingFiber = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -135,12 +136,16 @@ struct TodayMeals: View {
     }
 
     private func row(_ meal: Meal) -> some View {
-        let sub = [MLFmt.cap(meal.mealType ?? ""), meal.eatenDate.map(LogTime.timeWithZone) ?? "", meal.quantity ?? ""]
-            .filter { !$0.isEmpty }.joined(separator: ", ")
+        let fiber = meal.fiberG.map { "\(Fmt.mg($0)) g fiber" } ?? (flagMissingFiber ? "Fiber missing" : "")
+        let sub = [MLFmt.cap(meal.mealType ?? ""), meal.eatenDate.map(LogTime.timeWithZone) ?? "", meal.quantity ?? "", fiber]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(meal.item ?? "—").font(.body.weight(.medium)).foregroundStyle(LogColor.ink)
                 Text(sub).font(.footnote).foregroundStyle(LogColor.ink2)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 1) {
