@@ -104,6 +104,38 @@ struct AccountSheet: View {
                     Text(DayStartLabel.footer(dayStartChoice ?? savedDayStart))
                 }
 
+                Section("App & data") {
+                    NavigationLink {
+                        CustomizeSettingsView()
+                    } label: {
+                        Label("Layout & sensors", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("settings.link.customize")
+
+                    NavigationLink {
+                        ReminderSettingsView()
+                    } label: {
+                        Label("Reminders", systemImage: "bell")
+                    }
+                    .accessibilityIdentifier("settings.link.reminders")
+
+                    NavigationLink {
+                        DataSourcesSettingsView()
+                    } label: {
+                        Label("Data sources", systemImage: "heart.text.square")
+                    }
+                    .accessibilityIdentifier("settings.link.sources")
+
+                    if store.dashboard != nil {
+                        NavigationLink {
+                            ExportSettingsView().environment(store)
+                        } label: {
+                            Label("Export & reports", systemImage: "square.and.arrow.up")
+                        }
+                        .accessibilityIdentifier("settings.link.export")
+                    }
+                }
+
                 Section {
                     Toggle(lockLabel, isOn: $faceID)
                         .tint(LogColor.accent)
@@ -115,11 +147,16 @@ struct AccountSheet: View {
                 Section {
                     Button(store.hasAccount ? "Sign out" : "Lock", role: .destructive) { confirmSignOut = true }
                 } footer: {
-                    Text("Signing out removes your log from this iPhone. It stays safe in your account.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Signing out removes your log from this iPhone. It stays safe in your account.")
+                        Text(MLAppVersion.text)
+                            .id("version")
+                            .accessibilityIdentifier("settings.version")
+                    }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Account")
+            .navigationTitle("Account & Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

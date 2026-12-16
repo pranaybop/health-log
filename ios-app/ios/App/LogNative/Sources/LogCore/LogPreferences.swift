@@ -36,7 +36,6 @@ public final class LogPreferences: @unchecked Sendable {
         static let showTodayWhoop = "log.prefs.showTodayWhoop"
         static let showTodayOffice = "log.prefs.showTodayOffice"
         static let showTodayHabits = "log.prefs.showTodayHabits"
-        static let showTodayNudges = "log.prefs.showTodayNudges"
         static let focusedTrends = "log.prefs.focusedTrends"
     }
 
@@ -56,12 +55,7 @@ public final class LogPreferences: @unchecked Sendable {
         didSet { UserDefaults.standard.set(showTodayHabits, forKey: Keys.showTodayHabits) }
     }
 
-    public var showTodayNudges: Bool {
-        didSet { UserDefaults.standard.set(showTodayNudges, forKey: Keys.showTodayNudges) }
-    }
-
-    /// When true, Trends shows the 5 core tabs in the pill bar and tucks secondary tabs
-    /// (`Training`, `Ask`, `More`) into a compact menu.
+    /// When true, Trends shows core tabs in the pill bar and tucks secondary tabs into a menu.
     public var focusedTrends: Bool {
         didSet { UserDefaults.standard.set(focusedTrends, forKey: Keys.focusedTrends) }
     }
@@ -76,7 +70,6 @@ public final class LogPreferences: @unchecked Sendable {
         self.showTodayWhoop = d.object(forKey: Keys.showTodayWhoop) as? Bool ?? false
         self.showTodayOffice = d.object(forKey: Keys.showTodayOffice) as? Bool ?? false
         self.showTodayHabits = d.object(forKey: Keys.showTodayHabits) as? Bool ?? false
-        self.showTodayNudges = d.object(forKey: Keys.showTodayNudges) as? Bool ?? true
         self.focusedTrends = d.object(forKey: Keys.focusedTrends) as? Bool ?? true
     }
 
