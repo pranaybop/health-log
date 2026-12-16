@@ -11,7 +11,7 @@ final class DemoFlowsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testSleepRingOpensSleepDetailSheet() {
+    func testSleepSummaryOpensSleepDetailSheet() {
         let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00"])
         waitHittable(app.buttons["Sleep"]).tap()
         XCTAssertTrue(app.navigationBars["Sleep & recovery"].waitForExistence(timeout: 8))
@@ -51,6 +51,17 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(backfill.exists)
         XCTAssertFalse(backfill.isEnabled)
         XCTAssertEqual(backfill.label, "Backfill history")
+    }
+
+    func testDoseEntryOffersSaveAndCancelBeforeRecording() {
+        let app = launch("meds", ["-now", "2026-11-24T14:30:00-06:00"])
+        waitHittable(app.buttons["meds.logDose"]).tap()
+        let bar = app.navigationBars["Log a dose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertFalse(bar.buttons["Done"].exists)
+        XCTAssertTrue(waitHittable(app.buttons["dose.save"]).isHittable)
+        waitHittable(bar.buttons["Cancel"]).tap()
+        XCTAssertTrue(app.buttons["meds.logDose"].waitForExistence(timeout: 8))
     }
 
     func testMissedDoseShowsOverdueAndCanBeSkipped() {
