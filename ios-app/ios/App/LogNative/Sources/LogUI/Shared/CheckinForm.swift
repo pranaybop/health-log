@@ -27,6 +27,9 @@ public struct CheckinForm: View {
     @State private var showHealth = false
     @State private var loadedDay: String?
     @State private var loadedRow = false
+    // Blank scores are ignored by checkin_upsert. Only a new answer can be cleared.
+    @State private var expandedRating: String? = "Mood"
+    @State private var savedScores: [String: Int] = [:]
     @State private var busy = false
     @State private var message: MLMessage?
 
@@ -56,10 +59,10 @@ public struct CheckinForm: View {
                 MLField("Dose feel") { MLChips(options: Self.feelOptions, value: $feel) }
             }
             VStack(alignment: .leading, spacing: 12) {
-                MLScale(label: "Mood", value: $mood)
-                MLScale(label: "Food noise", value: $foodNoise)
-                MLScale(label: "Energy", value: $energy)
-                MLScale(label: "Sleep quality", value: $sleepQuality)
+                MLScale(label: "Mood", value: $mood, savedValue: savedScores["mood"], expanded: $expandedRating)
+                MLScale(label: "Food noise", value: $foodNoise, savedValue: savedScores["food_noise"], low: "Quiet", high: "Constant", expanded: $expandedRating)
+                MLScale(label: "Energy", value: $energy, savedValue: savedScores["energy"], expanded: $expandedRating)
+                MLScale(label: "Sleep quality", value: $sleepQuality, savedValue: savedScores["sleep_quality"], low: "Poor", high: "Excellent", expanded: $expandedRating)
             }
             HStack(alignment: .top, spacing: 12) {
                 MLInput(label: "Sleep hours", text: $sleepHours, keyboard: .decimalPad)
@@ -109,6 +112,7 @@ public struct CheckinForm: View {
         foodNoise = cur?.foodNoise.map { Int($0) }
         energy = cur?.energy.map { Int($0) }
         sleepQuality = cur?.sleepQuality.map { Int($0) }
+        savedScores = scores
         sleepHours = MLNum.plain(cur?.sleepHours)
         exercise = MLNum.plain(cur?.exerciseMinutes)
         steps = MLNum.plain(cur?.steps)
@@ -120,6 +124,10 @@ public struct CheckinForm: View {
         if force { message = nil }
     }
 
+    private var scores: [String: Int] {
+        ["mood": mood, "food_noise": foodNoise, "energy": energy, "sleep_quality": sleepQuality].compactMapValues { $0 }
+    }
+
     // MARK: Saving
 
     private func save() {
@@ -128,8 +136,9 @@ public struct CheckinForm: View {
         if !ate.isEmpty { payload["ate_vs_usual"] = ate }
         if !moved.isEmpty { payload["moved_vs_usual"] = moved }
         if !feel.isEmpty { payload["dose_feel"] = feel }
+        let submittedScores = scores
+        for (key, value) in submittedScores { payload[key] = value }
         let ints: [(String, Int?)] = [
-            ("mood", mood), ("food_noise", foodNoise), ("energy", energy), ("sleep_quality", sleepQuality),
             ("exercise_minutes", MLNum.int(exercise)), ("steps", MLNum.int(steps)),
             ("resting_hr", MLNum.int(restingHr)), ("active_calories", MLNum.int(activeCalories)),
         ]
@@ -151,6 +160,7 @@ public struct CheckinForm: View {
             busy = false
             withAnimation { message = m }
             if m.ok {
+                savedScores = submittedScores
                 loadedRow = true
                 onSaved?()
             }

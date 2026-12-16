@@ -225,7 +225,7 @@ struct MLVialsCard: View {
                         }
                     }
 
-                    // Sealed stock shelf — horizontal visual vial shelf + expandable individual list
+                    // Show one representation at a time so each vial has a single tap action.
                     if !sealedVials.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
@@ -233,8 +233,8 @@ struct MLVialsCard: View {
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(LogColor.ink2)
                                 Spacer()
-                                if sealedVials.count > 1 {
-                                    Button(showAllSealed ? "Hide list" : "Manage") {
+                                if sealedVials.count > 1 || showAllSealed {
+                                    Button(showAllSealed ? "Done" : "Manage") {
                                         withAnimation(.snappy(duration: 0.25)) {
                                             showAllSealed.toggle()
                                             if !showAllSealed {
@@ -251,16 +251,16 @@ struct MLVialsCard: View {
                                 }
                             }
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(Array(sealedVials.enumerated()), id: \.offset) { _, vial in
-                                        sealedMiniCard(vial)
+                            if !showAllSealed {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 10) {
+                                        ForEach(Array(sealedVials.enumerated()), id: \.offset) { _, vial in
+                                            sealedMiniCard(vial)
+                                        }
                                     }
+                                    .padding(.vertical, 2)
                                 }
-                                .padding(.vertical, 2)
-                            }
-
-                            if showAllSealed {
+                            } else {
                                 let sealedIds = sealedVials.compactMap(\.id)
                                 let selectedLive = selectedSealed.intersection(sealedIds)
                                 let allSelected = !sealedIds.isEmpty && selectedLive.count == sealedIds.count
@@ -306,7 +306,7 @@ struct MLVialsCard: View {
                                             .disabled(selectedLive.isEmpty || deletingBulk)
                                             .accessibilityIdentifier("meds.vials.deleteSelected")
                                         } else {
-                                            Text("Tap a vial to edit or delete")
+                                            Text("Edit individual vials")
                                                 .font(.caption)
                                                 .foregroundStyle(LogColor.ink2)
                                             Spacer()
@@ -568,6 +568,7 @@ struct MLVialsCard: View {
         .buttonStyle(.plain)
         .disabled(vial.id == nil)
         .accessibilityIdentifier("meds.vial.row.\(vial.id ?? "")")
+        .accessibilityAddTraits(selectable && isPicked ? .isSelected : [])
         .accessibilityHint(selectable ? "Toggles selection for deletion" : "Opens this vial to edit or delete it")
     }
 
