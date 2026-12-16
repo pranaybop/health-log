@@ -183,7 +183,7 @@ struct TrLabsSectionView: View {
                 .buttonBorderShape(.capsule)
                 .accessibilityIdentifier("labs.openbot.share")
             }
-            Caption("Stored privately on this iPhone under your signed-in account. Offline LOINC codes and UCUM unit conversions keep trends consistent across labs.")
+            Caption("Stored privately on this device under your signed-in account. Offline LOINC codes and UCUM unit conversions keep trends consistent across labs.")
         }
         .id("labs-overview")
     }
