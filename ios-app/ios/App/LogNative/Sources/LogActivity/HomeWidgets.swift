@@ -1,12 +1,15 @@
 import Foundation
+import Security
 import SwiftUI
 import WidgetKit
 import LogCore
 
 // Home Screen and Lock Screen widgets: weight trend and progress, today's readiness, and
-// calories and protein today. The app writes a small snapshot to the shared app group after
-// every refresh (HomeWidgets.publish); the LogWidgets extension only reads it. Tapping a widget
-// opens the app on the matching screen (pranaybop-log://…, handled by DeepLink in LogUI).
+// calories and protein today. The app writes a small snapshot to the shared App Group (and
+// to a shared Keychain access group when sideloaded with a wildcard signing profile that has
+// no App Group) after every refresh (HomeWidgets.publish); the LogWidgets extension only
+// reads it. Tapping a widget opens the app on the matching screen (pranaybop-log://…,
+// handled by DeepLink in LogUI).
 
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var asOf: Date
@@ -29,25 +32,145 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     public static let appGroup = "group.com.pranaybop.log"
     static let key = "log.widgetSnapshot"
+    static let keychainService = "com.pranaybop.log.widgetSnapshot"
+    static let keychainAccount = "latest"
 
-    public static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
+    private static let provisioning: ProvisioningEntitlements? = ProvisioningEntitlements.load()
 
-    public static func load() -> WidgetSnapshot? {
-        guard let data = defaults?.data(forKey: key) else { return nil }
+    /// Resolves the active App Group container granted to the signed binary (handles
+    /// sideloaders that rename `group.com.pranaybop.log` with a team suffix), returning
+    /// `nil` when signed with a wildcard profile that has no App Group capability.
+    public static var activeAppGroup: String? {
+        let altGroups = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]) ?? []
+        let candidates = provisioning?.candidateAppGroups(
+            defaultGroup: appGroup,
+            infoPlistGroups: altGroups
+        ) ?? (altGroups + [appGroup])
+        for id in candidates where FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil {
+            return id
+        }
+        return nil
+    }
+
+    private static var sharedKeychainGroups: [String] {
+        provisioning?.candidateKeychainAccessGroups() ?? []
+    }
+
+    public static var defaults: UserDefaults? {
+        UserDefaults(suiteName: activeAppGroup ?? appGroup)
+    }
+
+    private static func decode(_ data: Data) -> WidgetSnapshot? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .secondsSince1970
         return try? dec.decode(WidgetSnapshot.self, from: data)
+    }
+
+    private static func loadFromKeychain() -> WidgetSnapshot? {
+        for group in sharedKeychainGroups {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+                kSecAttrAccessGroup as String: group,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+                kSecReturnData as String: true,
+            ]
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            if status == errSecSuccess, let data = item as? Data, let snap = decode(data) {
+                return snap
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    private static func saveToKeychain(_ data: Data) -> Bool {
+        for group in sharedKeychainGroups {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+                kSecAttrAccessGroup as String: group,
+            ]
+            let attrs: [String: Any] = [
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ]
+            let updateStatus = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+            if updateStatus == errSecSuccess {
+                return true
+            }
+            if updateStatus == errSecItemNotFound {
+                var addQuery = query
+                addQuery.merge(attrs) { _, new in new }
+                if SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func clearKeychain() {
+        for group in sharedKeychainGroups {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+                kSecAttrAccessGroup as String: group,
+            ]
+            SecItemDelete(query as CFDictionary)
+        }
+    }
+
+    public static func load() -> WidgetSnapshot? {
+        let verifiedGroup = activeAppGroup
+        let groupSnap = verifiedGroup
+            .flatMap { UserDefaults(suiteName: $0)?.data(forKey: key) }
+            .flatMap(decode)
+        let keychainSnap = loadFromKeychain()
+
+        if let groupSnap, let keychainSnap {
+            return groupSnap.asOf >= keychainSnap.asOf ? groupSnap : keychainSnap
+        }
+        if let found = groupSnap ?? keychainSnap {
+            return found
+        }
+        // Fallback for simulator/unsigned unit test environments without a mobileprovision.
+        if verifiedGroup == nil,
+           let data = UserDefaults(suiteName: appGroup)?.data(forKey: key) {
+            return decode(data)
+        }
+        return nil
     }
 
     func save() {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .secondsSince1970
         guard let data = try? enc.encode(self) else { return }
-        Self.defaults?.set(data, forKey: Self.key)
+
+        var wroteShared = false
+        if let verifiedGroup = Self.activeAppGroup,
+           let suite = UserDefaults(suiteName: verifiedGroup) {
+            suite.set(data, forKey: Self.key)
+            wroteShared = true
+        }
+        if Self.saveToKeychain(data) {
+            wroteShared = true
+        }
+        if !wroteShared {
+            UserDefaults(suiteName: Self.appGroup)?.set(data, forKey: Self.key)
+        }
     }
 
     public static func clear() {
-        defaults?.removeObject(forKey: key)
+        if let verifiedGroup = activeAppGroup {
+            UserDefaults(suiteName: verifiedGroup)?.removeObject(forKey: key)
+        }
+        UserDefaults(suiteName: appGroup)?.removeObject(forKey: key)
+        clearKeychain()
     }
 
     public static func make(_ d: Dashboard, now: Date = Date()) -> WidgetSnapshot {
@@ -83,11 +206,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
 public enum HomeWidgets {
     /// Called by the app whenever the data changes. Only reloads the widgets when what they
-    /// show changed.
+    /// show changed, unless `forceReload` is set (such as returning to the foreground).
     @MainActor
-    public static func publish(_ d: Dashboard, now: Date = Date()) {
+    public static func publish(_ d: Dashboard, now: Date = Date(), forceReload: Bool = false) {
         var snap = WidgetSnapshot.make(d, now: now)
-        if let old = WidgetSnapshot.load(), old.isToday(now) {
+        if !forceReload, let old = WidgetSnapshot.load(), old.isToday(now) {
             var same = old
             same.asOf = snap.asOf
             if same == snap { return }
@@ -163,10 +286,25 @@ func wsigned(_ v: Double?, _ digits: Int = 1) -> String {
 }
 
 struct EmptyWidget: View {
+    @Environment(\.widgetFamily) var family
+
     var body: some View {
-        VStack(spacing: 4) {
-            Text("Log").font(.headline)
-            Text("Open the app to load your data.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        switch family {
+        case .accessoryCircular:
+            VStack(spacing: 2) {
+                Image(systemName: "flame.fill").font(.caption)
+                Text("Log").font(.caption2.weight(.semibold))
+            }
+        case .accessoryInline:
+            Text("Open Log")
+        default:
+            VStack(spacing: 4) {
+                Text("Log").font(.headline)
+                Text("Open Log to sync.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 }
