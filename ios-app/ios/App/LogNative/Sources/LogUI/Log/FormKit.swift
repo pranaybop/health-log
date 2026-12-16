@@ -75,6 +75,14 @@ enum MLNum {
         let t = text(s)
         return t.isEmpty ? nil : Double(t)
     }
+    // Both meal endpoints accept nil, but have different upper limits.
+    static func validFiber(_ raw: String, max: Double) -> Bool {
+        let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.isEmpty { return true }
+        guard let value = double(input) else { return false }
+        return (0...max).contains(value)
+    }
+
     /// The whole-number part.
     static func int(_ s: String) -> Int? {
         guard let v = double(s), abs(v) < 1e15 else { return nil }

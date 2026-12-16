@@ -59,21 +59,57 @@ struct TrFoodTrendsCard: View {
     var f: TrendsCalc.FoodTrends
 
     var body: some View {
-        LogCard("Calories and protein") {
+        LogCard("Daily nutrition") {
             if f.logged.isEmpty {
                 EmptyNote("No food logged in the last 30 days.")
-            } else if let cal = f.calories, let pro = f.protein {
-                sub(cal, color: LogColor.s1)
-                sub(pro, color: LogColor.s2)
-                TrDisclosure(title: "Daily totals", headers: ["Day", "kcal", "Protein"], rows: f.logged.reversed().map { k in
-                    [TrendsCalc.short(k), TrendsCalc.num(f.rows[k]?.calories), "\(TrendsCalc.num(f.rows[k]?.proteinG)) g"]
-                })
             } else {
-                TrLead("\(f.logged.count) day\(TrendsCalc.s(f.logged.count)) logged in the last 30. The daily charts appear once 3 days are in.")
-                TrProps(rows: f.logged.map { k in
-                    (TrendsCalc.short(k), "\(TrendsCalc.num(f.rows[k]?.calories)) kcal, \(TrendsCalc.num(f.rows[k]?.proteinG)) g protein")
-                })
+                if let cal = f.calories, let pro = f.protein {
+                    sub(cal, color: LogColor.s1)
+                    sub(pro, color: LogColor.s2)
+                }
+                if let fiber = f.fiber {
+                    DisclosureGroup {
+                        TrColumnChart(columns: fiber.days, color: LogColor.macroFiber, target: fiber.target,
+                                      targetLabel: "Goal \(Fmt.mg(fiber.target)) g", height: 130,
+                                      main: "\(Fmt.mg(fiber.average)) g average", sub: fiber.readoutSub,
+                                      scrub: { c in
+                                          (c.value.map { "\(Fmt.mg($0)) g" } ?? (f.intake[c.key]?.isPartial == true ? "Partial" : "Not logged"),
+                                           TrendsCalc.short(c.key))
+                                      }, aria: "Fiber in grams, last 30 days")
+                        Caption("The average skips days with missing or partial fiber data.")
+                    } label: {
+                        HStack {
+                            TrSubHead("Fiber", key: .rect(LogColor.macroFiber))
+                            Spacer(minLength: 4)
+                            Text("\(Fmt.mg(fiber.average)) g · 30-day avg").monospacedDigit()
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
+                    .tint(LogColor.link)
+                    .accessibilityIdentifier("trends.food.fiber")
+                } else {
+                    Caption("Log fiber for a full day to see your average.")
+                }
+                if f.logged.count < 3 {
+                    TrTable(headers: headers, rows: rows, compact: true)
+                } else {
+                    TrDisclosure(title: "Daily totals", headers: headers, rows: rows)
+                }
+                if f.intake.values.contains(where: { $0.isPartial }) {
+                    Caption("+ means some items are missing fiber. Those days are excluded from the average.")
+                }
             }
+        }
+    }
+
+    private var headers: [String] { ["Day", "kcal", "Protein", "Fiber"] }
+
+    private var rows: [[String]] {
+        f.logged.reversed().map { key in
+            let intake = f.intake[key]
+            let grams = intake?.grams.map { "\(Fmt.mg($0))\(intake?.isPartial == true ? "+" : "") g" } ?? "—"
+            return [TrendsCalc.short(key), TrendsCalc.num(f.rows[key]?.calories),
+                    "\(TrendsCalc.num(f.rows[key]?.proteinG)) g", grams]
         }
     }
 

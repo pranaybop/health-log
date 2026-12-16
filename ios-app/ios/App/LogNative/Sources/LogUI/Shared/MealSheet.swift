@@ -13,6 +13,7 @@ struct MealSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var items: [MealItem] = []
+    @State private var fiberEdits: [UUID: String] = [:]
     @State private var mealType: String?
     @State private var eatenAt = Date()
     @State private var usedAI = false
@@ -45,16 +46,29 @@ struct MealSheet: View {
 
                 if !items.isEmpty {
                     Section("Items") {
-                        ForEach($items) { $it in ItemRow(item: $it) }
-                            .onDelete { items.remove(atOffsets: $0) }
+                        ForEach($items) { $it in
+                            let id = it.id
+                            let initial = MLNum.plain(it.fiberG)
+                            ItemRow(item: $it, fiber: Binding(
+                                get: { fiberEdits[id] ?? initial },
+                                set: { fiberEdits[id] = $0 }
+                            ))
+                        }
+                        .onDelete { offsets in
+                            for index in offsets { fiberEdits[items[index].id] = nil }
+                            items.remove(atOffsets: offsets)
+                        }
                     }
                     Section {
-                        HStack {
+                        let fiber = FiberIntake(items: reviewedItems.map(\.fiberG))
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("Total").font(.headline)
-                            Spacer()
-                            Text("\(Fmt.num(total(\.calories), 0)) cal · \(Fmt.num(total(\.proteinG), 0)) g protein")
-                                .font(.subheadline.weight(.semibold))
+                            Text("\(Fmt.num(total(\.calories))) kcal · \(Fmt.num(total(\.proteinG))) g protein")
+                            if let grams = fiber.grams {
+                                Text("\(Fmt.mg(grams)) g fiber\(fiber.isPartial ? " · partial" : "")")
+                            }
                         }
+                        .font(.subheadline.monospacedDigit())
                     }
                 }
 
@@ -72,6 +86,10 @@ struct MealSheet: View {
                     Section { Text(message).foregroundStyle(LogColor.critInk) }
                 }
             }
+            #if os(macOS)
+            .formStyle(.grouped)
+            .frame(minWidth: 480, minHeight: 500)
+            #endif
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Log a meal")
             .navigationBarTitleDisplayMode(.inline)
@@ -92,8 +110,23 @@ struct MealSheet: View {
         }
     }
 
+    private func fiberText(_ item: MealItem) -> String {
+        fiberEdits[item.id] ?? MLNum.plain(item.fiberG)
+    }
+
+    private var reviewedItems: [MealItem] {
+        items.map { item in
+            var edited = item
+            let raw = fiberText(item)
+            edited.fiberG = MLNum.validFiber(raw, max: 200) ? MLNum.double(raw).map { ($0 * 10).rounded() / 10 } : nil
+            return edited
+        }
+    }
+
     private var canSave: Bool {
-        !items.isEmpty && items.allSatisfy { !$0.item.trimmingCharacters(in: .whitespaces).isEmpty }
+        !items.isEmpty && items.allSatisfy {
+            !$0.item.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && MLNum.validFiber(fiberText($0), max: 200)
+        }
     }
 
     private func total(_ key: KeyPath<MealItem, Double?>) -> Double {
@@ -109,6 +142,7 @@ struct MealSheet: View {
             defer { busy = false }
             do {
                 let e = try await MealAI.estimate(text, config: config)
+                fiberEdits = [:]
                 items = e.items
                 if mealType == nil { mealType = e.mealType ?? Self.guessType(eatenAt) }
                 usedAI = true
@@ -119,7 +153,7 @@ struct MealSheet: View {
     }
 
     private func save() {
-        guard !busy else { return }
+        guard !busy, canSave else { return }
         #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #elseif canImport(AppKit)
@@ -130,7 +164,7 @@ struct MealSheet: View {
         Task {
             defer { busy = false }
             await Task.yield()
-            let clean = items.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
+            let clean = reviewedItems.map { var i = $0; i.item = i.item.trimmingCharacters(in: .whitespaces); return i }
             do {
                 let r = try await store.write("meal_log", MealAI.payload(clean, mealType: mealType ?? Self.guessType(eatenAt), eatenAt: eatenAt, usedAI: usedAI))
                 if (r["ok"] as? Bool) == false {
@@ -156,6 +190,7 @@ struct MealSheet: View {
 
 private struct ItemRow: View {
     @Binding var item: MealItem
+    @Binding var fiber: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -163,10 +198,26 @@ private struct ItemRow: View {
             TextField("Amount", text: Binding(get: { item.quantity ?? "" }, set: { item.quantity = $0.isEmpty ? nil : $0 }))
                 .font(.subheadline).foregroundStyle(LogColor.ink2)
             HStack(spacing: 10) {
-                num("Cal", \.calories)
-                num("Protein g", \.proteinG)
-                num("Carbs g", \.carbsG)
-                num("Fat g", \.fatG)
+                num("Calories", \.calories)
+                num("Protein (g)", \.proteinG)
+            }
+            HStack(spacing: 10) {
+                num("Carbs (g)", \.carbsG)
+                num("Fat (g)", \.fatG)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Fiber (g)").font(.caption).foregroundStyle(LogColor.ink2)
+                    TextField("—", text: $fiber)
+                        .labelsHidden()
+                        .keyboardType(.decimalPad)
+                        .font(.subheadline.monospacedDigit())
+                        .accessibilityLabel("Fiber in grams")
+                        .accessibilityIdentifier("meal.item.fiber")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !MLNum.validFiber(fiber, max: 200) {
+                Text("Enter 0 to 200 g of fiber or leave it blank.")
+                    .font(.footnote).foregroundStyle(LogColor.critInk)
             }
         }
         .padding(.vertical, 4)
@@ -174,11 +225,14 @@ private struct ItemRow: View {
 
     private func num(_ label: String, _ key: WritableKeyPath<MealItem, Double?>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(LogColor.ink2)
+            Text(label).font(.caption).foregroundStyle(LogColor.ink2)
             TextField("0", value: Binding(get: { item[keyPath: key] }, set: { item[keyPath: key] = $0 }),
                       format: .number.precision(.fractionLength(0...1)))
+                .labelsHidden()
                 .keyboardType(.decimalPad)
                 .font(.subheadline.monospacedDigit())
+                .accessibilityLabel(label)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
