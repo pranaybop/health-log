@@ -6,9 +6,10 @@ import LogUI
 struct MacRootView: View {
     @Bindable var shell: MacShellState
     @Environment(LogStore.self) private var store
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ZStack {
+        Group {
             if store.isLocked || store.needsOnboarding {
                 GateView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -23,21 +24,20 @@ struct MacRootView: View {
                 }
                 .navigationSplitViewStyle(.balanced)
             }
-
-            if shell.showAppLock && !store.isLocked && !store.isDemo {
-                AppLockCover {
-                    shell.unlockApp()
-                }
-                .transition(.opacity)
-            }
+        }
+        .modifier(MacPrivacyCover(shell: shell, canPrompt: !shell.showAccount && !shell.showMealSheet))
+        .mealLoggingFallback(mode: store.mealLoggingMode, using: openURL, isPresented: $shell.showMealFallback) {
+            if shell.canAccessWorkspace { shell.showMealSheet = true }
         }
         .sheet(isPresented: $shell.showAccount) {
             MacAccountSheet()
+                .modifier(MacPrivacyCover(shell: shell))
                 .environment(store)
                 .tint(LogColor.link)
         }
         .sheet(isPresented: $shell.showMealSheet) {
             MacMealSheet()
+                .modifier(MacPrivacyCover(shell: shell))
                 .environment(store)
                 .tint(LogColor.link)
         }
@@ -200,10 +200,14 @@ struct MacRootView: View {
     private var detailToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
-                shell.showMealSheet = true
+                shell.logMeal(using: openURL)
             } label: {
-                Label("Log Meal", systemImage: "fork.knife")
+                Label("Log meal", systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(LogColor.accent)
+            .disabled(!shell.canLogMeal)
             .help("Log a meal (⇧⌘M)")
 
             Button {
@@ -233,6 +237,26 @@ struct MacRootView: View {
     }
 }
 
+/// A sheet sits above the main window. Keep its draft in place, cover both
+/// surfaces, and let just the frontmost one start authentication.
+private struct MacPrivacyCover: ViewModifier {
+    let shell: MacShellState
+    var canPrompt = true
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(shell.hidesPrivateData)
+            .accessibilityHidden(shell.hidesPrivateData)
+            .overlay {
+                if shell.showAppLock && canPrompt {
+                    AppLockCover { shell.unlockApp() }
+                } else if shell.hidesPrivateData {
+                    LogColor.bg.ignoresSafeArea()
+                }
+            }
+    }
+}
+
 private struct SidebarLiveSummary {
     let calorieHeadline: String
     let calorieFill: Double?
@@ -242,7 +266,7 @@ private struct SidebarLiveSummary {
     @MainActor
     static func make(store: LogStore) -> SidebarLiveSummary? {
         guard let d = store.dashboard else { return nil }
-        let snap = WidgetSnapshot.make(d)
+        let snap = WidgetSnapshot.forWorkspace(d)
         let cal = snap.calories
         let calTarget = snap.calorieTarget
 

@@ -3,10 +3,7 @@ import LogCore
 
 // MARK: Macros and meals
 
-/// "Log a meal". Sits in the Food today card, right under today's calories. For the original log
-/// it opens Log in OpenBot (unless Account says otherwise); everyone else describes the meal in
-/// the app. openURL calls UIApplication.open and says whether it was accepted, so this doesn't use
-/// canOpenURL and doesn't need LSApplicationQueriesSchemes.
+/// The daily and quick-entry buttons use the same route as the Mac menu and toolbar.
 struct LogMealButton: View {
     @Environment(\.openURL) private var openURL
     @Environment(LogStore.self) private var store
@@ -36,59 +33,57 @@ struct LogMealButton: View {
             }
             .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
-            if unavailable {
-                Text(LogBot.unavailableMessage)
-                    .font(.footnote)
-                    .foregroundStyle(LogColor.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Log it here instead") { showSheet = true }.font(.footnote.weight(.semibold))
-            }
+            .mealLoggingFallback(mode: mode, using: openURL, isPresented: $unavailable) { showSheet = true }
         }
     }
 
     private func logMeal() {
-        switch store.mealLoggingMode {
-        case "app": showSheet = true
-        case "mfp": openMyFitnessPal()
-        default: openLogBot()
+        MealLogAction.open(store.mealLoggingMode, using: openURL) { action in
+            guard !store.isLocked, !store.needsOnboarding else { return }
+            switch action {
+            case .manual: showSheet = true
+            case .unavailable: unavailable = true
+            }
         }
     }
+}
 
-    private func openLogBot() {
-        unavailable = false
-        guard let url = LogBot.url else {
-            unavailable = true
-            return
-        }
-        openURL(url) { accepted in
-            guard !accepted else { return }
-            Task { @MainActor in unavailable = true }
-        }
-    }
+/// Only ask the host for UI when the user chose this app or an external app couldn't open.
+/// Let people decide whether to log manually or visit the App Store after a failed handoff.
+public enum MealLogAction {
+    case manual, unavailable
 
-    /// MyFitnessPal doesn't document its app link, so try the two it's known by, then its App
-    /// Store page, which shows Open when the app is installed.
-    private func openMyFitnessPal() {
-        let tries = MyFitnessPal.links
-        func attempt(_ i: Int) {
-            guard i < tries.count else { return }
-            openURL(tries[i]) { accepted in
-                if !accepted { Task { @MainActor in attempt(i + 1) } }
+    @MainActor
+    public static func open(_ mode: String, using openURL: OpenURLAction,
+                            present: @escaping @MainActor (MealLogAction) -> Void) {
+        let links: [URL]
+        switch mode {
+        case "bot": links = [LogBot.url].compactMap { $0 }
+        case "mfp": links = ["mfp://", "myfitnesspal://"].compactMap { URL(string: $0) }
+        default: present(.manual); return
+        }
+        @MainActor func attempt(_ index: Int) {
+            guard index < links.count else { present(.unavailable); return }
+            openURL(links[index]) { accepted in
+                if !accepted { Task { @MainActor in attempt(index + 1) } }
             }
         }
         attempt(0)
     }
 }
 
-enum MyFitnessPal {
-    static let appStoreId = "341232718"
-    static let links: [URL] = [
-        URL(string: "mfp://")!,
-        URL(string: "myfitnesspal://")!,
-        URL(string: "itms-apps://apps.apple.com/app/id\(appStoreId)")!,
-        URL(string: "https://apps.apple.com/app/id\(appStoreId)")!,
-    ]
+public extension View {
+    func mealLoggingFallback(mode: String, using openURL: OpenURLAction, isPresented: Binding<Bool>,
+                             manual: @escaping () -> Void) -> some View {
+        alert(mode == "mfp" ? "Couldn’t open MyFitnessPal" : "Couldn’t open OpenBot",
+              isPresented: isPresented) {
+            Button("Log it here instead", action: manual)
+            if mode == "mfp", let url = URL(string: "https://apps.apple.com/app/id341232718") {
+                Button("View MyFitnessPal in the App Store") { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
 }
 
 struct TodayMeals: View {

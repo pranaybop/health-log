@@ -5,6 +5,18 @@ import LogActivity
 import LogCore
 import LogUI
 
+extension WidgetSnapshot {
+    /// Match Today even before a custom food-day cutoff or when only meal rows exist.
+    @MainActor static func forWorkspace(_ d: Dashboard) -> WidgetSnapshot {
+        let now = MacWorkspaceRouter.now
+        var snapshot = make(d, now: now)
+        let totals = Analytics.totals(on: LogTime.foodDayKey(now), d)
+        snapshot.calories = totals?.calories ?? 0
+        snapshot.protein = totals?.proteinG ?? 0
+        return snapshot
+    }
+}
+
 /// AppKit-managed menu bar icon and popover.
 ///
 /// Uses `NSStatusBar` + `NSPopover` directly rather than SwiftUI's `MenuBarExtra(isInserted:)`,
@@ -50,8 +62,24 @@ final class MacStatusBarController: NSObject {
         }
     }
 
+    // Close without a fade, and discard the previous hosting controller so no
+    // snapshot can appear briefly on the next click or after an account switch.
+    func hideSummary() {
+        popover?.animates = false
+        popover?.close()
+        popover = nil
+        if lastTitle != "" {
+            lastTitle = ""
+            statusItem?.button?.title = ""
+        }
+    }
+
     func refreshTitle() {
         guard let button = statusItem?.button else { return }
+        guard MacShellState.shared.canAccessWorkspace else {
+            hideSummary()
+            return
+        }
         let title = Self.formattedTitle(for: LogStore.shared)
         guard title != lastTitle else { return }
         lastTitle = title
@@ -59,8 +87,9 @@ final class MacStatusBarController: NSObject {
     }
 
     static func formattedTitle(for store: LogStore) -> String {
-        guard !store.isLocked, let d = store.dashboard else { return "" }
-        let snap = WidgetSnapshot.make(d)
+        guard !MacShellState.shared.hidesPrivateData, !store.isLocked, !store.needsOnboarding,
+              let d = store.dashboard else { return "" }
+        let snap = WidgetSnapshot.forWorkspace(d)
         guard let target = snap.calorieTarget else { return "" }
         let left = Int((target - (snap.calories ?? 0)).rounded())
         return "\(left) kcal"
@@ -99,7 +128,7 @@ final class MacStatusBarController: NSObject {
         guard observing else { return }
         let store = LogStore.shared
         withObservationTracking {
-            _ = store.isLocked
+            _ = MacShellState.shared.canAccessWorkspace
             _ = store.dashboard
         } onChange: { [weak self] in
             // Always hop off the current mutation/layout cycle before touching AppKit.
@@ -113,6 +142,11 @@ final class MacStatusBarController: NSObject {
 
     @objc private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem?.button else { return }
+        guard MacShellState.shared.canAccessWorkspace else {
+            hideSummary()
+            MacShellState.shared.openMainWindow()
+            return
+        }
         if let pop = popover, pop.isShown {
             pop.performClose(sender)
             return
@@ -143,6 +177,7 @@ struct MacMenuBarView: View {
     var shell: MacShellState
     var onDismiss: () -> Void = {}
     @Environment(LogStore.self) private var store
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -155,12 +190,12 @@ struct MacMenuBarView: View {
                 }
             }
 
-            if store.isLocked || store.needsOnboarding {
-                Text("Open Log to sign in to your account.")
+            if !shell.canAccessWorkspace {
+                Text("Open Log to unlock your summary.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if let d = store.dashboard {
-                let snap = WidgetSnapshot.make(d)
+                let snap = WidgetSnapshot.forWorkspace(d)
                 snapshotCard(snap)
             } else {
                 Text("Loading today's summary…")
@@ -178,11 +213,10 @@ struct MacMenuBarView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                if !store.isLocked && !store.needsOnboarding {
-                    Button("Log Meal") {
+                if shell.canLogMeal {
+                    Button("Log meal") {
                         onDismiss()
-                        shell.openMainWindow()
-                        shell.showMealSheet = true
+                        shell.logMeal(using: openURL)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -197,6 +231,7 @@ struct MacMenuBarView: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Refresh")
+                .disabled(!shell.canAccessWorkspace)
 
                 Button("Quit") {
                     NSApp.terminate(nil)
