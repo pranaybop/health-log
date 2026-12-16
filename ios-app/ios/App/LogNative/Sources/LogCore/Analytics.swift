@@ -232,7 +232,9 @@ public enum Analytics {
         func sum(_ f: KeyPath<Meal, Double?>) -> Double { m.reduce(0) { $0 + ($1[keyPath: f] ?? 0) } }
         var t = DailyTotal(date: key)
         t.calories = sum(\.calories); t.proteinG = sum(\.proteinG); t.carbsG = sum(\.carbsG)
-        t.fatG = sum(\.fatG); t.fiberG = sum(\.fiberG); t.mealCount = Double(m.count)
+        t.fatG = sum(\.fatG)
+        t.fiberG = FiberIntake(items: m.map(\.fiberG)).grams
+        t.mealCount = Double(m.count)
         return t
     }
 

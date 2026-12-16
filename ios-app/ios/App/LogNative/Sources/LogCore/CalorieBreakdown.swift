@@ -73,7 +73,7 @@ public struct CalorieBreakdown: Hashable, Sendable {
         let protein = totals?.proteinG ?? sum(\.proteinG)
         let carbs = totals?.carbsG ?? sum(\.carbsG)
         let fat = totals?.fatG ?? sum(\.fatG)
-        let fiber = totals?.fiberG ?? sum(\.fiberG)
+        let fiber = FiberIntake(items: meals.map(\.fiberG), totals: totals).grams
         return build(kcal: kcal, protein: protein, carbs: carbs, fat: fat, fiber: fiber, meals: meals, days: 1)
     }
 
@@ -90,8 +90,10 @@ public struct CalorieBreakdown: Hashable, Sendable {
             let v = totals.compactMap { $0[keyPath: k] }
             return v.isEmpty ? nil : v.reduce(0, +) / n
         }
+        let rows = Dictionary(totals.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last })
+        let fiber = FiberIntake.byDay(meals: meals, totals: rows, keys: keys)
         return build(kcal: avg(\.calories), protein: avg(\.proteinG), carbs: avg(\.carbsG), fat: avg(\.fatG),
-                     fiber: avg(\.fiberG), meals: meals, days: totals.count)
+                     fiber: Analytics.mean(fiber.values.compactMap(\.completeGrams)), meals: meals, days: totals.count)
     }
 
     static func build(kcal: Double?, protein: Double?, carbs: Double?, fat: Double?, fiber: Double?,
