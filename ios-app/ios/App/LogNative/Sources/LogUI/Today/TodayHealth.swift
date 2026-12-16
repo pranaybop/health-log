@@ -9,32 +9,14 @@ struct LogMealButton: View {
     @Environment(LogStore.self) private var store
     @State private var unavailable = false
     @State private var showSheet = false
-    var compact = false
-
     var body: some View {
         let mode = store.mealLoggingMode
-        VStack(alignment: .leading, spacing: 8) {
-            Group {
-                if compact {
-                    Button(action: logMeal) { LogActionLabel(title: "Log meal", icon: "fork.knife") }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("quick.meal")
-                } else {
-                    Button(action: logMeal) {
-                        Label(mode == "mfp" ? "Log in MyFitnessPal" : "Log a meal", systemImage: "fork.knife")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .tint(LogColor.accent)
-                }
-            }
-            .accessibilityHint(mode == "app" ? "Describe a meal to log it" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
+        Button(action: logMeal) { LogActionLabel(title: "Log meal", primary: true) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("quick.meal")
+            .accessibilityHint(mode == "app" ? "Enter a meal" : mode == "mfp" ? "Opens MyFitnessPal" : "Opens Log in OpenBot")
             .sheet(isPresented: $showSheet) { MealSheet().environment(store) }
             .mealLoggingFallback(mode: mode, using: openURL, isPresented: $unavailable) { showSheet = true }
-        }
     }
 
     private func logMeal() {
@@ -87,6 +69,7 @@ public extension View {
 }
 
 struct TodayMeals: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let meals: [Meal]
     let past: Bool
     @Environment(LogStore.self) private var store
@@ -109,6 +92,12 @@ struct TodayMeals: View {
                           : past ? "No meals logged this day." : "No meals yet today.")
                     .padding(.top, 12)
             } else {
+                HStack {
+                    Text("Meals").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("\(meals.count) logged").font(.subheadline).foregroundStyle(LogColor.ink2)
+                }
+                .padding(.top, 12)
                 ForEach(Array(meals.enumerated()), id: \.offset) { i, meal in
                     if i > 0 { Rectangle().fill(LogColor.hairline).frame(height: 1) }
                     if let id = meal.id {
@@ -132,27 +121,35 @@ struct TodayMeals: View {
 
     private func row(_ meal: Meal) -> some View {
         let fiber = meal.fiberG.map { "\(Fmt.mg($0)) g fiber" } ?? (flagMissingFiber ? "Fiber missing" : "")
-        let sub = [MLFmt.cap(meal.mealType ?? ""), meal.eatenDate.map(LogTime.timeWithZone) ?? "", meal.quantity ?? "", fiber]
+        let protein = meal.proteinG.map { "\(Fmt.mg($0)) g protein" } ?? ""
+        let sub = [meal.eatenDate.map(LogTime.timeWithZone) ?? "", protein, fiber]
             .filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(meal.item ?? "—").font(.body.weight(.medium)).foregroundStyle(LogColor.ink)
+        let detail = [MLFmt.cap(meal.mealType ?? ""), meal.quantity ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return VStack(alignment: .leading, spacing: 3) {
+            layout {
+                Text(meal.item ?? "—")
+                    .font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(Fmt.num(meal.calories, 0)) kcal")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(LogColor.ink)
+            if !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(LogColor.ink2)
+            }
+            if !sub.isEmpty {
                 Text(sub).font(.footnote).foregroundStyle(LogColor.ink2)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(Fmt.num(meal.calories, 0)).font(.logNumber(17, weight: .semibold)).foregroundStyle(LogColor.ink)
-                    Text(" kcal").font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
-                }
-                Text("\(Fmt.num(meal.proteinG, 0)) g protein").font(.footnote).foregroundStyle(LogColor.ink2)
-            }
-            .fixedSize()
         }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 10)
+        .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
     }
 }
