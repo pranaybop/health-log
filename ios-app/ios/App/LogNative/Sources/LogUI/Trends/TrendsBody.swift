@@ -10,6 +10,53 @@ struct TrBodySectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            #if os(macOS)
+            MacTwoColumn(breakpoint: 860) {
+                if let latest = m.readiness.last { TrReadinessCard(latest: latest, days: m.readiness).id("readiness") }
+                if !m.heart.isEmpty { TrHeartCard(panels: m.heart, now: m.now).id("heart") }
+                TrMeasurementsCard(series: m.measurements, now: m.now).id("measurements")
+            } trailing: {
+                if let d = store.dashboard {
+                    let r = SleepCalc.report(d, now: m.now)
+                    Button {
+                        if let openSleep = MacWorkspaceRouter.onOpenSleep {
+                            openSleep()
+                        }
+                    } label: {
+                        HStack(alignment: .center, spacing: 12) {
+                            Image(systemName: "bed.double.fill")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(LogColor.ringSleep)
+                                .frame(width: 40, height: 40)
+                                .background(LogColor.ringSleep.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sleep & recovery")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(LogColor.ink2)
+                                Text(r.hours.map { "\(Fmt.num($0, 1)) h asleep" } ?? r.band)
+                                    .font(.headline)
+                                    .foregroundStyle(LogColor.ink)
+                                Text(r.score.map { "Score \($0) · \(r.band)" } ?? "Stages, debt, efficiency & overnight vitals")
+                                    .font(.footnote)
+                                    .foregroundStyle(LogColor.ink2)
+                            }
+                            Spacer(minLength: 6)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(LogColor.ink2)
+                        }
+                        .padding(LogMetric.cardPad)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .macHoverCard(accent: LogColor.ringSleep)
+                    }
+                    .buttonStyle(.plain)
+                    .id("sleep-link")
+                    .accessibilityIdentifier("trends.body.sleep")
+                }
+                if let off = m.off { TrOffNormalCard(o: off, now: m.now).id("off-normal") }
+                if !m.health.isEmpty || canSync { TrMoreHealthCard(groups: m.health, now: m.now).id("more-health") }
+            }
+            #else
             if let d = store.dashboard {
                 let r = SleepCalc.report(d, now: m.now)
                 NavigationLink {
@@ -56,6 +103,7 @@ struct TrBodySectionView: View {
                     .foregroundStyle(LogColor.link)
             }
             .padding(.horizontal, 4)
+            #endif
         }
     }
 }

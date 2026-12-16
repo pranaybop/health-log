@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import BackgroundTasks
 import Observation
@@ -803,3 +804,4 @@ public final class WhoopClient {
         Task { _ = await syncNow(manual: false) }
     }
 }
+#endif

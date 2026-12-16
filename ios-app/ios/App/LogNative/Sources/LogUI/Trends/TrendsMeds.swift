@@ -6,7 +6,11 @@ import LogCore
 
 struct TrMedsSectionView: View {
     @Environment(LogStore.self) private var store
+    #if os(macOS)
+    @State private var showMore = true
+    #else
     @State private var showMore = false
+    #endif
     var m: TrMedsModel
 
     var body: some View {

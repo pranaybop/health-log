@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 @testable import LogHealth
 
@@ -60,3 +61,4 @@ final class HealthResponseTests: XCTestCase {
         }
     }
 }
+#endif

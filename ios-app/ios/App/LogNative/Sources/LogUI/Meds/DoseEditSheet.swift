@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import LogCore
 
 /// Fix a dose that was logged wrong, or remove it. Dosing history opens it.

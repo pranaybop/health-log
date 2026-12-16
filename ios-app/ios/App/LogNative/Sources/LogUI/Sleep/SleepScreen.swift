@@ -15,6 +15,18 @@ struct SleepDetailContent: View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if let d = store.dashboard {
                 let r = SleepCalc.report(d, now: now)
+                #if os(macOS)
+                MacTwoColumn(breakpoint: 840) {
+                    heroCard(r)
+                    metabolicCard(r)
+                    sevenNightCard(r)
+                } trailing: {
+                    researchGrid(r)
+                    if let readiness = r.readiness {
+                        overnightVitalsCard(readiness)
+                    }
+                }
+                #else
                 heroCard(r)
                 researchGrid(r)
                 metabolicCard(r)
@@ -22,6 +34,7 @@ struct SleepDetailContent: View {
                     overnightVitalsCard(readiness)
                 }
                 sevenNightCard(r)
+                #endif
             } else {
                 LogCard { EmptyNote(store.errorMessage ?? "Loading sleep data…") }
             }

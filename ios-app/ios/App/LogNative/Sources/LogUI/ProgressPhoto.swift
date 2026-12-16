@@ -1,5 +1,11 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+typealias ProgressPlatformImage = UIImage
+#elseif canImport(AppKit)
+import AppKit
+typealias ProgressPlatformImage = NSImage
+#endif
 import PhotosUI
 import LogCore
 
@@ -35,7 +41,8 @@ enum MLJSON {
 
 enum ProgressJPEG {
     /// Longest edge 1600px, JPEG, kept under the bucket’s 2 MB limit.
-    static func data(from image: UIImage) -> Data? {
+    static func data(from image: ProgressPlatformImage) -> Data? {
+        #if canImport(UIKit)
         let drawn = redraw(image, maxEdge: 1600)
         var quality: CGFloat = 0.72
         var data = drawn.jpegData(compressionQuality: quality)
@@ -45,8 +52,41 @@ enum ProgressJPEG {
         }
         if let current = data, current.count > 2_097_152 { return nil }
         return data
+        #elseif canImport(AppKit)
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let width = CGFloat(cg.width)
+        let height = CGFloat(cg.height)
+        let longest = max(width, height)
+        let scale = longest > 1600 && longest > 0 ? 1600 / longest : 1
+        let targetW = max(1, Int(floor(width * scale)))
+        let targetH = max(1, Int(floor(height * scale)))
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        guard let scaled = ctx.makeImage() else { return nil }
+        let rep = NSBitmapImageRep(cgImage: scaled)
+        var quality: CGFloat = 0.72
+        var data = rep.representation(using: .jpeg, properties: [.compressionFactor: quality])
+        while let current = data, current.count > 1_800_000, quality > 0.45 {
+            quality -= 0.08
+            data = rep.representation(using: .jpeg, properties: [.compressionFactor: quality])
+        }
+        if let current = data, current.count > 2_097_152 { return nil }
+        return data
+        #endif
     }
 
+    #if canImport(UIKit)
     private static func redraw(_ image: UIImage, maxEdge: CGFloat) -> UIImage {
         let size = image.size
         let longest = max(size.width, size.height)
@@ -61,6 +101,7 @@ enum ProgressJPEG {
             image.draw(in: CGRect(origin: .zero, size: target))
         }
     }
+    #endif
 }
 
 struct WeighPhotoOffer: View {
@@ -81,6 +122,7 @@ struct WeighPhotoOffer: View {
                 .foregroundStyle(LogColor.ink2)
                 .accessibilityIdentifier("weigh.photo")
             HStack(spacing: 10) {
+                #if canImport(UIKit)
                 Button {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         showCamera = true
@@ -93,6 +135,7 @@ struct WeighPhotoOffer: View {
                 .buttonStyle(.bordered)
                 .tint(LogColor.accent)
                 .accessibilityIdentifier("weigh.camera")
+                #endif
                 PhotosPicker(selection: $libraryItem, matching: .images) {
                     Label("Library", systemImage: "photo").frame(maxWidth: .infinity)
                 }
@@ -127,6 +170,7 @@ struct WeighPhotoOffer: View {
                 await save(rawData: data)
             }
         }
+        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 showCamera = false
@@ -136,6 +180,7 @@ struct WeighPhotoOffer: View {
             }
             .ignoresSafeArea()
         }
+        #endif
     }
 
     private func save(rawData: Data) async {
@@ -143,7 +188,7 @@ struct WeighPhotoOffer: View {
         busy = true
         note = nil
         let decoded: Result<Data, PhotoEncodeError> = await Task.detached(priority: .userInitiated) {
-            guard let image = UIImage(data: rawData) else { return .failure(.unreadable) }
+            guard let image = ProgressPlatformImage(data: rawData) else { return .failure(.unreadable) }
             guard let jpeg = ProgressJPEG.data(from: image) else { return .failure(.tooLarge) }
             return .success(jpeg)
         }.value
@@ -159,7 +204,7 @@ struct WeighPhotoOffer: View {
         }
     }
 
-    private func save(_ image: UIImage) async {
+    private func save(_ image: ProgressPlatformImage) async {
         guard !busy else { return }
         busy = true
         note = nil
@@ -314,11 +359,11 @@ private struct PhotoThumb: View {
 private final class PhotoMemoryCache {
     static let shared = PhotoMemoryCache()
 
-    private let cache: NSCache<NSString, UIImage>
+    private let cache: NSCache<NSString, ProgressPlatformImage>
     private let session: URLSession
 
     private init() {
-        let c = NSCache<NSString, UIImage>()
+        let c = NSCache<NSString, ProgressPlatformImage>()
         c.countLimit = 40
         c.totalCostLimit = 40 * 1024 * 1024
         self.cache = c
@@ -329,11 +374,11 @@ private final class PhotoMemoryCache {
         self.session = URLSession(configuration: config)
     }
 
-    func cached(for url: URL) -> UIImage? {
+    func cached(for url: URL) -> ProgressPlatformImage? {
         cache.object(forKey: url.absoluteString as NSString)
     }
 
-    func load(url: URL) async -> UIImage? {
+    func load(url: URL) async -> ProgressPlatformImage? {
         if let hit = cached(for: url) { return hit }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         req.httpMethod = "GET"
@@ -343,7 +388,7 @@ private final class PhotoMemoryCache {
             return nil
         }
         let image = await Task.detached(priority: .userInitiated) {
-            UIImage(data: data)
+            ProgressPlatformImage(data: data)
         }.value
         guard let image, !Task.isCancelled else { return nil }
         let cost = data.count
@@ -360,14 +405,20 @@ private struct PhotoImage: View {
     var photo: ProgressPhoto
     var fit: Bool
     @Environment(LogStore.self) private var store
-    @State private var image: UIImage?
+    @State private var image: ProgressPlatformImage?
 
     var body: some View {
         Group {
             if let image {
+                #if canImport(UIKit)
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: fit ? .fit : .fill)
+                #elseif canImport(AppKit)
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: fit ? .fit : .fill)
+                #endif
             } else {
                 ZStack {
                     LogColor.surface2
@@ -440,6 +491,7 @@ private struct PhotoViewer: View {
     }
 }
 
+#if canImport(UIKit)
 private struct CameraPicker: UIViewControllerRepresentable {
     var onImage: (UIImage) -> Void
     var onCancel: () -> Void
@@ -472,3 +524,4 @@ private struct CameraPicker: UIViewControllerRepresentable {
         }
     }
 }
+#endif

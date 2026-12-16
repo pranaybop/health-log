@@ -13,6 +13,10 @@ struct TodayPinnedHeader: View {
     let openMonth: () -> Void
     let jumpToday: () -> Void
     let openAccount: () -> Void
+    var canStepPrevious: Bool = false
+    var canStepNext: Bool = false
+    var stepPrevious: (() -> Void)? = nil
+    var stepNext: (() -> Void)? = nil
 
     struct StatusBadge: Equatable {
         let text: String
@@ -42,6 +46,38 @@ struct TodayPinnedHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(dayLabel), \(dateText). Jump to a day")
+
+            #if os(macOS)
+            if let stepPrevious, let stepNext {
+                HStack(spacing: 4) {
+                    Button(action: stepPrevious) {
+                        Image(systemName: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canStepPrevious)
+                    .opacity(canStepPrevious ? 1 : 0.4)
+                    .help("Previous day")
+                    .accessibilityLabel("Previous day")
+
+                    Button(action: stepNext) {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canStepNext)
+                    .opacity(canStepNext ? 1 : 0.4)
+                    .help("Next day")
+                    .accessibilityLabel("Next day")
+                }
+            }
+            #endif
 
             Spacer(minLength: 8)
 
@@ -75,15 +111,23 @@ struct TodayPinnedHeader: View {
                 .accessibilityElement(children: .combine)
             }
 
+            #if os(iOS)
             Button(action: openAccount) {
                 AccountAvatarBadge(displayName: displayName)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Account")
+            #endif
         }
+        #if os(macOS)
+        .padding(.horizontal, 24)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        #else
         .padding(.horizontal, LogMetric.gutter)
         .padding(.top, 6)
         .padding(.bottom, 10)
+        #endif
         .background(LogColor.bg)
         .animation(.snappy(duration: 0.25), value: dayLabel + dateText)
     }

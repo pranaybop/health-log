@@ -7,6 +7,30 @@ struct TrFoodSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
+            #if os(macOS)
+            MacTwoColumn(breakpoint: 860) {
+                TrFoodTrendsCard(f: m.trends).id("food-trends")
+                TrThoughtsCard(t: m.thoughts).id("food-thoughts")
+            } trailing: {
+                if let b = m.breakdown {
+                    LogCard("Calorie breakdown") {
+                        CalorieBreakdownView(b: b, targetDensity: m.targetDensity, perDay: true)
+                        Caption("An average of the \(b.days) day\(b.days == 1 ? "" : "s") with food logged in the last 30. Energy from protein and carbs is 4 kcal a gram, fat 9; calories logged without macros show as not broken down.")
+                    }
+                    .id("breakdown")
+                }
+                if !m.maintenance.burn.isEmpty || !m.maintenance.logged.isEmpty {
+                    TrMaintenanceCard(m: m.maintenance, target: m.calorieTarget).id("maintenance")
+                }
+                if let p = m.protein {
+                    LogCard("Protein target") {
+                        TrTileGrid(tiles: p.tiles)
+                        Caption("Only days with food logged count, so a missing day doesn't drag the average down.")
+                    }
+                    .id("protein")
+                }
+            }
+            #else
             TrFoodTrendsCard(f: m.trends).id("food-trends")
             if let b = m.breakdown {
                 LogCard("Calorie breakdown") {
@@ -26,6 +50,7 @@ struct TrFoodSectionView: View {
                 .id("protein")
             }
             TrThoughtsCard(t: m.thoughts).id("food-thoughts")
+            #endif
         }
     }
 }
