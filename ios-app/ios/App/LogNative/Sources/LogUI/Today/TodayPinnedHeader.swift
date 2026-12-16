@@ -23,25 +23,30 @@ struct TodayPinnedHeader: View {
         let isError: Bool
     }
 
+    private var dateLabel: some View {
+        HStack(spacing: 4) {
+            if dayLabel != dateText {
+                Text(dateText).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink2)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(LogColor.ink2)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Button(action: openMonth) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(dayLabel)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(LogColor.ink2)
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(dateText)
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(LogColor.ink)
-                            .contentTransition(.numericText())
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(LogColor.ink2)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(dayLabel).font(.title2.bold()).foregroundStyle(LogColor.ink)
+                        dateLabel
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(dayLabel).font(.caption.weight(.medium)).foregroundStyle(LogColor.ink2)
+                        dateLabel
                     }
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

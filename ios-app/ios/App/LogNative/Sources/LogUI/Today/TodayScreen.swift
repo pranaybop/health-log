@@ -8,6 +8,7 @@ public struct TodayScreen: View {
     #endif
     @Environment(LogStore.self) private var store
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dayOffset = TodayDebug.dayOffset
     @State private var scrolledOffset: Int? = TodayDebug.dayOffset
     @State private var windowCenter = TodayDebug.dayOffset
@@ -69,6 +70,14 @@ public struct TodayScreen: View {
             ToolbarItem(placement: .navigation) {
                 macDateControls(model: model)
             }
+            if let model, model.isToday {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Weigh in", systemImage: "scalemass") { showWeighIn = true }
+                    Button("Check in", systemImage: "checkmark.circle") {
+                        checkinDay = CheckinDay(key: model.key, isToday: true)
+                    }
+                }
+            }
         }
         #endif
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
@@ -87,7 +96,7 @@ public struct TodayScreen: View {
                 #endif
         }
         .sheet(isPresented: $showSleep) {
-            SleepDetailSheet()
+            SleepDetailSheet(day: model?.key)
                 .environment(store)
                 #if os(macOS)
                 .macSheetSize(width: 560, height: 620)
@@ -119,7 +128,6 @@ public struct TodayScreen: View {
     #if os(macOS)
     private func macSubtitle(_ model: TodayModel?) -> String {
         var bits: [String] = []
-        bits.append(model.map { LogTime.shortDate(key: $0.key) } ?? LogTime.shortDate(now))
         if let badge = headerStatusBadge {
             bits.append(badge.text)
         } else if let t = store.dataTime {
@@ -232,7 +240,7 @@ public struct TodayScreen: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: LogMetric.stack) {
                     dayBody(m, scrollTo: { id in
-                        withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
                     })
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -260,35 +268,15 @@ public struct TodayScreen: View {
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
             if m.isToday {
                 RejectedSavesNotice()
-                #if os(macOS)
-                HStack(alignment: .center, spacing: 10) {
-                    Text(TodayHeroMetrics.makeGreeting(m))
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(LogColor.ink)
-                    Spacer(minLength: 12)
-                    MacQuickPillButton(title: "Weigh in", icon: "scalemass") {
-                        showWeighIn = true
-                    }
-                    MacQuickPillButton(title: "Check in", icon: "checkmark.circle") {
-                        checkinDay = CheckinDay(key: m.key, isToday: true)
-                    }
-                }
-                #else
+                #if !os(macOS)
                 LogQuickActions(weigh: { showWeighIn = true }, checkIn: {
                     checkinDay = CheckinDay(key: m.key, isToday: true)
                 })
                 #endif
-            } else {
-                #if os(macOS)
-                Text(TodayHeroMetrics.makeGreeting(m))
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(LogColor.ink)
-                #endif
             }
-            TodayHeroRings(
+            TodaySummary(
                 m: m,
                 readiness: readiness,
-                onTapCalories: { scrollTo("food") },
                 onTapReadiness: {
                     #if os(macOS)
                     if let route = MacWorkspaceRouter.onOpenTrendsSection {
@@ -302,7 +290,7 @@ public struct TodayScreen: View {
                 },
                 onTapSleep: {
                     #if os(macOS)
-                    if let route = MacWorkspaceRouter.onOpenSleep {
+                    if m.isToday, let route = MacWorkspaceRouter.onOpenSleep {
                         route()
                     } else {
                         showSleep = true
@@ -331,8 +319,7 @@ public struct TodayScreen: View {
 
             #if os(macOS)
             MacTwoColumn(breakpoint: 840) {
-                TodaySectionHeader("Nutrition")
-                TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
+                TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: saveTargets, showMeals: { scrollTo("meals") })
                     .id("food")
                 if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
                     UnderEatingCard(low: low).id("undereating")
@@ -356,7 +343,6 @@ public struct TodayScreen: View {
                     }
                 }
             } trailing: {
-                TodaySectionHeader("Weight")
                 TodayHero(m: m).id("hero")
                 if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
                     TodayMaintenanceCard(hold: hold).id("maintenance")
@@ -392,8 +378,7 @@ public struct TodayScreen: View {
                 }
             }
             #else
-            TodaySectionHeader("Nutrition")
-            TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
+            TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: saveTargets, showMeals: { scrollTo("meals") })
                 .id("food")
             if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
                 UnderEatingCard(low: low).id("undereating")
@@ -481,7 +466,7 @@ public struct TodayScreen: View {
         }
         dayOffset = next
         if animate {
-            withAnimation(.snappy(duration: 0.3)) { scrolledOffset = next }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { scrolledOffset = next }
         } else {
             scrolledOffset = next
         }
@@ -646,7 +631,7 @@ enum TodayModelCache {
     private static var byOffset: [Int: TodayModel] = [:]
 
     static func model(for d: Dashboard, offset: Int, now: Date) -> TodayModel {
-        let key = "\(d.asOf ?? "")|\(d.weights.count)|\(d.meals.count)|\(d.doses.count)|\(d.foodThoughts.count)|\(d.sideEffects.count)|\(d.checkins.count)|\(d.dailyTotals.count)|\(d.goals.count)|\(LogTime.today(now))|\(Int(now.timeIntervalSince1970 / 60))"
+        let key = "\(d.asOf ?? "")|\(d.weights.count)|\(d.meals.count)|\(d.doses.count)|\(d.foodThoughts.count)|\(d.sideEffects.count)|\(d.checkins.count)|\(d.dailyTotals.count)|\(d.goals.count)|\(LogTime.today(now))|\(LogTime.foodDayKey(now))|\(Int(now.timeIntervalSince1970 / 60))"
         if key != stamp {
             stamp = key
             shared = TodayShared(d, now: now)

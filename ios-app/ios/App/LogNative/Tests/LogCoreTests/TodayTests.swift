@@ -144,22 +144,36 @@ final class TodayTests: XCTestCase {
     }
 
     @MainActor
-    func testHeroRingsIncludeCaloriesReadinessSleepAndDrugLevel() throws {
+    func testSummaryUsesSameReadinessScaleAndSleepAsDetail() throws {
         let m = TodayModel(d, offset: 0, now: clock)
-        let readiness = ReadinessCache.day(m.key, in: d)
+        let readiness = try XCTUnwrap(ReadinessCache.day(m.key, in: d, now: clock))
         let hero = TodayHeroMetrics.make(m, readiness: readiness)
-
-        XCTAssertEqual(hero.calories.label, "Calories")
-        XCTAssertEqual(hero.readiness.label, "Readiness")
+        XCTAssertEqual(hero.readiness.primary, "\(Fmt.num(readiness.score, 1)) / 10")
         XCTAssertEqual(hero.sleep.label, "Sleep")
-        XCTAssertEqual(hero.sleep.primary, "6.2")
-        XCTAssertEqual(hero.sleep.unit, "h")
-        XCTAssertEqual(hero.drug.label, "Est. medication")
-        XCTAssertEqual(hero.calories.unit, "kcal")
-        XCTAssertEqual(hero.calories.primary, Fmt.num(try XCTUnwrap(m.totals?.calories), 0))
-        XCTAssertEqual(hero.drug.unit, "mg")
-        XCTAssertGreaterThan(hero.drug.fill, 0)
-        XCTAssertLessThanOrEqual(hero.drug.fill, 1)
+        XCTAssertEqual(hero.sleep.primary, "6.2 h")
+        XCTAssertFalse(hero.sleep.accessibilityValue.contains("8 hour"))
+        XCTAssertEqual(hero.drug.label, "Meds")
+        XCTAssertTrue(hero.drug.primary.hasSuffix(" mg"))
+        XCTAssertEqual(m.totals?.calories, 1615)
+    }
+
+    @MainActor
+    func testSleepSummaryOpensSameNightIncludingMissingDays() throws {
+        let now = LogTime.noon("2026-11-25")
+        let latest = SleepCalc.report(d, now: now)
+        XCTAssertEqual(latest.nightKey, "2026-11-24")
+        for offset in [0, -1, -2, -600] {
+            let m = TodayModel(d, offset: offset, now: now)
+            let hero = TodayHeroMetrics.make(m, readiness: nil)
+            let report = SleepCalc.report(d, now: now, viewing: m.key)
+            XCTAssertEqual(report.nightKey, m.isToday ? latest.nightKey : m.key)
+            XCTAssertEqual(report.last7Nights.last?.day, report.nightKey)
+            if let hours = report.hours {
+                XCTAssertEqual(hero.sleep.primary, "\(Fmt.num(hours, 1)) h")
+            } else {
+                XCTAssertEqual(hero.sleep.hint, "Not logged")
+            }
+        }
     }
 
     func testLogTimeParseFormatsAndPerformance() throws {
