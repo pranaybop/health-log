@@ -182,6 +182,27 @@ public struct ScreenScaffold<Content: View>: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LogMetric.stack) {
+                #if os(macOS)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(LogColor.ink)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(LogColor.ink2)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    if let line = statusLine {
+                        Text(line)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(store.refreshFailed ? LogColor.critInk : LogColor.ink2)
+                    }
+                }
+                .padding(.bottom, 2)
+                #else
                 if subtitle != nil || statusLine != nil {
                     VStack(alignment: .leading, spacing: 2) {
                         if let subtitle {
@@ -193,15 +214,24 @@ public struct ScreenScaffold<Content: View>: View {
                     }
                     .padding(.horizontal, 4)
                 }
+                #endif
                 RejectedSavesNotice()
                 content
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(macOS)
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 28)
+            #else
             .padding(.horizontal, LogMetric.gutter)
             .padding(.bottom, 24)
+            #endif
         }
         .scrollDismissesKeyboard(.interactively)
         .background(LogColor.bg.ignoresSafeArea())
         .navigationTitle(title)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh(syncHealth: true) }
         .toolbar {
@@ -224,6 +254,7 @@ public struct ScreenScaffold<Content: View>: View {
             }
         }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
+        #endif
     }
 
     private var statusLine: String? {

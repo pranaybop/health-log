@@ -53,6 +53,37 @@ public struct MedsScreen: View {
                 let now = TodayDebug.now ?? Date()
                 let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: now))
                 let due = groups.filter { $0.0.dueToday && !$0.0.loggedToday }
+                let upcoming = Analytics.openPlan(data).filter { $0.isUpcoming(at: now) }.count
+                let sealed = data.vials.filter(MLVialsCard.isUnopened).count
+                let open = data.vials.filter { !MLVialsCard.isUnopened($0) && !MLVialsCard.isFinished($0) }.count
+                #if os(macOS)
+                MacTwoColumn(breakpoint: 840) {
+                    if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
+                        Analytics.nextPlanned(data, now: now) != nil {
+                        MLNextDoseHero(data: data)
+                    }
+                    ForEach(due, id: \.0) { group in
+                        RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
+                    }
+                    if MLDosePlanCard.shows(data) {
+                        MLDosePlanCard(data: data).id("plan-preview")
+                    }
+                } trailing: {
+                    HStack(alignment: .top, spacing: 10) {
+                        tile(.plan, title: "Dose plan", detail: "\(upcoming) upcoming")
+                        tile(.vials, title: "Vials", detail: "\(open) open · \(sealed) sealed")
+                    }
+                    HStack(spacing: 2) {
+                        shortcut(.sites, title: "Sites")
+                        shortcut(.level, title: "Estimates")
+                        shortcut(.history, title: "History")
+                    }
+                    .padding(5)
+                    .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+                    MLLevelCard(data: data).id("level-preview")
+                    MLVialsCard(data: data).id("vials-preview")
+                }
+                #else
                 if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
                     Analytics.nextPlanned(data, now: now) != nil {
                     MLNextDoseHero(data: data)
@@ -61,9 +92,6 @@ public struct MedsScreen: View {
                     RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
                 }
 
-                let upcoming = Analytics.openPlan(data).filter { $0.isUpcoming(at: now) }.count
-                let sealed = data.vials.filter(MLVialsCard.isUnopened).count
-                let open = data.vials.filter { !MLVialsCard.isUnopened($0) && !MLVialsCard.isFinished($0) }.count
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
                 layout {
                     tile(.plan, title: "Dose plan", detail: "\(upcoming) upcoming")
@@ -79,6 +107,7 @@ public struct MedsScreen: View {
                 }
                 .padding(5)
                 .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+                #endif
             } else {
                 LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
             }
@@ -120,7 +149,13 @@ public struct MedsScreen: View {
                         }
                         else { ProgressView() }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(macOS)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    #else
                     .padding(LogMetric.gutter)
+                    #endif
                 }
                 .background(LogColor.bg)
                 .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))

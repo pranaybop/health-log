@@ -5,6 +5,7 @@ import UIKit
 import LogCore
 
 
+
 struct TrSummaryTileView: View {
     var tile: TrendsCalc.SummaryTile
     var action: () -> Void
@@ -61,17 +62,27 @@ struct TrWeightSectionView: View {
         let oddTile = pairCount == m.tiles.count ? nil : m.tiles.last
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if !m.tiles.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !paired.isEmpty {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
-                            ForEach(paired) { t in
-                                TrSummaryTileView(tile: t) { open(t.section) }
-                            }
+                Group {
+                    #if os(macOS)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], alignment: .leading, spacing: 12) {
+                        ForEach(m.tiles) { t in
+                            TrSummaryTileView(tile: t) { open(t.section) }
                         }
                     }
-                    if let oddTile {
-                        TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                    #else
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !paired.isEmpty {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
+                                ForEach(paired) { t in
+                                    TrSummaryTileView(tile: t) { open(t.section) }
+                                }
+                            }
+                        }
+                        if let oddTile {
+                            TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                        }
                     }
+                    #endif
                 }
                 .id("summary-tiles")
             }

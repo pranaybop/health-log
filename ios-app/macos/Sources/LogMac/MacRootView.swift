@@ -81,22 +81,17 @@ struct MacRootView: View {
                 switch shell.selected {
                 case .today:
                     TodayScreen()
-                        .frame(maxWidth: 820)
                 case .meds:
                     MedsScreen()
-                        .frame(maxWidth: 820)
                 case .trends:
                     TrendsScreen()
-                        .frame(maxWidth: 980)
                 case .log:
                     LogScreen()
-                        .frame(maxWidth: 760)
                 case .sleep:
                     SleepScreen()
-                        .frame(maxWidth: 860)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(LogColor.bg)
         }
         .id(shell.selected)

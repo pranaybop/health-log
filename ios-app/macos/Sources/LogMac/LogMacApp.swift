@@ -210,9 +210,9 @@ struct LogMacApp: App {
             MacMainWindowContainer(shell: shell)
                 .environment(store)
                 .tint(LogColor.link)
-                .frame(minWidth: 760, minHeight: 560)
+                .frame(minWidth: 820, minHeight: 600)
         }
-        .defaultSize(width: 1080, height: 780)
+        .defaultSize(width: 1240, height: 840)
         .commands {
             LogMacCommands(shell: shell, store: store)
         }

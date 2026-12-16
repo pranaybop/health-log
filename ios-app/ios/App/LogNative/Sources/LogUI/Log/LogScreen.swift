@@ -25,6 +25,21 @@ public struct LogScreen: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Log") {
+                #if os(macOS)
+                MacTwoColumn(breakpoint: 840) {
+                    MLWeighInCard().id("weigh")
+                    MLFold("Today’s check-in", hint: "Mood, appetite, energy and sleep", open: $checkInOpen) {
+                        CheckinForm(day: TodayDebug.value("-checkinDay") ?? LogTime.today())
+                    }
+                    .id("checkin")
+                } trailing: {
+                    TodaySectionHeader("More to log")
+                        .id("more")
+                    MLWorkoutForm(open: folded("workout")).id("workout")
+                    MLSideEffectForm(open: folded("side")).id("side")
+                    MLMeasurementForm(open: folded("measure")).id("measure")
+                }
+                #else
                 LogQuickActions(weigh: {
                     withAnimation { proxy.scrollTo("weigh", anchor: .top) }
                 }, checkIn: {
@@ -43,6 +58,7 @@ public struct LogScreen: View {
                     MLSideEffectForm(open: folded("side")).id("side")
                     MLMeasurementForm(open: folded("measure")).id("measure")
                 }
+                #endif
             }
             .environment(\.mlKeyboardDoneShown, true)
             .modifier(MLKeyboardDoneOverlay())

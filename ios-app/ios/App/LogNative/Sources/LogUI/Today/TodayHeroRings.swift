@@ -19,6 +19,14 @@ struct TodayHeroRings: View {
                 .foregroundStyle(LogColor.ink)
                 .accessibilityAddTraits(.isHeader)
 
+            #if os(macOS)
+            MacAdaptiveFourUpLayout(fourUpBreakpoint: 720, spacing: 12) {
+                HeroRingButton(item: metrics.calories, icon: "fork.knife", color: LogColor.ringCalories, action: onTapCalories)
+                HeroRingButton(item: metrics.readiness, icon: "heart.fill", color: LogColor.ringReadiness, action: onTapReadiness)
+                HeroRingButton(item: metrics.sleep, icon: "moon.fill", color: LogColor.ringSleep, action: onTapSleep)
+                HeroRingButton(item: metrics.drug, icon: "pills.fill", color: LogColor.ringDrug, action: onTapDrug)
+            }
+            #else
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
                                      count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 HeroRingButton(item: metrics.calories, icon: "fork.knife", color: LogColor.ringCalories, action: onTapCalories)
@@ -26,6 +34,7 @@ struct TodayHeroRings: View {
                 HeroRingButton(item: metrics.sleep, icon: "moon.fill", color: LogColor.ringSleep, action: onTapSleep)
                 HeroRingButton(item: metrics.drug, icon: "pills.fill", color: LogColor.ringDrug, action: onTapDrug)
             }
+            #endif
         }
         .padding(.top, 2)
     }

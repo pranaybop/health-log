@@ -39,10 +39,19 @@ public struct TodayScreen: View {
                 displayName: store.dashboard?.profile?.displayName,
                 openMonth: { if model != nil { monthOpen = true } },
                 jumpToday: { if let model { go(to: 0, model) } },
-                openAccount: { showAccount = true }
+                openAccount: { showAccount = true },
+                canStepPrevious: model.map { $0.offset > $0.minOffset } ?? false,
+                canStepNext: model.map { $0.offset < 0 } ?? false,
+                stepPrevious: { if let model { go(to: model.offset - 1, model) } },
+                stepNext: { if let model { go(to: model.offset + 1, model) } }
             )
             if let dashboard = store.dashboard, let model {
+                #if os(macOS)
+                dayPage(model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #else
                 dayPager(dashboard: dashboard, current: model)
+                #endif
             } else {
                 ScrollView {
                     loading
@@ -55,18 +64,46 @@ public struct TodayScreen: View {
         .background(LogColor.bg.ignoresSafeArea())
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        #else
+        .navigationTitle("Today")
         #endif
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
-        .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
-        .sheet(item: $checkinDay) { day in checkinSheet(day) }
-        .sheet(isPresented: $showSleep) { SleepDetailSheet().environment(store) }
-        .sheet(isPresented: $showWeighIn) { QuickWeighInSheet().environment(store) }
+        .sheet(isPresented: $showAccount) {
+            AccountSheet()
+                .environment(store)
+                #if os(macOS)
+                .macSheetSize(width: 540, height: 640)
+                #endif
+        }
+        .sheet(item: $checkinDay) { day in
+            checkinSheet(day)
+                #if os(macOS)
+                .macSheetSize(width: 480, height: 540)
+                #endif
+        }
+        .sheet(isPresented: $showSleep) {
+            SleepDetailSheet()
+                .environment(store)
+                #if os(macOS)
+                .macSheetSize(width: 560, height: 620)
+                #endif
+        }
+        .sheet(isPresented: $showWeighIn) {
+            QuickWeighInSheet()
+                .environment(store)
+                #if os(macOS)
+                .macSheetSize(width: 460, height: 420)
+                #endif
+        }
         .sheet(isPresented: $monthOpen) {
             if let model {
                 TodayMonthPicker(key: model.key, earliest: model.earliest, today: model.today) { k in
                     go(to: LogTime.dayDiff(k, model.today), model)
                 }
+                #if os(macOS)
+                .macSheetSize(width: 440, height: 460)
+                #endif
             }
         }
         .sensoryFeedback(.selection, trigger: dayOffset)
@@ -137,9 +174,16 @@ public struct TodayScreen: View {
                         withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
                     })
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                #if os(macOS)
+                .padding(.horizontal, 24)
+                .padding(.top, 4)
+                .padding(.bottom, 28)
+                #else
                 .padding(.horizontal, LogMetric.gutter)
                 .padding(.top, 4)
                 .padding(.bottom, 16)
+                #endif
             }
             .refreshable { await store.refresh(syncHealth: true) }
             .task(id: m.offset == dayOffset) {
@@ -169,6 +213,69 @@ public struct TodayScreen: View {
             )
             .id("rings")
 
+            #if os(macOS)
+            MacTwoColumn(breakpoint: 840) {
+                TodaySectionHeader("Nutrition")
+                TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
+                    .id("food")
+                if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
+                    UnderEatingCard(low: low).id("undereating")
+                }
+
+                if m.isToday {
+                    let showHabits = LogPreferences.shared.showTodayHabits
+                    let showWhoop = TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key)
+                    let showOffice = LogPreferences.shared.showTodayOffice && store.office != nil
+                    if showHabits || showWhoop || showOffice {
+                        TodaySectionHeader("Office & Habits")
+                        if showHabits {
+                            TodayHabitsCard(m: m).id("habits")
+                        }
+                        if showWhoop {
+                            TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
+                        }
+                        if showOffice, let office = store.office {
+                            TodayOfficeCard(report: office, now: m.now).id("office")
+                        }
+                    }
+                }
+            } trailing: {
+                TodaySectionHeader("Weight")
+                TodayHero(m: m).id("hero")
+                if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
+                    TodayMaintenanceCard(hold: hold).id("maintenance")
+                }
+                if m.isToday {
+                    TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
+                }
+
+                if m.isToday {
+                    ForEach(Analytics.regimenStatuses(store.medicationDashboard ?? m.d, now: m.now).filter { $0.dueToday && !$0.loggedToday }, id: \.self) { s in
+                        RegimenCard(status: s, compact: true).id("regimen")
+                    }
+                }
+                if TodayCheckinNudge.shows(m) {
+                    TodayCheckinNudge(m: m) { checkinDay = CheckinDay(key: m.key, isToday: m.isToday) }.id("checkin")
+                }
+                if TodayFeelNow.shows(m) {
+                    TodayFeelNow(m: m, effectOpen: $effectOpen, busy: busy, send: send).id("feel")
+                }
+                if m.isToday {
+                    TodayRemindersPrompt().id("reminders")
+                    TodaySectionHeader("Medication")
+                    TodayMedSummary(m: m).id("meds")
+                } else {
+                    TodaySectionHeader("Medication")
+                    Group {
+                        if TodayDayMeds.shows(m) {
+                            TodayDayMeds(m: m)
+                        } else {
+                            LogCard { EmptyNote("No medication records for this day.") }
+                        }
+                    }.id("meds")
+                }
+            }
+            #else
             TodaySectionHeader("Nutrition")
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
@@ -230,6 +337,7 @@ public struct TodayScreen: View {
                     }.id("meds")
                 }
             }
+            #endif
         }
     }
 
