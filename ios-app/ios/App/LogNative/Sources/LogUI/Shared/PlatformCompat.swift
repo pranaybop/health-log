@@ -358,6 +358,8 @@ struct MacQuickPillButton: View {
 /// to the grouped macOS sidebar destination.
 @MainActor
 public enum MacWorkspaceRouter {
+    public static var now: Date { TodayDebug.now ?? Date() }
+
     public static var onOpenTrendsSection: ((String, String?) -> Void)?
     public static var onOpenSleep: (() -> Void)?
     public static var onOpenMeds: (() -> Void)?
