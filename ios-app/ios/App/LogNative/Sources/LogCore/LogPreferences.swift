@@ -36,7 +36,6 @@ public final class LogPreferences: @unchecked Sendable {
         static let showTodayWhoop = "log.prefs.showTodayWhoop"
         static let showTodayOffice = "log.prefs.showTodayOffice"
         static let showTodayHabits = "log.prefs.showTodayHabits"
-        static let focusedTrends = "log.prefs.focusedTrends"
     }
 
     public var sensorPriority: SensorPriority {
@@ -55,11 +54,6 @@ public final class LogPreferences: @unchecked Sendable {
         didSet { UserDefaults.standard.set(showTodayHabits, forKey: Keys.showTodayHabits) }
     }
 
-    /// When true, Trends shows core tabs in the pill bar and tucks secondary tabs into a menu.
-    public var focusedTrends: Bool {
-        didSet { UserDefaults.standard.set(focusedTrends, forKey: Keys.focusedTrends) }
-    }
-
     private init() {
         let d = UserDefaults.standard
         if let raw = d.string(forKey: Keys.sensorPriority), let p = SensorPriority(rawValue: raw) {
@@ -70,7 +64,6 @@ public final class LogPreferences: @unchecked Sendable {
         self.showTodayWhoop = d.object(forKey: Keys.showTodayWhoop) as? Bool ?? false
         self.showTodayOffice = d.object(forKey: Keys.showTodayOffice) as? Bool ?? false
         self.showTodayHabits = d.object(forKey: Keys.showTodayHabits) as? Bool ?? false
-        self.focusedTrends = d.object(forKey: Keys.focusedTrends) as? Bool ?? true
     }
 
     /// Resolve a paired Apple Watch + WHOOP reading according to `sensorPriority`.

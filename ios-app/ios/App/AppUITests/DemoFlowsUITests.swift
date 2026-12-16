@@ -119,7 +119,7 @@ final class DemoFlowsUITests: XCTestCase {
     }
 
     func testLogFormUsesMatchingSlotForSelectedCompound() {
-        let app = launch("log", ["-now", "2026-12-10T19:01:00-06:00", "-scrollTo", "dose"])
+        let app = launch("meds", ["-now", "2026-12-10T19:01:00-06:00", "-scrollTo", "dose"])
         let picker = app.buttons["Retatrutide"]
         if !picker.exists { waitHittable(app.buttons["Compound"]).tap() }
         waitHittable(picker).tap()
@@ -411,10 +411,12 @@ final class DemoFlowsUITests: XCTestCase {
         }
     }
 
-    func testTrendsAllSectionsPicker() {
-        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "summary"])
-        waitHittable(app.buttons["trends.allSections"]).tap()
-        XCTAssertTrue(app.buttons["Training"].firstMatch.waitForExistence(timeout: 8))
+    func testTrendsSectionPickerSwitchesToTraining() {
+        let app = launch("trends", ["-now", "2026-11-24T14:30:00-06:00", "-section", "weight"])
+        let training = app.buttons["Training"].firstMatch
+        XCTAssertTrue(training.waitForExistence(timeout: 8))
+        training.tap()
+        XCTAssertTrue(app.staticTexts["Steps"].waitForExistence(timeout: 8))
     }
 
     func testTrendsRetriesAnUnavailableDashboardAndShowsEmptyState() throws {

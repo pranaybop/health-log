@@ -24,23 +24,6 @@ struct CustomizeSettingsView: View {
                 Text(prefs.sensorPriority.caption)
             }
 
-            Section {
-                Toggle(isOn: Binding(
-                    get: { prefs.focusedTrends },
-                    set: { prefs.focusedTrends = $0 }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Focused Trends")
-                        Text("Keep secondary sections tucked into a compact menu.")
-                            .font(.caption)
-                            .foregroundStyle(LogColor.ink2)
-                    }
-                }
-                .tint(LogColor.accent)
-            } header: {
-                Text("Trends")
-            }
-
             Section("Optional Today cards") {
                 Toggle("WHOOP live card", isOn: Binding(
                     get: { prefs.showTodayWhoop },

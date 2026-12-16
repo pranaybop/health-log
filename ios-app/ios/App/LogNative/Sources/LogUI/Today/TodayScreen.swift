@@ -18,6 +18,7 @@ public struct TodayScreen: View {
     @State private var monthOpen = false
     @State private var showAccount = false
     @State private var showAsk = false
+    @State private var showSleep = false
     @State private var showWeighIn = false
     @State private var toast: ToastItem?
     @State private var busy = false
@@ -63,6 +64,7 @@ public struct TodayScreen: View {
             }
         }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
+        .sheet(isPresented: $showSleep) { SleepDetailSheet().environment(store) }
         .sheet(isPresented: $showWeighIn) { QuickWeighInSheet().environment(store) }
         .sheet(isPresented: $monthOpen) {
             if let model {
@@ -169,7 +171,7 @@ public struct TodayScreen: View {
                     if m.isToday { TrendsRouter.open("body", card: "readiness") }
                     else { scrollTo(readiness == nil ? "body" : "readiness") }
                 },
-                onTapSleep: { scrollTo("sleep") },
+                onTapSleep: { if m.isToday { showSleep = true } else { scrollTo("sleep") } },
                 onTapDrug: { if m.isToday { TodayTabs.select(1) } else { scrollTo("meds") } }
             )
             .id("rings")

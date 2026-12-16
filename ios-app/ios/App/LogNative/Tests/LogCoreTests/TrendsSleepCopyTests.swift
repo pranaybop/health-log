@@ -27,8 +27,11 @@ final class TrendsSleepCopyTests: XCTestCase {
         XCTAssertTrue(food.sub.hasPrefix("Last logged "), food.sub)
     }
 
-    func testOpenSectionChipNeverSaysMoreLikeTheMenu() {
-        XCTAssertEqual(TrSection.all.first { $0.id == "more" }?.label, "Explore")
+    func testTrendsHasFiveFocusedSectionsWithoutMoreOrBiology() {
+        XCTAssertEqual(TrSection.all.map(\.id), ["weight", "food", "body", "labs", "training"])
         XCTAssertFalse(TrSection.all.contains { $0.label == "More" })
+        XCTAssertEqual(TrSection.normalize("summary"), "weight")
+        XCTAssertEqual(TrSection.normalize("sleep"), "body")
+        XCTAssertEqual(TrSection.normalize("biology"), "body")
     }
 }
