@@ -123,6 +123,18 @@ final class MacShellState {
         showAppLock = false
     }
 
+    var openMainWindowAction: (() -> Void)?
+
+    func openMainWindow() {
+        if let existing = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            existing.deminiaturize(nil)
+            existing.makeKeyAndOrderFront(nil)
+        } else {
+            openMainWindowAction?()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     func refreshNow() {
         Task { await LogStore.shared.refresh() }
     }
@@ -153,10 +165,17 @@ final class MacShellState {
 
 final class LogMacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        Task { @MainActor in
+        DispatchQueue.main.async {
             MacShellState.shared.startIfNeeded()
+            MacStatusBarController.shared.start()
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            MacShellState.shared.openMainWindow()
+        }
+        return true
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -183,82 +202,96 @@ final class LogMacAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct LogMacApp: App {
     @NSApplicationDelegateAdaptor(LogMacAppDelegate.self) private var appDelegate
-    @AppStorage("log.mac.showMenuBar") private var showMenuBar = true
-    @State private var shell = MacShellState.shared
+    private let shell = MacShellState.shared
     private let store = LogStore.shared
 
     var body: some Scene {
         WindowGroup("Log", id: "main") {
-            MacRootView(shell: shell)
+            MacMainWindowContainer(shell: shell)
                 .environment(store)
                 .tint(LogColor.link)
                 .frame(minWidth: 760, minHeight: 560)
-                .onAppear { shell.startIfNeeded() }
         }
         .defaultSize(width: 1080, height: 780)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("Log a Meal…") {
-                    shell.showMealSheet = true
-                }
-                .keyboardShortcut("m", modifiers: [.command, .shift])
-                .disabled(store.isLocked || store.needsOnboarding)
-
-                Button("Open Log Entry") {
-                    shell.selected = .log
-                }
-                .keyboardShortcut("n", modifiers: [.command])
-                .disabled(store.isLocked || store.needsOnboarding)
-            }
-
-            CommandMenu("Navigate") {
-                ForEach(MacSection.allCases) { section in
-                    Button(section.title) {
-                        shell.selected = section
-                    }
-                    .keyboardShortcut(section.shortcut, modifiers: [.command])
-                    .disabled(store.isLocked || store.needsOnboarding)
-                }
-
-                Divider()
-
-                Button("Refresh Data") {
-                    shell.refreshNow()
-                }
-                .keyboardShortcut("r", modifiers: [.command])
-                .disabled(store.isLocked)
-
-                Button("Account & Settings…") {
-                    shell.showAccount = true
-                }
-                .keyboardShortcut(",", modifiers: [.command])
-                .disabled(store.isLocked || store.needsOnboarding)
-            }
+            LogMacCommands(shell: shell, store: store)
         }
 
         Settings {
-            MacSettingsView(showMenuBar: $showMenuBar)
+            MacSettingsView()
                 .environment(store)
+        }
+    }
+}
+
+private struct MacMainWindowContainer: View {
+    var shell: MacShellState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        MacRootView(shell: shell)
+            .onAppear {
+                shell.openMainWindowAction = { openWindow(id: "main") }
+                shell.startIfNeeded()
+            }
+    }
+}
+
+private struct LogMacCommands: Commands {
+    var shell: MacShellState
+    var store: LogStore
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Log a Meal…") {
+                shell.showMealSheet = true
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(store.isLocked || store.needsOnboarding)
+
+            Button("Open Log Entry") {
+                shell.selected = .log
+            }
+            .keyboardShortcut("n", modifiers: [.command])
+            .disabled(store.isLocked || store.needsOnboarding)
         }
 
-        MenuBarExtra(isInserted: $showMenuBar) {
-            MacMenuBarView(shell: shell)
-                .environment(store)
-        } label: {
-            MacMenuBarLabel()
-                .environment(store)
+        CommandMenu("Navigate") {
+            ForEach(MacSection.allCases) { section in
+                Button(section.title) {
+                    shell.selected = section
+                }
+                .keyboardShortcut(section.shortcut, modifiers: [.command])
+                .disabled(store.isLocked || store.needsOnboarding)
+            }
+
+            Divider()
+
+            Button("Refresh Data") {
+                shell.refreshNow()
+            }
+            .keyboardShortcut("r", modifiers: [.command])
+            .disabled(store.isLocked)
+
+            Button("Account & Settings…") {
+                shell.showAccount = true
+            }
+            .keyboardShortcut(",", modifiers: [.command])
+            .disabled(store.isLocked || store.needsOnboarding)
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
 private struct MacSettingsView: View {
-    @Binding var showMenuBar: Bool
+    @AppStorage(MacStatusBarController.preferenceKey) private var showMenuBar = true
     @Environment(LogStore.self) private var store
 
     var body: some View {
         Form {
             Toggle("Show Log summary in the menu bar", isOn: $showMenuBar)
+                .onChange(of: showMenuBar) { _, newValue in
+                    MacStatusBarController.shared.setEnabled(newValue)
+                }
             if let email = store.accountEmail {
                 LabeledContent("Signed in as", value: email)
             } else if !store.isLocked {

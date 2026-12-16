@@ -1,31 +1,148 @@
 import AppKit
+import Observation
 import SwiftUI
 import LogActivity
 import LogCore
 import LogUI
 
-struct MacMenuBarLabel: View {
-    @Environment(LogStore.self) private var store
+/// AppKit-managed menu bar icon and popover.
+///
+/// Uses `NSStatusBar` + `NSPopover` directly rather than SwiftUI's `MenuBarExtra(isInserted:)`,
+/// which can enter a `NSSceneStatusItem._setVisible` / `NSStatusBarButtonCell.setTitle:` infinite
+/// RunLoop feedback loop on macOS 26/27 when bound to `@AppStorage` alongside other scenes.
+@MainActor
+final class MacStatusBarController: NSObject {
+    static let shared = MacStatusBarController()
+    static let preferenceKey = "log.mac.showMenuBar"
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "heart.text.clipboard")
-            if !store.isLocked, let d = store.dashboard {
-                let snap = WidgetSnapshot.make(d)
-                if let target = snap.calorieTarget {
-                    let left = Int((target - (snap.calories ?? 0)).rounded())
-                    Text("\(left) kcal")
-                        .monospacedDigit()
-                }
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var lastTitle: String?
+    private var observing = false
+    private let iconImage: NSImage?
+
+    private override init() {
+        let img = NSImage(systemSymbolName: "heart.text.clipboard", accessibilityDescription: "Log")
+        img?.isTemplate = true
+        self.iconImage = img
+        super.init()
+    }
+
+    var isEnabled: Bool {
+        if UserDefaults.standard.object(forKey: Self.preferenceKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: Self.preferenceKey)
+    }
+
+    func start() {
+        setEnabled(isEnabled)
+        startObservingStore()
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Self.preferenceKey)
+        if enabled {
+            installStatusItemIfNeeded()
+            refreshTitle()
+        } else {
+            removeStatusItem()
+        }
+    }
+
+    func refreshTitle() {
+        guard let button = statusItem?.button else { return }
+        let title = Self.formattedTitle(for: LogStore.shared)
+        guard title != lastTitle else { return }
+        lastTitle = title
+        button.title = title.isEmpty ? "" : " \(title)"
+    }
+
+    static func formattedTitle(for store: LogStore) -> String {
+        guard !store.isLocked, let d = store.dashboard else { return "" }
+        let snap = WidgetSnapshot.make(d)
+        guard let target = snap.calorieTarget else { return "" }
+        let left = Int((target - (snap.calories ?? 0)).rounded())
+        return "\(left) kcal"
+    }
+
+    private func installStatusItemIfNeeded() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.image = iconImage
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+        }
+        statusItem = item
+        lastTitle = nil
+    }
+
+    private func removeStatusItem() {
+        popover?.performClose(nil)
+        popover = nil
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+        lastTitle = nil
+    }
+
+    private func startObservingStore() {
+        guard !observing else { return }
+        observing = true
+        observeNextChange()
+    }
+
+    private func observeNextChange() {
+        guard observing else { return }
+        let store = LogStore.shared
+        withObservationTracking {
+            _ = store.isLocked
+            _ = store.dashboard
+        } onChange: { [weak self] in
+            // Always hop off the current mutation/layout cycle before touching AppKit.
+            DispatchQueue.main.async {
+                guard let self, self.observing else { return }
+                self.refreshTitle()
+                self.observeNextChange()
             }
         }
+    }
+
+    @objc private func togglePopover(_ sender: AnyObject?) {
+        guard let button = statusItem?.button else { return }
+        if let pop = popover, pop.isShown {
+            pop.performClose(sender)
+            return
+        }
+        let pop = popover ?? makePopover()
+        popover = pop
+        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        pop.contentViewController?.view.window?.makeKey()
+    }
+
+    private func makePopover() -> NSPopover {
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        let root = MacMenuBarView(
+            shell: MacShellState.shared,
+            onDismiss: { [weak pop] in pop?.performClose(nil) }
+        )
+        .environment(LogStore.shared)
+        let host = NSHostingController(rootView: root)
+        host.sizingOptions = .preferredContentSize
+        pop.contentViewController = host
+        return pop
     }
 }
 
 struct MacMenuBarView: View {
     var shell: MacShellState
+    var onDismiss: () -> Void = {}
     @Environment(LogStore.self) private var store
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -55,14 +172,16 @@ struct MacMenuBarView: View {
 
             HStack(spacing: 8) {
                 Button("Open Log") {
-                    openMainWindow()
+                    onDismiss()
+                    shell.openMainWindow()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
                 if !store.isLocked && !store.needsOnboarding {
                     Button("Log Meal") {
-                        openMainWindow()
+                        onDismiss()
+                        shell.openMainWindow()
                         shell.showMealSheet = true
                     }
                     .buttonStyle(.bordered)
@@ -152,10 +271,5 @@ struct MacMenuBarView: View {
                 Spacer(minLength: 0)
             }
         }
-    }
-
-    private func openMainWindow() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
     }
 }
