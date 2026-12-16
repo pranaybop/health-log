@@ -7,18 +7,18 @@ struct LogQuickActions: View {
     let checkIn: () -> Void
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
+        let layout = typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(spacing: 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
-            LogMealButton(compact: true)
+            LogMealButton()
             Button(action: weigh) {
-                LogActionLabel(title: "Weigh in", icon: "scalemass")
+                LogActionLabel(title: "Weigh in")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("quick.weigh")
             Button(action: checkIn) {
-                LogActionLabel(title: "Check in", icon: "checkmark.circle")
+                LogActionLabel(title: "Check in")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("quick.checkin")
@@ -30,20 +30,20 @@ struct LogQuickActions: View {
 
 struct LogActionLabel: View {
     let title: String
-    let icon: String
+    var primary = false
 
     var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.body.weight(.medium))
-                .foregroundStyle(LogColor.link)
-                .accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
+        HStack(spacing: 4) {
+            if primary {
+                Image(systemName: "plus").font(.caption.bold()).accessibilityHidden(true)
+            }
+            Text(title).font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.center)
         }
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 14))
+        .foregroundStyle(primary ? Color.white : LogColor.link)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(primary ? LogColor.accent : LogColor.surface, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
     }
 }

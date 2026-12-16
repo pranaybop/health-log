@@ -26,9 +26,21 @@ struct TodayTargetCoach: View {
             } else if let c = GoalCoach.weeklyCheckin(m.d, points: m.points, currentTarget: targets.calories, now: m.now),
                       doneWeek != c.week {
                 let moves = abs(c.target - (c.currentTarget ?? c.target)) >= 25
-                box(weeklyText(c, protein: proteinOff ? protein : nil),
-                    calories: moves ? Int(c.target) : nil, protein: proteinOff ? Int(protein) : nil,
-                    done: c.week)
+                DisclosureGroup {
+                    box(weeklyText(c, protein: proteinOff ? protein : nil),
+                        calories: moves ? Int(c.target) : nil, protein: proteinOff ? Int(protein) : nil,
+                        done: c.week)
+                        .padding(.top, 6)
+                } label: {
+                    HStack {
+                        Text("Weekly review")
+                        Spacer()
+                        if moves || proteinOff {
+                            Text("New suggestion").font(.footnote).foregroundStyle(LogColor.ink2)
+                        }
+                    }
+                }
+                .tint(LogColor.link)
             } else if targets.protein == nil {
                 box("Protein: about \(Fmt.num(protein, 0)) g a day, about 0.64 g per lb of your \(Fmt.num(plan.goalLb, 0)) lb goal, helps keep muscle while you lose.",
                     calories: nil, protein: Int(protein), done: nil)
@@ -57,6 +69,7 @@ struct TodayTargetCoach: View {
                 }
                 if let week {
                     Button(calories == nil && protein == nil ? "Got it" : "Keep mine") { doneWeek = week }
+                        .disabled(busy)
                         .buttonStyle(.bordered)
                         .tint(LogColor.ink2)
                 }
@@ -103,7 +116,7 @@ struct TodayTargetCoach: View {
         if let s = c.scaleWeekly { bits[bits.count - 1] += " and the scale trend moved \(Fmt.signed(s)) lb." } else { bits[bits.count - 1] += "." }
         let cur = c.currentTarget ?? c.target
         if abs(c.target - cur) >= 25 {
-            bits.append("Maintenance is about \(Fmt.num(c.maintenance, 0)) kcal, so the new target is \(Fmt.num(c.target, 0)) (was \(Fmt.num(cur, 0)); it moves at most \(Int(GoalCoach.maxStep)) a week).")
+            bits.append("Maintenance is about \(Fmt.num(c.maintenance, 0)) kcal, so the suggested target is \(Fmt.num(c.target, 0)) kcal. Your saved target is \(Fmt.num(cur, 0)) kcal.")
         } else {
             bits.append("Maintenance is about \(Fmt.num(c.maintenance, 0)) kcal, and your \(Fmt.num(cur, 0)) kcal target still fits.")
         }

@@ -36,12 +36,24 @@ struct WeightRangeCard: View {
         }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var range: Range = .m3
 
     var body: some View {
         let shown = range.days.map { d in points.filter { $0.at >= now.addingTimeInterval(-d * 86400) } } ?? points
         VStack(alignment: .leading, spacing: 12) {
+            #if os(macOS)
+            HStack {
+                Text("Weight history").font(.headline)
+                Spacer()
+                Picker("Time range", selection: $range) {
+                    ForEach(Range.allCases) { r in Text(r.phrase).tag(r) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            #else
             header(shown)
+            #endif
             if shown.count >= 2 {
                 chart(shown)
             } else {
@@ -49,14 +61,24 @@ struct WeightRangeCard: View {
                     .font(.subheadline).foregroundStyle(LogColor.ink2)
                     .frame(maxWidth: .infinity, minHeight: 150)
             }
+            #if os(macOS)
+            HStack(spacing: 16) {
+                Label("Weigh-in", systemImage: "circle.fill")
+                Label("Smoothed trend", systemImage: "minus")
+            }
+            .font(.caption).foregroundStyle(LogColor.ink2)
+            #else
             pills
+            #endif
         }
+        #if !os(macOS)
         .padding(LogMetric.cardPad)
         .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
                 .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
         )
+        #endif
         .sensoryFeedback(.selection, trigger: range)
     }
 
@@ -122,7 +144,7 @@ struct WeightRangeCard: View {
         HStack(spacing: 6) {
             ForEach(Range.allCases) { r in
                 Button {
-                    withAnimation(.snappy(duration: 0.2)) { range = r }
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { range = r }
                 } label: {
                     Text(r.rawValue)
                         .font(.footnote.weight(.semibold))

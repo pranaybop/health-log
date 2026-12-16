@@ -9,9 +9,7 @@ struct TodayHero: View {
 
     var body: some View {
         if m.points.isEmpty {
-            EmptyNote("Log a weigh-in on the Log tab to start your journey.")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
+            LogCard("Weight") { EmptyNote("Log a weigh-in to see your weight history.") }
         } else if m.isToday {
             todayHero
         } else {
@@ -21,10 +19,8 @@ struct TodayHero: View {
 
     #if os(macOS)
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showsDetails = true
-    #else
-    @State private var showsDetails = false
     #endif
+    @State private var showsDetails = false
 
     // MARK: Today
 
@@ -32,23 +28,55 @@ struct TodayHero: View {
         if let cur = m.points.last, let j = m.journey {
             let lost = j.startLb - cur.lb
             VStack(alignment: .leading, spacing: 14) {
-                currentHeader(cur: cur, j: j, lost: lost)
-                if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
-                    let total = j.startLb - goal
-                    let share = max(0, min(1, lost / total))
-                    CourseBar(share: share, label: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) pounds to goal",
-                              start: Fmt.num(j.startLb, 1),
-                              middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
-                              goal: Fmt.num(goal, 0))
+                #if os(macOS)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Weight").font(.logCardTitle).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text(LogTime.weekdayDate(cur.at)).font(.subheadline).foregroundStyle(LogColor.ink2)
                 }
+                HStack(alignment: .top, spacing: 16) {
+                    desktopValue("Last weigh-in", lb: cur.lb)
+                    Spacer()
+                    desktopValue("Smoothed trend", lb: cur.trend)
+                }
+                HStack {
+                    Text("\(Fmt.signed(-lost)) lb since your first weigh-in")
+                    Spacer()
+                    if let goal = j.goalLb { Text("Goal \(Fmt.mg(goal)) lb") }
+                }
+                .font(.subheadline).foregroundStyle(LogColor.ink2)
+                Divider()
+                WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
+                if let pace = m.pace {
+                    HStack {
+                        Text("Four-week pace")
+                        Spacer()
+                        Text("\(Fmt.signed(pace.weekly)) lb per week").bold().monospacedDigit()
+                    }
+                    .font(.subheadline)
+                }
+                Divider()
+                #else
+                currentHeader(cur: cur, j: j, lost: lost)
+                #endif
                 DisclosureGroup("Weight details", isExpanded: $showsDetails) {
                     VStack(alignment: .leading, spacing: 14) {
+                        if let goal = j.goalLb, losing(j), j.startLb - goal > 0 {
+                            let total = j.startLb - goal
+                            let share = max(0, min(1, lost / total))
+                            CourseBar(share: share, label: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) pounds to goal",
+                                      start: Fmt.num(j.startLb, 1),
+                                      middle: "\(Fmt.num(max(0, lost), 1)) of \(Fmt.num(total, 1)) lb, \(Int((share * 100).rounded()))%",
+                                      goal: Fmt.num(goal, 0))
+                        }
                         tiles(cur: cur, j: j, lost: lost)
                         if let pace = paceText(cur: cur, goal: j.goalLb) {
                             Text(pace).font(.subheadline).foregroundStyle(LogColor.ink2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        #if !os(macOS)
                         WeightRangeCard(points: m.points, goal: j.goalLb, losing: losing(j), now: m.now)
+                        #endif
                     }
                 }
                 .font(.subheadline.weight(.semibold))
@@ -75,6 +103,16 @@ struct TodayHero: View {
             .accessibilityLabel("Weight journey")
         }
     }
+
+    #if os(macOS)
+    private func desktopValue(_ label: String, lb: Double) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.subheadline).foregroundStyle(LogColor.ink2)
+            Text("\(Fmt.num(lb, 1)) lb").font(.title2.bold().monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
+    }
+    #endif
 
     /// Losing is the good direction unless the goal sits above the start.
     private func losing(_ j: WeightJourney) -> Bool { (j.goalLb ?? (j.startLb - 1)) < j.startLb }
