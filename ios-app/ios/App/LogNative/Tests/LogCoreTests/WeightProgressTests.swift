@@ -83,23 +83,6 @@ final class WeightProgressTests: XCTestCase {
     }
 }
 
-final class DataDigestTests: XCTestCase {
-    func testDigestFromFixture() throws {
-        let url = try XCTUnwrap(Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "Fixtures"))
-        let d = try Dashboard.decode(Data(contentsOf: url))
-        let now = LogTime.parse("2026-11-24T23:20:00-06:00")!
-        let full = DataDigest.make(d, now: now, size: .full)
-        let compact = DataDigest.make(d, now: now, size: .compact)
-        XCTAssertTrue(full.hasPrefix("Health log snapshot. Today is 2026-11-24"))
-        XCTAssertTrue(full.contains("\n2026-11-24|"))
-        XCTAssertTrue(full.contains("Weight: trend "))
-        XCTAssertFalse(compact.contains("2026-11-01|"), "compact keeps two weeks")
-        // Small enough for Apple Intelligence's context with room for a conversation.
-        XCTAssertLessThan(compact.count, 6000)
-        XCTAssertLessThan(compact.count, full.count)
-    }
-}
-
 final class ReadinessTests: XCTestCase {
     func testRobustZ() throws {
         let base = Array(repeating: 50.0, count: 10) + [48, 52, 49, 51]

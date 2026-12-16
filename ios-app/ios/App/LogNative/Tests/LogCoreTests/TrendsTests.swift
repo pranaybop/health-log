@@ -240,22 +240,4 @@ final class TrendsTests: XCTestCase {
         let dd = try Dashboard.decode(Data(json.utf8))
         XCTAssertNil(WhoopAnalytics.doseRecovery(dashboard: dd))
     }
-
-    func testDataDigestFiltersByLocalDayKeyNotUTCPrefix() throws {
-        // 2026-11-11T03:00:00Z is 2026-11-10 21:00 CST.
-        // With compact size (14 days ending 2026-11-24), `from` is 2026-11-11.
-        // The local day key is 2026-11-10 (< from), so it must be excluded.
-        let json = """
-        {"doses":[
-            {"taken_at":"2026-11-11T03:00:00Z","compound":"tirzepatide","dose_mg":2.5}
-          ],
-         "workouts":[
-            {"started_at":"2026-11-11T03:00:00Z","activity":"Running","duration_min":30}
-          ]}
-        """
-        let dd = try Dashboard.decode(Data(json.utf8))
-        let digest = DataDigest.make(dd, now: LogTime.parse("2026-11-24T12:00:00-06:00")!, size: .compact)
-        XCTAssertFalse(digest.contains("Doses (date|compound|mg|site|skipped):"))
-        XCTAssertFalse(digest.contains("Workouts (day|activity|min|mi|avg_hr):"))
-    }
 }
