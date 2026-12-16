@@ -56,54 +56,6 @@ struct AccountSheet: View {
                     }
                 }
 
-                Section {
-                    Picker("Log a meal with", selection: Binding(get: { store.mealLoggingMode }, set: setMealMode)) {
-                        if store.isOwner { Text("The Log bot").tag("bot") }
-                        Text("This app").tag("app")
-                        Text("MyFitnessPal").tag("mfp")
-                    }
-                    if let mealModeError {
-                        Text(mealModeError).font(.footnote).foregroundStyle(LogColor.critInk)
-                    }
-                    Picker("AI", selection: $provider) {
-                        ForEach(MealAIProvider.allCases) { Text($0.name).tag($0) }
-                    }
-                    TextField("Model (\(provider.defaultModel))", text: $model)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("API key (\(provider.keyHint))", text: $key)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    HStack {
-                        Button(aiSaved ? "Saved" : "Save key") { saveAI() }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Spacer()
-                        if hasAIKey {
-                            Button("Remove", role: .destructive) {
-                                MealAIConfig.clear()
-                                key = ""
-                                aiSaved = false
-                                hasAIKey = false
-                                NotificationCenter.default.post(name: .logAIConfigChanged, object: nil)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("AI: meal logging")
-                } footer: {
-                    Text("Your key stays in this iPhone's Keychain and goes straight to the AI company when you estimate a meal. It's never sent to the log.")
-                }
-
-                Section {
-                    Picker("Day ends at", selection: Binding(get: { dayStartChoice ?? savedDayStart }, set: setDayStart)) {
-                        ForEach(0...6, id: \.self) { Text(DayStartLabel.text($0)).tag($0) }
-                    }
-                    if let dayStartError {
-                        Text(dayStartError).font(.footnote).foregroundStyle(LogColor.critInk)
-                    }
-                } header: {
-                    Text("Food day")
-                } footer: {
-                    Text(DayStartLabel.footer(dayStartChoice ?? savedDayStart))
-                }
-
                 Section("App & data") {
                     NavigationLink {
                         CustomizeSettingsView()
@@ -136,6 +88,56 @@ struct AccountSheet: View {
                     }
                 }
 
+                Section("Meal logging") {
+                    Picker("Log a meal with", selection: Binding(get: { store.mealLoggingMode }, set: setMealMode)) {
+                        if store.isOwner { Text("The Log bot").tag("bot") }
+                        Text("This app").tag("app")
+                        Text("MyFitnessPal").tag("mfp")
+                    }
+                    if let mealModeError {
+                        Text(mealModeError).font(.footnote).foregroundStyle(LogColor.critInk)
+                    }
+                    DisclosureGroup("Meal estimates") {
+                        Picker("Provider", selection: $provider) {
+                            ForEach(MealAIProvider.allCases) { Text($0.name).tag($0) }
+                        }
+                        TextField("Model (\(provider.defaultModel))", text: $model)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("API key (\(provider.keyHint))", text: $key)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        HStack {
+                            Button(aiSaved ? "Saved" : "Save key") { saveAI() }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                            Spacer()
+                            if hasAIKey {
+                                Button("Remove key", role: .destructive) {
+                                    MealAIConfig.clear()
+                                    key = ""
+                                    aiSaved = false
+                                    hasAIKey = false
+                                    NotificationCenter.default.post(name: .logAIConfigChanged, object: nil)
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        Text("This device stores your key in Keychain. For estimates, the app sends your key and description directly to the selected provider.")
+                            .font(.footnote).foregroundStyle(LogColor.ink2)
+                    }
+                    .accessibilityIdentifier("settings.mealEstimates")
+                }
+
+                Section {
+                    Picker("Day ends at", selection: Binding(get: { dayStartChoice ?? savedDayStart }, set: setDayStart)) {
+                        ForEach(0...6, id: \.self) { Text(DayStartLabel.text($0)).tag($0) }
+                    }
+                    if let dayStartError {
+                        Text(dayStartError).font(.footnote).foregroundStyle(LogColor.critInk)
+                    }
+                } header: {
+                    Text("Food day")
+                } footer: {
+                    Text(DayStartLabel.footer(dayStartChoice ?? savedDayStart))
+                }
+
                 Section {
                     Toggle(lockLabel, isOn: $faceID)
                         .tint(LogColor.accent)
@@ -148,7 +150,7 @@ struct AccountSheet: View {
                     Button(store.hasAccount ? "Sign out" : "Lock", role: .destructive) { confirmSignOut = true }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Signing out removes your log from this iPhone. It stays safe in your account.")
+                        Text("This removes the local copy of your log from this device. Your synced data stays in your account.")
                         Text(MLAppVersion.text)
                             .id("version")
                             .accessibilityIdentifier("settings.version")
@@ -172,8 +174,8 @@ struct AccountSheet: View {
             .onChange(of: model) { _, _ in aiSaved = false }
             .onChange(of: key) { _, _ in aiSaved = false }
             .sensoryFeedback(.success, trigger: aiSaved)
-            .confirmationDialog("Sign out of Log on this iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) {
+            .confirmationDialog(store.hasAccount ? "Sign out on this device?" : "Lock Log on this device?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button(store.hasAccount ? "Sign out" : "Lock", role: .destructive) {
                     dismiss()
                     Task { await store.signOut() }
                 }
@@ -319,7 +321,7 @@ public struct AppLockCover: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LogColor.bg.ignoresSafeArea())
         .task { await attempt() }
-        .confirmationDialog("Sign out of Log on this iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("Sign out on this device?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
                 Task {
                     AppLock.enabled = false
