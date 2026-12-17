@@ -223,6 +223,10 @@ struct MealEditSheet: View {
             withAnimation { message = MLMessage(ok: false, text: "Enter a food name.") }
             return
         }
+        guard MLNum.validFiber(fiber, max: 150) else {
+            message = MLMessage(ok: false, text: "Enter 0 to 150 g of fiber or leave it blank.")
+            return
+        }
         var payload: [String: Any] = [
             "id": id,
             "item": name,

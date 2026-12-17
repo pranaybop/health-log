@@ -164,9 +164,6 @@ struct TodayHabitsCard: View {
                              detailColor: h.strength >= GoalCoach.Habits.strengthGoal ? LogColor.goodInk : LogColor.ink2)
                     StatTile(label: "Water today", value: h.waterOz.map { "\(Fmt.num($0, 0)) oz" } ?? "—",
                              detail: h.waterOz == nil ? "not synced" : "from Health")
-                    StatTile(label: "Fiber today", value: h.fiberG.map { "\(Fmt.num($0, 0)) g" } ?? "—",
-                             detail: "of \(Fmt.num(GoalCoach.Habits.fiberGoal, 0)) g",
-                             detailColor: (h.fiberG ?? 0) >= GoalCoach.Habits.fiberGoal ? LogColor.goodInk : LogColor.ink2)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

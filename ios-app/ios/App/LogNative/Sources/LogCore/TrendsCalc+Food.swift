@@ -18,28 +18,43 @@ extension Analytics.Trends {
         public var rows: [String: DailyTotal]
         public var calories: FoodSeries?
         public var protein: FoodSeries?
+        public var fiber: FoodSeries?
+        public var intake: [String: FiberIntake]
     }
 
     public static func foodTrends(_ d: Dashboard, now: Date, calorieTarget: Double?, proteinTarget: Double?) -> FoodTrends {
         var byDay: [String: DailyTotal] = [:]
         for r in d.dailyTotals { byDay[r.date] = r }
-        let keys = LogTime.lastDays(30, now: now)
+        let end = LogTime.foodDayKey(now)
+        let keys = (0..<30).map { LogTime.shift(end, $0 - 29) }
+        let intake = FiberIntake.byDay(meals: d.meals, totals: byDay, keys: Set(keys))
+        for (key, fiber) in intake {
+            if byDay[key] == nil { byDay[key] = Analytics.totals(on: key, d) }
+            // Keep partial sums for the table, out of averages and target counts.
+            byDay[key]?.fiberG = fiber.completeGrams
+        }
         let logged = keys.filter { byDay[$0] != nil }
-        guard logged.count >= 3 else { return FoodTrends(logged: logged, rows: byDay, calories: nil, protein: nil) }
-        func series(_ field: KeyPath<DailyTotal, Double?>, protein: Bool, target: Double?, unit: String, title: String) -> FoodSeries {
+        func series(_ field: KeyPath<DailyTotal, Double?>, minimum: Bool, target: Double?, unit: String, title: String) -> FoodSeries {
             let days = keys.map { k in Column(key: k, value: byDay[k]?[keyPath: field]) }
             let vals = days.compactMap { $0.value }
             let avg = Analytics.mean(vals) ?? 0
-            var sub = "\(vals.count) logged days"
+            let daysLabel = vals.count == 1 ? "logged day" : "logged days"
+            var sub = "\(vals.count) \(daysLabel)"
             if let target {
-                let hit = vals.filter { protein ? $0 >= target : $0 <= target }.count
-                sub = "\(hit) of \(vals.count) logged days \(protein ? "at or above" : "at or under") target"
+                let hit = vals.filter { minimum ? $0 >= target : $0 <= target }.count
+                sub = "\(hit) of \(vals.count) \(daysLabel) \(minimum ? "at or above" : "at or under") target"
             }
             return FoodSeries(title: title, unit: unit, days: days, average: avg, target: target, readoutSub: sub)
         }
-        return FoodTrends(logged: logged, rows: byDay,
-                          calories: series(\.calories, protein: false, target: calorieTarget, unit: "kcal", title: "Calories"),
-                          protein: series(\.proteinG, protein: true, target: proteinTarget, unit: "g", title: "Protein"))
+        let enough = logged.count >= 3
+        let hasFiber = intake.values.contains { $0.completeGrams != nil }
+        return FoodTrends(
+            logged: logged, rows: byDay,
+            calories: enough ? series(\.calories, minimum: false, target: calorieTarget, unit: "kcal", title: "Calories") : nil,
+            protein: enough ? series(\.proteinG, minimum: true, target: proteinTarget, unit: "g", title: "Protein") : nil,
+            fiber: hasFiber ? series(\.fiberG, minimum: true, target: GoalCoach.Habits.fiberGoal, unit: "g", title: "Fiber") : nil,
+            intake: intake
+        )
     }
 
     public struct Maintenance: Hashable, Sendable {
