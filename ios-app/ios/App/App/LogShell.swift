@@ -95,6 +95,9 @@ final class ShellTabBarController: UITabBarController, UITabBarControllerDelegat
     @objc private func appWillEnterForeground() {
         Task { await store.refresh(syncHealth: true) }
         ReminderScheduler.shared.reschedule(store.dashboard)
+        if let d = store.dashboard, !store.isDemo {
+            HomeWidgets.publish(d, forceReload: true)
+        }
         // Face ID after a minute away (Account > Require Face ID).
         if AppLock.enabled, !store.isLocked, !store.isDemo, let left = leftAt, Date().timeIntervalSince(left) > 60 {
             presentAppLock()
