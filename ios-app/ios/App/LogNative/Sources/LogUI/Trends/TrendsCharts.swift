@@ -287,6 +287,7 @@ struct TrColumnChart: View {
     var sub: String
     var scrub: ((TrendsCalc.Column) -> TrScrub)? = nil
     var aria: String = "Columns"
+    var showZeroDots = false
     @State var selected: Date? = nil
 
     var scale: TrNiceScale {
@@ -334,11 +335,23 @@ struct TrColumnChart: View {
             TrReadout(main: live?.main ?? main, sub: live?.sub ?? sub, live: live != nil)
             Chart {
                 ForEach(columns) { c in
-                    BarMark(x: .value("Day", Self.date(c.key), unit: .day),
+                    let day = Self.date(c.key)
+                    let shade = picked == nil || picked?.key == c.key ? color : color.opacity(0.45)
+                    let detail = scrub?(c)
+                    // A zero-height bar keeps the day selectable even when its value is missing.
+                    BarMark(x: .value("Day", day, unit: .day),
                             y: .value("Value", max(0, c.value ?? 0)),
                             width: barWidth)
-                        .foregroundStyle(picked == nil || picked?.key == c.key ? color : color.opacity(0.45))
+                        .foregroundStyle(shade)
                         .cornerRadius(3)
+                        .accessibilityLabel(detail?.sub ?? TrendsCalc.short(c.key))
+                        .accessibilityValue(detail?.main ?? c.value.map(fmtY) ?? "Not logged")
+                    if showZeroDots, c.value == 0 {
+                        PointMark(x: .value("Day", day, unit: .day), y: .value("Value", 0.0))
+                            .foregroundStyle(shade)
+                            .symbolSize(24)
+                            .accessibilityHidden(true)
+                    }
                 }
                 if let target {
                     RuleMark(y: .value("Target", target))
