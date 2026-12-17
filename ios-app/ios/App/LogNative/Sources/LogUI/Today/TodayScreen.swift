@@ -17,7 +17,6 @@ public struct TodayScreen: View {
     @State private var checkinDay: CheckinDay?
     @State private var monthOpen = false
     @State private var showAccount = false
-    @State private var showAsk = false
     @State private var showSleep = false
     @State private var showWeighIn = false
     @State private var toast: ToastItem?
@@ -58,11 +57,6 @@ public struct TodayScreen: View {
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
         .task(id: store.dataTime) { await store.refreshOffice() }
         .sheet(isPresented: $showAccount) { AccountSheet().environment(store) }
-        .sheet(isPresented: $showAsk) {
-            if let dashboard = store.dashboard {
-                TodayAskSheet(dashboard: dashboard).environment(store)
-            }
-        }
         .sheet(item: $checkinDay) { day in checkinSheet(day) }
         .sheet(isPresented: $showSleep) { SleepDetailSheet().environment(store) }
         .sheet(isPresented: $showWeighIn) { QuickWeighInSheet().environment(store) }
@@ -167,48 +161,26 @@ public struct TodayScreen: View {
                 m: m,
                 readiness: readiness,
                 onTapCalories: { scrollTo("food") },
-                onTapReadiness: {
-                    if m.isToday { TrendsRouter.open("body", card: "readiness") }
-                    else { scrollTo(readiness == nil ? "body" : "readiness") }
-                },
-                onTapSleep: { if m.isToday { showSleep = true } else { scrollTo("sleep") } },
+                onTapReadiness: { TrendsRouter.open("body", card: "readiness") },
+                onTapSleep: { showSleep = true },
                 onTapDrug: { if m.isToday { TodayTabs.select(1) } else { scrollTo("meds") } }
             )
             .id("rings")
-
-            TodayDailySummary(m: m, readiness: readiness, updatedAt: store.dataTime) {
-                showAsk = true
-            }
-            .id("summary")
-
-            TodaySectionHeader("Weight")
-            TodayHero(m: m).id("hero")
-            if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
-                TodayMaintenanceCard(hold: hold).id("maintenance")
-            }
-
-            if let r = readiness {
-                TodaySectionHeader("Recovery & Readiness")
-                TodayReadiness(day: r, week: ReadinessCache.week(ending: m.key, in: m.d, now: m.now), isToday: m.isToday)
-                    .id("readiness")
-            } else {
-                // Readiness already lists these signals against your normal.
-                let checks = Analytics.offNormal(m.d, on: m.key)
-                if TodayOffNormal.shows(checks) {
-                    TodaySectionHeader("Recovery & Readiness")
-                    TodayOffNormal(checks: checks).id("offnormal")
-                }
-            }
-
-            if m.isToday {
-                TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
-            }
 
             TodaySectionHeader("Nutrition")
             TodayFoodCard(m: m, editing: $editTargets, message: $targetsMessage, save: { c, p in await saveTargets(c, p) })
                 .id("food")
             if m.isToday, let low = UnderEating.check(m.d, now: m.now) {
                 UnderEatingCard(low: low).id("undereating")
+            }
+
+            TodaySectionHeader("Weight")
+            TodayHero(m: m).id("hero")
+            if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
+                TodayMaintenanceCard(hold: hold).id("maintenance")
+            }
+            if m.isToday {
+                TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
             }
 
             if m.isToday {
@@ -245,9 +217,6 @@ public struct TodayScreen: View {
                     TodayRemindersPrompt().id("reminders")
                     TodaySectionHeader("Medication")
                     TodayMedSummary(m: m).id("meds")
-                    if let r = GoalCoach.switchReview(m.d, points: m.points, now: m.now) {
-                        TodaySwitchReview(r: r).id("switchReview")
-                    }
                 } else {
                     TodaySectionHeader("Medication")
                     Group {
@@ -258,12 +227,6 @@ public struct TodayScreen: View {
                         }
                     }.id("meds")
                 }
-            }
-
-            Group {
-                TodaySectionHeader("Health Monitor")
-                TodaySleepCard(m: m).id("sleep")
-                TodayBodyCard(m: m).id("body")
             }
         }
     }
@@ -423,6 +386,28 @@ public struct TodayScreen: View {
         guard let id = TodayDebug.scrollTo else { return }
         if !TodayDebug.flag("-uiTest") { try? await Task.sleep(nanoseconds: 800_000_000) }
         proxy.scrollTo(id, anchor: .top)
+    }
+}
+
+/// Readiness for the last 90 days, worked out once per payload rather than on every redraw.
+@MainActor
+enum ReadinessCache {
+    private static var stamp = ""
+    private static var byKey: [String: Readiness.Day] = [:]
+
+    private static func fill(_ d: Dashboard, now: Date) {
+        let today = LogTime.today(now)
+        let points = d.healthMetrics.reduce(0) { $0 + $1.value.count }
+        let s = "\(d.asOf ?? "")|\(d.dailyHealth.count)|\(d.workouts.count)|\(d.weights.count)|\(d.doses.count)|\(points)|\(today)"
+        guard s != stamp else { return }
+        stamp = s
+        byKey = [:]
+        for day in Readiness.history(d, now: LogTime.noon(today), days: 90) { byKey[day.key] = day }
+    }
+
+    static func day(_ key: String, in d: Dashboard, now: Date = Date()) -> Readiness.Day? {
+        fill(d, now: now)
+        return byKey[key]
     }
 }
 

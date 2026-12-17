@@ -190,7 +190,6 @@ struct TrFoodModel {
 struct TrMedsModel {
     var shotWeek: [TrendsCalc.WeekRow]?
     var appetite: TrendsCalc.Appetite?
-    var reta: TrendsCalc.RetaVsTirz?
     var recaps: [TrendsCalc.CycleRecap]
     var feel: TrendsCalc.FeelReport
     var wearOff: TrendsCalc.WearOff
@@ -199,7 +198,6 @@ struct TrMedsModel {
     init(_ d: Dashboard, now: Date) {
         shotWeek = TrendsCalc.shotWeek(d, now: now)
         appetite = TrendsCalc.appetite(d, now: now)
-        reta = TrendsCalc.retaVsTirz(d, now: now)
         recaps = TrendsCalc.cycleRecaps(d, now: now)
         feel = TrendsCalc.feelReport(d)
         wearOff = TrendsCalc.wearOff(d, now: now)
@@ -356,26 +354,5 @@ struct TrTrainingModel {
     init(_ d: Dashboard, now: Date) {
         steps = TrendsCalc.steps(d, now: now)
         workouts = d.workouts
-    }
-}
-
-// MARK: - More
-
-struct TrMoreModel {
-    var series: [String: [String: Double]]
-    var earn: [TrendsCalc.EarnCell]
-    var weekly: [[String]]
-    var today: String
-
-    init(_ d: Dashboard, now: Date) {
-        var s: [String: [String: Double]] = [:]
-        for m in TrendsCalc.catalog { s[m.id] = TrendsCalc.dailySeries(d, m.id) }
-        series = s
-        earn = TrendsCalc.earnDays(d, now: now)
-        weekly = d.weeklySummary.reversed().prefix(8).map { w in
-            [TrendsCalc.short(w.week), TrendsCalc.num(w.avgDailyCalories),
-             w.avgProteinG.map { "\(TrendsCalc.num($0)) g" } ?? "—", w.avgWeightLb.map { TrendsCalc.num($0, 1) } ?? "—"]
-        }
-        today = LogTime.today(now)
     }
 }

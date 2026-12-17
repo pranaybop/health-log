@@ -214,27 +214,3 @@ struct TodayRemindersPrompt: View {
         }
     }
 }
-
-// MARK: After a switch
-
-struct TodaySwitchReview: View {
-    let r: GoalCoach.SwitchReview
-
-    var body: some View {
-        LogCard("\(r.name), \(r.daysSince) days in") {
-            Text("Since the switch on \(LogTime.weekdayDate(r.switchedOn)), against the same span before.")
-                .font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
-            TodayProps(rows: [
-                ("Food noise (check-ins)", pair(r.noiseBefore, r.noiseAfter, digits: 1, unit: "")),
-                ("Side effects a week", pair(r.effectsBefore, r.effectsAfter, digits: 1, unit: "")),
-                ("Weight trend a week", pair(r.paceBefore, r.paceAfter, digits: 1, unit: " lb", signed: true)),
-            ])
-        }
-        .accessibilityIdentifier("today.switchReview")
-    }
-
-    private func pair(_ a: Double?, _ b: Double?, digits: Int, unit: String, signed: Bool = false) -> String {
-        func f(_ v: Double?) -> String { v.map { (signed ? Fmt.signed($0, digits) : Fmt.num($0, digits)) + unit } ?? "—" }
-        return "\(f(a)) → \(f(b))"
-    }
-}
