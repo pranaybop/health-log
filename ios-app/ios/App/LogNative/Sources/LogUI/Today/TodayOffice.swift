@@ -1,16 +1,23 @@
 import SwiftUI
 import LogCore
 
-/// Time at the office, at home and at the gym (office-report), read-only, Central time. The
-/// office counts against 6 hours for each office day; home and the gym have no target. Shown only to the owner, once the
-/// report has loaded.
+/// Read-only, Central time. Show loading and recovery in the same spot as the report.
 struct TodayOfficeCard: View {
-    let report: OfficeReport
+    @Environment(LogStore.self) private var store
     let now: Date
 
     var body: some View {
-        if LogPreferences.shared.showTodayOffice {
-            LogCard("Office, home and gym") {
+        LogCard("Office, home and gym") {
+            if let error = store.officeError {
+                Text(error).foregroundStyle(LogColor.ink2)
+                Button("Retry visit report") {
+                    Task { await store.refreshOffice() }
+                }
+                .frame(minHeight: 44)
+            } else if store.office == nil {
+                ProgressView("Loading visit times…")
+            }
+            if let report = store.office {
                 PlaceSection(place: .office, visits: report.visits, now: now)
                     .id("place-office")
                 Rectangle().fill(LogColor.hairline).frame(height: 1)
@@ -21,7 +28,10 @@ struct TodayOfficeCard: View {
                     .id("place-gym")
                 TodayCaption("Office target: 6 h each day you go in, so a week's target is 6 h × your office days. Home and the gym have no target. Central time; a visit past midnight is split between the two days.")
             }
-            .accessibilityIdentifier("today.office")
+        }
+        .accessibilityIdentifier("today.office")
+        .task(id: store.refreshRevision) {
+            if !store.isRefreshing { await store.refreshOffice() }
         }
     }
 }

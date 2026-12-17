@@ -36,6 +36,29 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.textFields["weigh.weight"].waitForExistence(timeout: 8))
     }
 
+    func testVisitCardCanBeOpenedWhenEnabled() {
+        let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00", "-log.prefs.showTodayOffice", "NO"])
+        waitHittable(app.buttons["Account"]).tap()
+        reveal(app.buttons["settings.link.customize"], in: app).tap()
+        let toggle = reveal(app.switches["settings.today.office"], in: app)
+        let link = app.buttons["settings.link.visits"]
+        XCTAssertFalse(turnedOn(toggle))
+        reveal(link, in: app).tap()
+        XCTAssertTrue(app.navigationBars["Visit times"].waitForExistence(timeout: 8))
+        let heading = app.staticTexts.matching(NSPredicate(format: "label == %@", "Office, home and gym")).firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        app.navigationBars["Visit times"].buttons.firstMatch.tap()
+        reveal(toggle, in: app).tap()
+        XCTAssertTrue(turnedOn(toggle))
+        waitHittable(app.navigationBars["Layout & sensors"].buttons.firstMatch).tap()
+        waitHittable(app.buttons["Done"]).tap()
+        _ = reveal(heading, in: app)
+        waitHittable(app.buttons["Account"]).tap()
+        reveal(app.buttons["settings.link.customize"], in: app).tap()
+        reveal(toggle, in: app).tap()
+        XCTAssertFalse(turnedOn(toggle))
+    }
+
     func testHealthSyncPanelStaysOffOnDemoData() {
         let app = launch("log")
         waitHittable(app.buttons["Account"]).tap()

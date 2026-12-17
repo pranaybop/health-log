@@ -81,7 +81,6 @@ public struct TodayScreen: View {
         }
         #endif
         .overlay(alignment: .top) { toastView.padding(.top, 52) }
-        .task(id: store.dataTime) { await store.refreshOffice() }
         .sheet(isPresented: $showAccount) {
             AccountSheet()
                 .environment(store)
@@ -263,6 +262,26 @@ public struct TodayScreen: View {
         }
     }
 
+    @ViewBuilder private func optionalCards(_ m: TodayModel) -> some View {
+        if m.isToday {
+            let showOffice = LogPreferences.shared.showTodayOffice
+            let showHabits = LogPreferences.shared.showTodayHabits
+            let showWhoop = TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key)
+            if showOffice || showHabits || showWhoop {
+                TodaySectionHeader("Office & Habits")
+                if showOffice {
+                    TodayOfficeCard(now: m.now).id("office")
+                }
+                if showHabits {
+                    TodayHabitsCard(m: m).id("habits")
+                }
+                if showWhoop {
+                    TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
+                }
+            }
+        }
+    }
+
     private func dayBody(_ m: TodayModel, scrollTo: @escaping (String) -> Void) -> some View {
         let readiness = ReadinessCache.day(m.key, in: m.d, now: m.now)
         return VStack(alignment: .leading, spacing: LogMetric.stack) {
@@ -325,23 +344,7 @@ public struct TodayScreen: View {
                     UnderEatingCard(low: low).id("undereating")
                 }
 
-                if m.isToday {
-                    let showHabits = LogPreferences.shared.showTodayHabits
-                    let showWhoop = TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key)
-                    let showOffice = LogPreferences.shared.showTodayOffice && store.office != nil
-                    if showHabits || showWhoop || showOffice {
-                        TodaySectionHeader("Office & Habits")
-                        if showHabits {
-                            TodayHabitsCard(m: m).id("habits")
-                        }
-                        if showWhoop {
-                            TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
-                        }
-                        if showOffice, let office = store.office {
-                            TodayOfficeCard(report: office, now: m.now).id("office")
-                        }
-                    }
-                }
+                optionalCards(m)
             } trailing: {
                 TodayHero(m: m).id("hero")
                 if m.isToday, let hold = GoalCoach.maintenance(m.d, points: m.points) {
@@ -393,23 +396,7 @@ public struct TodayScreen: View {
                 TodayPhotoPrompt(d: m.d, now: m.now).id("photo")
             }
 
-            if m.isToday {
-                let showHabits = LogPreferences.shared.showTodayHabits
-                let showWhoop = TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key)
-                let showOffice = LogPreferences.shared.showTodayOffice && store.office != nil
-                if showHabits || showWhoop || showOffice {
-                    TodaySectionHeader("Office & Habits")
-                    if showHabits {
-                        TodayHabitsCard(m: m).id("habits")
-                    }
-                    if showWhoop {
-                        TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
-                    }
-                    if showOffice, let office = store.office {
-                        TodayOfficeCard(report: office, now: m.now).id("office")
-                    }
-                }
-            }
+            optionalCards(m)
 
             Group {
                 if m.isToday {
