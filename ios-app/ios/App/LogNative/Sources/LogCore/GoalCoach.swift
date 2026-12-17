@@ -107,7 +107,8 @@ public enum GoalCoach {
             return k >= monday && k <= today
         }.count
         let water = Analytics.metric(d, "water_oz").first { $0.key == today }?.value
-        let fiber = Analytics.totals(on: today, d)?.fiberG
+        let key = LogTime.foodDayKey(now)
+        let fiber = FiberIntake(items: Analytics.meals(on: key, d).map(\.fiberG), totals: Analytics.totals(on: key, d)).grams
         return Habits(strength: strength, waterOz: water, fiberG: fiber)
     }
 }
