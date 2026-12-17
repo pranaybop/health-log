@@ -120,7 +120,9 @@ struct MLWeighInCard: View {
 }
 
 struct MLDoseForm: View {
-    @Binding var open: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDiscard = false
+    @State private var recorded = false
     @Environment(LogStore.self) private var store
     // nil means "the default from the data", so defaults follow a refresh and come back after a save.
     @State private var compound: String?
@@ -218,9 +220,12 @@ struct MLDoseForm: View {
         if let u = MLStrength.units(mg: text, concentration: concentrationMgPerMl) { unitsText = u }
     }
 
+    private var hasChanges: Bool {
+        compound != nil || mgText != nil || unitsText != nil || site != nil || skipped || !notes.isEmpty || timeEdited
+    }
+
     var body: some View {
-        let hint = siteValue.isEmpty ? "Pick the site you used" : "Suggested site: \(MLFmt.site(siteValue))"
-        MLFold("Log a dose", hint: hint, icon: "syringe", open: $open) {
+        ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 MLField("Compound") {
                     MLCompoundPicker(options: compoundOptions, selection: Binding(get: { compoundValue }, set: { compound = $0; mgText = nil; unitsText = nil; site = nil }))
@@ -230,7 +235,7 @@ struct MLDoseForm: View {
                     MLInput(label: "Units (optional)", text: Binding(get: { unitsValue }, set: { unitsText = $0; fillMg(fromUnits: $0) }), keyboard: .decimalPad)
                 }
                 if let strengthNote { Caption(strengthNote) }
-                MLField("Injection site") {
+                MLField(site == nil && !siteValue.isEmpty ? "Injection site (suggested)" : "Injection site") {
                     MLChips(options: siteOptions.map { MLOption(value: $0, label: MLFmt.site($0)) },
                             value: Binding(get: { siteValue }, set: { site = $0 }), grid: true)
                 }
@@ -240,8 +245,33 @@ struct MLDoseForm: View {
                 }
                 .tint(LogColor.accent)
                 MLInput(label: "Notes", text: $notes)
-                MLSaveButton(title: "Save dose", busy: busy, action: save)
+            }
+            .padding(LogMetric.gutter)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
                 MLMessageView(message: message)
+                MLSaveButton(title: skipped ? "Save as skipped" : "Save dose", busy: busy,
+                             identifier: "dose.save", action: save)
+                    .disabled(recorded && !hasChanges)
+            }
+            .padding(.horizontal, LogMetric.gutter)
+            .padding(.vertical, 10)
+            .background(LogColor.bg)
+        }
+        .disabled(busy)
+        .interactiveDismissDisabled(busy || hasChanges)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(recorded && !hasChanges ? "Done" : "Cancel") {
+                    if hasChanges { confirmDiscard = true } else { dismiss() }
+                }
+                .disabled(busy)
+                .confirmationDialog("Discard this dose entry?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard entry", role: .destructive) { dismiss() }
+                    Button("Keep editing", role: .cancel) {}
+                }
             }
         }
         .modifier(MLAutoClear(message: $message))
@@ -269,7 +299,7 @@ struct MLDoseForm: View {
     }
 
     private func save() {
-        guard !busy else { return }
+        guard !busy, !recorded || hasChanges else { return }
         let comp = compoundValue
         let dose = MLNum.text(mgValue)
         let u = MLNum.text(unitsValue)
@@ -296,6 +326,7 @@ struct MLDoseForm: View {
             busy = false
             withAnimation { message = m }
             if m.ok {
+                recorded = true
                 compound = nil; mgText = nil; unitsText = nil; site = nil
                 skipped = false; notes = ""; timeEdited = false
             }
@@ -333,7 +364,7 @@ struct MLSideEffectForm: View {
                 }
                 MLHairline()
                 MLInput(label: "Effect (manual)", text: $effect, placeholder: "Headache, nausea…", maxLength: 80)
-                MLScale(label: "Severity", value: $severity)
+                MLScale(label: "Severity", value: $severity, savedValue: 5, low: "Mild", high: "Severe")
                 MLInput(label: "Notes", text: $notes)
                 MLSaveButton(title: saveButtonTitle, busy: busy, action: save)
                 MLMessageView(message: message)

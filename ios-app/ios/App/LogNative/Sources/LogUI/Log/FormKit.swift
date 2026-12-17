@@ -223,11 +223,13 @@ struct MLCompoundPicker: View {
             Picker("Compound", selection: $selection) {
                 ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
         } else {
             Picker("Compound", selection: $selection) {
                 ForEach(options, id: \.self) { o in Text(o.label).tag(o.value) }
             }
+            .labelsHidden()
             .pickerStyle(.menu)
             .tint(LogColor.link)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,51 +282,88 @@ struct MLChips: View {
 struct MLScale: View {
     let label: String
     @Binding var value: Int?
+    var savedValue: Int? = nil
+    var low = "Low"
+    var high = "High"
+    var expanded: Binding<String?>? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(label).font(.subheadline).foregroundStyle(LogColor.ink2).accessibilityHidden(true)
-                Spacer()
-                Text(value.map { String($0) } ?? "—")
-                    .font(.logNumber(17))
-                    .foregroundStyle(value == nil ? LogColor.ink2 : LogColor.ink)
-                    .accessibilityHidden(true)
-            }
-            HStack(spacing: 3) {
-                ForEach(1...10, id: \.self) { n in
-                    let on = value == n
+        VStack(alignment: .leading, spacing: 8) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                if let expanded {
                     Button {
-                        pick(n)
+                        expanded.wrappedValue = expanded.wrappedValue == label ? nil : label
                     } label: {
-                        Text("\(n)")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .foregroundStyle(on ? Color.white : LogColor.ink)
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .background(on ? LogColor.accent : LogColor.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(on ? Color.clear : LogColor.cardBorder.opacity(0.45), lineWidth: 0.75)
-                            )
+                        HStack(spacing: 8) {
+                            Image(systemName: expanded.wrappedValue == label ? "chevron.down" : "chevron.right")
+                                .font(.caption.bold()).foregroundStyle(LogColor.link)
+                            Text(label).font(.body.weight(.medium)).foregroundStyle(LogColor.ink)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(label)
+                    .accessibilityValue(value.map { "\($0) of 10" } ?? "Not set")
+                    .accessibilityHint(expanded.wrappedValue == label ? "Hide choices" : "Show choices")
+                } else {
+                    Text(label).font(.body.weight(.medium)).foregroundStyle(LogColor.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if value != savedValue {
+                    Button {
+                        value = savedValue
+                    } label: {
+                        Text(savedValue == nil ? "Clear" : "Reset")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(LogColor.link)
+                            .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(n) out of 10")
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityLabel(savedValue.map { "Reset \(label) to \($0)" } ?? "Clear \(label)")
                 }
+                Text(value.map { "\($0) of 10" } ?? "Not set")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(value == nil ? LogColor.ink2 : LogColor.ink)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(label)
-            .accessibilityValue(value.map { "\($0) out of 10" } ?? "Not set")
-        }
-    }
+            .frame(minHeight: 44)
 
-    private func pick(_ n: Int) {
-        guard value != n else { return }
-        value = n
-        UISelectionFeedbackGenerator().selectionChanged()
+            if expanded == nil || expanded?.wrappedValue == label {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                         count: typeSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
+                    ForEach(1...10, id: \.self) { n in
+                        let on = value == n
+                        Button {
+                            value = n
+                        } label: {
+                            Text("\(n)")
+                                .font(.body.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(on ? Color.white : LogColor.ink)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(on ? LogColor.accent : LogColor.surface2, in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(label), \(n) of 10" + (n == 1 ? ", \(low)" : n == 10 ? ", \(high)" : ""))
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: value)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("1  \(low)")
+                    Spacer()
+                    Text("10  \(high)")
+                }
+                .font(.footnote)
+                .foregroundStyle(LogColor.ink2)
+                .accessibilityHidden(true)
+            }
+        }
     }
 }
 
