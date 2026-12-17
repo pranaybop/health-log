@@ -63,6 +63,32 @@ public struct CalorieBreakdown: Hashable, Sendable {
         }
     }
 
+    public struct MealGroup: Identifiable, Sendable {
+        public let id: String
+        public let label: String
+        public let foods: [Meal]
+
+        /// A missing entry is different from an explicit zero.
+        public func subtotal(_ field: KeyPath<Meal, Double?>) -> (value: Double?, partial: Bool) {
+            let known = foods.compactMap { $0[keyPath: field] }
+            return (known.isEmpty ? nil : known.reduce(0, +), !known.isEmpty && known.count < foods.count)
+        }
+    }
+
+    public static func mealGroups(_ meals: [Meal]) -> [MealGroup] {
+        let groups = Dictionary(grouping: meals, by: slot)
+        return groups.map { MealGroup(id: $0.key, label: label($0.key), foods: $0.value) }.sorted { a, b in
+            let ia = order.firstIndex(of: a.id) ?? order.count
+            let ib = order.firstIndex(of: b.id) ?? order.count
+            return ia == ib ? a.id < b.id : ia < ib
+        }
+    }
+
+    /// Compare the portions actually eaten. Keep ties in diary order and unknowns last.
+    public static func mostProtein(_ meals: [Meal]) -> [Meal] {
+        meals.sorted { ($0.proteinG ?? -.infinity) > ($1.proteinG ?? -.infinity) }
+    }
+
     /// One day: macros from the day's totals (or the meals, if there are no totals).
     public static func make(meals: [Meal], totals: DailyTotal?) -> CalorieBreakdown? {
         func sum(_ k: KeyPath<Meal, Double?>) -> Double? {
@@ -114,25 +140,14 @@ public struct CalorieBreakdown: Hashable, Sendable {
             macros.append(Macro(id: "other", label: "Not broken down", grams: nil, kcal: rest, share: rest / total))
         }
 
-        var bySlot: [String: (kcal: Double, protein: Double, count: Int)] = [:]
-        for m in meals {
-            let s = slot(m)
-            var e = bySlot[s] ?? (0, 0, 0)
-            e.kcal += m.calories ?? 0
-            e.protein += m.proteinG ?? 0
-            e.count += 1
-            bySlot[s] = e
-        }
-        let mealTotal = bySlot.values.reduce(0) { $0 + $1.kcal }
+        let mealTotal = meals.reduce(0) { $0 + ($1.calories ?? 0) }
         let dayCount = Double(max(1, days))
-        let slots = bySlot.keys.sorted { a, b in
-            let ia = order.firstIndex(of: a) ?? order.count, ib = order.firstIndex(of: b) ?? order.count
-            return ia == ib ? a < b : ia < ib
-        }
-        let parts = slots.compactMap { s -> MealPart? in
-            guard let e = bySlot[s], e.kcal > 0 || e.count > 0 else { return nil }
-            return MealPart(id: s, label: label(s), kcal: e.kcal / dayCount, share: mealTotal > 0 ? e.kcal / mealTotal : 0,
-                            protein: e.protein / dayCount, count: e.count)
+        let parts = mealGroups(meals).map { group in
+            let kcal = group.subtotal(\.calories).value ?? 0
+            let protein = group.subtotal(\.proteinG).value ?? 0
+            return MealPart(id: group.id, label: group.label, kcal: kcal / dayCount,
+                            share: mealTotal > 0 ? kcal / mealTotal : 0,
+                            protein: protein / dayCount, count: group.foods.count)
         }
         let density = (protein != nil && total > 0) ? (protein ?? 0) / total * 100 : nil
         return CalorieBreakdown(calories: total, macros: macros, meals: parts, fiber: fiber, proteinPer100: density, days: days)
@@ -142,5 +157,14 @@ public struct CalorieBreakdown: Hashable, Sendable {
     public static func targetDensity(protein: Double?, calories: Double?) -> Double? {
         guard let protein, let calories, calories > 0 else { return nil }
         return protein / calories * 100
+    }
+}
+
+public extension Meal {
+    /// Grams of protein per 100 kcal, independent of the portion size.
+    var proteinPer100: Double? {
+        guard let proteinG, proteinG >= 0, let calories, calories > 0 else { return nil }
+        let density = proteinG / calories * 100
+        return density.isFinite ? density : nil
     }
 }

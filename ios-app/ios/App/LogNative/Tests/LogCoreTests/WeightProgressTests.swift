@@ -300,6 +300,46 @@ final class CalorieBreakdownTests: XCTestCase {
         return try! dec.decode(T.self, from: Data(json.utf8))
     }
 
+    func testMealGroupsIncludeEveryPortionAndMatchTheBreakdown() throws {
+        let foods: [Meal] = decode(#"""
+        [{"meal_type":" Dinner ","calories":200,"protein_g":12},
+         {"meal_type":"Supper","calories":100},
+         {"meal_type":"snacks","calories":0,"protein_g":0},
+         {"meal_type":"Lunch","protein_g":10},
+         {"eaten_at":"2026-11-24T08:30:00-06:00","calories":130},
+         {"meal_type":"dessert","calories":0,"protein_g":0},
+         {"meal_type":"Brunch"}]
+        """#)
+        let groups = CalorieBreakdown.mealGroups(foods)
+        XCTAssertEqual(groups.map(\.label), ["Breakfast", "Lunch", "Dinner", "Snacks", "Brunch"])
+        XCTAssertEqual(groups.map(\.foods.count), [1, 1, 2, 2, 1])
+        let breakdown = try XCTUnwrap(CalorieBreakdown.make(meals: foods, totals: nil))
+        XCTAssertEqual(groups.map(\.id), breakdown.meals.map(\.id))
+        let dinner = try XCTUnwrap(groups.first { $0.id == "dinner" })
+        XCTAssertEqual(dinner.subtotal(\.calories).value, 300)
+        XCTAssertFalse(dinner.subtotal(\.calories).partial)
+        XCTAssertEqual(dinner.subtotal(\.proteinG).value, 12)
+        XCTAssertTrue(dinner.subtotal(\.proteinG).partial)
+        XCTAssertNil(groups.first?.subtotal(\.proteinG).value)
+        XCTAssertEqual(groups.first(where: { $0.id == "snack" })?.subtotal(\.proteinG).value, 0)
+        XCTAssertTrue(CalorieBreakdown.mealGroups([]).isEmpty)
+    }
+
+    func testProteinSortRanksPortionsRegardlessOfDensityAndKeepsTies() {
+        let foods: [Meal] = decode(#"""
+        [{"id":1,"meal_type":"lunch","calories":40},
+         {"id":2,"meal_type":"snack","calories":100,"protein_g":15},
+         {"id":3,"meal_type":"dinner","calories":600,"protein_g":30},
+         {"id":4,"meal_type":"lunch","calories":300,"protein_g":15},
+         {"id":5,"meal_type":"snack","calories":0,"protein_g":0},
+         {"id":6,"meal_type":"snack","protein_g":2}]
+        """#)
+        let sorted = CalorieBreakdown.mostProtein(foods)
+        XCTAssertEqual(sorted.compactMap(\.id), ["3", "2", "4", "6", "5", "1"])
+        XCTAssertEqual(sorted.map(\.proteinPer100), [5, 15, 5, nil, nil, nil])
+        XCTAssertEqual(foods.compactMap(\.id), ["1", "2", "3", "4", "5", "6"])
+    }
+
     func testMacroSplitAndMeals() throws {
         let totals: DailyTotal = decode(#"{"date":"2026-11-24","calories":2000,"protein_g":150,"carbs_g":200,"fat_g":60,"fiber_g":25}"#)
         let meals: [Meal] = decode(#"""
