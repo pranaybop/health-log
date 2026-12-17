@@ -8,7 +8,7 @@ public struct TrendsScreen: View {
     @ObservedObject private var hotReload = HotReload.shared
     #endif
     @Environment(LogStore.self) var store
-    @AppStorage("log.trendsSection") var savedSection: String = "summary"
+    @AppStorage("log.trendsSection") var savedSection: String = "weight"
     @State var picked: String? = nil
     @State var cache = TrendsCache()
     @State var didDebugScroll = false
@@ -18,23 +18,16 @@ public struct TrendsScreen: View {
     public init() {}
 
     var active: String {
-        let s = picked ?? store.demoSection ?? savedSection
-        return TrSection.all.contains { $0.id == s } ? s : "summary"
+        TrSection.normalize(picked ?? store.demoSection ?? savedSection)
     }
 
     public var body: some View {
         ScrollViewReader { proxy in
             ScreenScaffold("Trends") {
-                Group {
-                    if LogPreferences.shared.focusedTrends {
-                        TrFocusedSectionPicker(active: active) { id in select(id, proxy: proxy) }
-                    } else {
-                        TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
-                    }
-                }
-                .id("trends-top")
+                TrSectionPicker(active: active) { id in select(id, proxy: proxy) }
+                    .id("trends-top")
                 if let d = store.dashboard {
-                    if active == "summary", !d.hasTrendRecords {
+                    if active == "weight", !d.hasTrendRecords {
                         ContentUnavailableView("No trends yet", systemImage: "chart.xyaxis.line",
                                                description: Text("Log a meal or weigh-in, or sync Apple Health, to start seeing trends."))
                     } else {
@@ -51,22 +44,6 @@ public struct TrendsScreen: View {
                     }
                 } else {
                     ProgressView("Loading trends…").frame(maxWidth: .infinity).padding()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        ForEach(TrSection.all) { section in
-                            Button { select(section.id, proxy: proxy) } label: {
-                                if section.id == active { Label(section.label, systemImage: "checkmark") }
-                                else { Text(section.label) }
-                            }
-                        }
-                    } label: {
-                        Label("All sections", systemImage: "list.bullet")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    .accessibilityIdentifier("trends.allSections")
                 }
             }
             .task(id: store.dataTime) { await debugScroll(proxy) }
@@ -107,36 +84,37 @@ public struct TrendsScreen: View {
         let t = TrendsCalc.targets(d)
         let targets = TrTargets(calories: t.calories, protein: t.protein)
         let open: (String) -> Void = { id in
-            picked = id
-            savedSection = id
+            if id == "meds" {
+                TodayTabs.select(1)
+            } else {
+                let normalized = TrSection.normalize(id)
+                picked = normalized
+                savedSection = normalized
+            }
         }
         switch active {
-        case "biology":
-            TrBiologySectionView(dashboard: d, now: now)
         case "labs":
             TrLabsSectionView()
-        case "weight":
-            TrWeightSectionView(m: cache.get("weight", stamp: stamp) {
-                TrWeightSection(weight: TrWeightModel(d, now: now), stall: TrendsCalc.stallCheck(d, now: now), body: TrendsCalc.bodyComp(d))
-            }, photos: d.progressPhotos)
         case "food":
             TrFoodSectionView(m: cache.get("food", stamp: stamp) { TrFoodModel(d, now: now) })
-        case "meds":
-            TrMedsSectionView(m: cache.get("meds", stamp: stamp) { TrMedsModel(d, now: now) })
         case "body":
             TrBodySectionView(m: cache.get("body", stamp: stamp) { TrBodyModel(d, now: now) }, canSync: !store.isDemo)
         case "training":
             TrTrainingSectionView(m: cache.get("training", stamp: stamp) { TrTrainingModel(d, now: now) })
-        case "ask":
-            AskSectionView(dashboard: d)
-        case "more":
-            TrMoreSectionView(m: cache.get("more", stamp: stamp) { TrMoreModel(d, now: now) }, dashboard: d, targets: targets)
         default:
             TrForecastCard(prediction: d.mlPrediction)
-            TrSummarySectionView(m: cache.get("summary", stamp: stamp) {
-                TrSummaryModel(tiles: TrendsCalc.summary(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein),
-                               weight: TrWeightModel(d, now: now))
-            }, open: open)
+            TrWeightSectionView(
+                m: cache.get("weight", stamp: stamp) {
+                    TrWeightSection(
+                        tiles: TrendsCalc.summary(d, now: now, calorieTarget: targets.calories, proteinTarget: targets.protein),
+                        weight: TrWeightModel(d, now: now),
+                        stall: TrendsCalc.stallCheck(d, now: now),
+                        body: TrendsCalc.bodyComp(d)
+                    )
+                },
+                photos: d.progressPhotos,
+                open: open
+            )
         }
     }
 
@@ -206,8 +184,13 @@ enum TrendsRouter {
 
     @MainActor
     static func open(_ section: String, card: String? = nil) {
-        UserDefaults.standard.set(section, forKey: "log.trendsSection")
-        pending = Target(section: section, card: card)
+        if section == "meds" {
+            TodayTabs.select(1)
+            return
+        }
+        let target = TrSection.normalize(section)
+        UserDefaults.standard.set(target, forKey: "log.trendsSection")
+        pending = Target(section: target, card: card)
         TodayTabs.select(2)
         NotificationCenter.default.post(name: opened, object: nil)
     }
@@ -224,7 +207,7 @@ public enum DeepLink {
         guard handles(url) else { return }
         switch url.host?.lowercased() {
         case "trends":
-            let section = url.pathComponents.dropFirst().first ?? "summary"
+            let section = url.pathComponents.dropFirst().first ?? "weight"
             TrendsRouter.open(section, card: section == "body" ? "readiness" : nil)
         case "meds":
             TodayTabs.select(1)

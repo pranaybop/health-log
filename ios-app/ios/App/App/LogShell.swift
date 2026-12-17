@@ -7,17 +7,16 @@ import LogHealth
 import LogWhoop
 
 enum LogTab: Int, CaseIterable {
-    case today, meds, trends, log, sleep
+    case today, meds, trends, log
 
-    var id: String { ["today", "meds", "trends", "log", "sleep"][rawValue] }
-    var title: String { ["Today", "Meds", "Trends", "Log", "Sleep"][rawValue] }
+    var id: String { ["today", "meds", "trends", "log"][rawValue] }
+    var title: String { ["Today", "Meds", "Trends", "Log"][rawValue] }
     var symbol: String {
         switch self {
         case .today: return "calendar"
         case .meds: return "syringe"
         case .trends: return "chart.xyaxis.line"
         case .log: return "plus.circle"
-        case .sleep: return "bed.double.fill"
         }
     }
 }

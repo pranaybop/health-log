@@ -641,47 +641,6 @@ struct MLMeasurementForm: View {
     }
 }
 
-struct MLVialForm: View {
-    @Binding var open: Bool
-    @Environment(LogStore.self) private var store
-    @State private var adding: VialAddRequest?
-
-    var body: some View {
-        MLFold("Add vials", hint: "Stock or in-use, one or many", icon: "cross.vial", open: $open) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Add a batch of sealed vials (10 at a time or more), or a vial you’re already using.")
-                    .font(.subheadline)
-                    .foregroundStyle(LogColor.ink2)
-                HStack(spacing: 10) {
-                    Button {
-                        adding = VialAddRequest(mode: .stock)
-                    } label: {
-                        Label("Sealed stock", systemImage: "shippingbox")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("log.vials.stock")
-                    Button {
-                        adding = VialAddRequest(mode: .live)
-                    } label: {
-                        Label("In use", systemImage: "drop.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("log.vials.live")
-                }
-            }
-        }
-        .sheet(item: $adding) { VialEditSheet(vial: nil, request: $0).environment(store) }
-    }
-}
-
 struct MLReconForm: View {
     @Binding var open: Bool
     @Environment(LogStore.self) private var store
