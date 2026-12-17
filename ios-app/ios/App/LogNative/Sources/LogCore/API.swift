@@ -72,8 +72,8 @@ public enum LogAPI {
         catch { throw LogError.decoding(String(describing: error)) }
     }
 
-    /// The owner's office visits (read-only). Anyone else gets 401/403, which the store treats as
-    /// "no office card". 403 is non-retryable (never calls `forceRefresh()`).
+    /// The owner's office visits (read-only). Other accounts get 401/403.
+    /// 403 is non-retryable (never calls `forceRefresh()`).
     public static func fetchOfficeReport(_ credential: LogCredential) async throws -> OfficeReport {
         let data = try await withRetry(credential) { cred in
             var req = URLRequest(url: officeURL)
