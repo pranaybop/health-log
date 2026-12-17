@@ -123,17 +123,10 @@ public struct MedsScreen: View {
         }
         .sheet(isPresented: $showLogDose) {
             NavigationStack {
-                ScrollView {
-                    MLDoseForm(open: .constant(true))
-                        .padding(LogMetric.gutter)
-                }
-                .scrollDismissesKeyboard(.interactively)
+                MLDoseForm()
                 .background(LogColor.bg.ignoresSafeArea())
                 .navigationTitle("Log a dose")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { showLogDose = false } }
-                }
                 .modifier(MLKeyboardDoneOverlay())
             }
             .environment(store)
@@ -298,15 +291,9 @@ public struct MacMedsWorkspaceScreen: View {
         }
         .sheet(isPresented: $showLogDose) {
             NavigationStack {
-                ScrollView {
-                    MLDoseForm(open: .constant(true))
-                        .padding(LogMetric.gutter)
-                }
+                MLDoseForm()
                 .background(LogColor.bg.ignoresSafeArea())
                 .navigationTitle("Log a dose")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { showLogDose = false } }
-                }
             }
             .environment(store)
             .macSheetSize(width: 500, height: 560)
