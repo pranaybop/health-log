@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import CoreTransferable
 import UniformTypeIdentifiers
 import LogCore
@@ -98,6 +102,7 @@ struct TrExportCard: View {
     /// The system print sheet for an HTML page (it can also save a PDF).
     @MainActor
     static func printHTML(_ html: String, job: String) {
+        #if canImport(UIKit)
         let info = UIPrintInfo(dictionary: nil)
         info.outputType = .general
         info.jobName = job
@@ -105,5 +110,11 @@ struct TrExportCard: View {
         controller.printInfo = info
         controller.printFormatter = UIMarkupTextPrintFormatter(markupText: html)
         controller.present(animated: true, completionHandler: nil)
+        #elseif canImport(AppKit)
+        let safeName = job.replacingOccurrences(of: " ", with: "-").lowercased()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName).html")
+        try? Data(html.utf8).write(to: url, options: .atomic)
+        NSWorkspace.shared.open(url)
+        #endif
     }
 }

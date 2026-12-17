@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 
 /// Keeps today's WHOOP summary in a protected file (Application Support/log/whoop-summary.json)
@@ -103,3 +104,4 @@ final class WhoopSummaryWriteThrottle {
         pending = nil
     }
 }
+#endif

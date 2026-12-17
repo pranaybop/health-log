@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import PDFKit
 import LogCore
 
@@ -88,6 +92,7 @@ struct LabSourceViewerSheet: View {
                 LabPDFKitView(url: fileURL, targetPage: reading.pageNumber ?? 1)
                     .ignoresSafeArea(edges: .bottom)
             case .image:
+                #if canImport(UIKit)
                 if let uiImage = UIImage(contentsOfFile: fileURL.path) {
                     ScrollView([.horizontal, .vertical]) {
                         Image(uiImage: uiImage)
@@ -98,6 +103,18 @@ struct LabSourceViewerSheet: View {
                 } else {
                     missingSourceView
                 }
+                #elseif canImport(AppKit)
+                if let nsImage = NSImage(contentsOfFile: fileURL.path) {
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(nsImage: nsImage)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(LogMetric.gutter)
+                    }
+                } else {
+                    missingSourceView
+                }
+                #endif
             case .manual:
                 manualSourceView
             }
@@ -125,6 +142,7 @@ struct LabSourceViewerSheet: View {
     }
 }
 
+#if canImport(UIKit)
 private struct LabPDFKitView: UIViewRepresentable {
     let url: URL
     let targetPage: Int
@@ -147,3 +165,27 @@ private struct LabPDFKitView: UIViewRepresentable {
 
     func updateUIView(_ uiView: PDFView, context: Context) {}
 }
+#elseif canImport(AppKit)
+private struct LabPDFKitView: NSViewRepresentable {
+    let url: URL
+    let targetPage: Int
+
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = NSColor.windowBackgroundColor
+        if let doc = PDFDocument(url: url) {
+            view.document = doc
+            let idx = max(0, min(doc.pageCount - 1, targetPage - 1))
+            if let page = doc.page(at: idx) {
+                view.go(to: page)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: PDFView, context: Context) {}
+}
+#endif

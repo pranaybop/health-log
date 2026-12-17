@@ -53,6 +53,37 @@ public struct MedsScreen: View {
                 let now = TodayDebug.now ?? Date()
                 let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: now))
                 let due = groups.filter { $0.0.dueToday && !$0.0.loggedToday }
+                let upcoming = Analytics.openPlan(data).filter { $0.isUpcoming(at: now) }.count
+                let sealed = data.vials.filter(MLVialsCard.isUnopened).count
+                let open = data.vials.filter { !MLVialsCard.isUnopened($0) && !MLVialsCard.isFinished($0) }.count
+                #if os(macOS)
+                MacTwoColumn(breakpoint: 840) {
+                    if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
+                        Analytics.nextPlanned(data, now: now) != nil {
+                        MLNextDoseHero(data: data)
+                    }
+                    ForEach(due, id: \.0) { group in
+                        RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
+                    }
+                    if MLDosePlanCard.shows(data) {
+                        MLDosePlanCard(data: data).id("plan-preview")
+                    }
+                } trailing: {
+                    HStack(alignment: .top, spacing: 10) {
+                        tile(.plan, title: "Dose plan", detail: "\(upcoming) upcoming")
+                        tile(.vials, title: "Vials", detail: "\(open) open · \(sealed) sealed")
+                    }
+                    HStack(spacing: 2) {
+                        shortcut(.sites, title: "Sites")
+                        shortcut(.level, title: "Estimates")
+                        shortcut(.history, title: "History")
+                    }
+                    .padding(5)
+                    .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+                    MLLevelCard(data: data).id("level-preview")
+                    MLVialsCard(data: data).id("vials-preview")
+                }
+                #else
                 if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
                     Analytics.nextPlanned(data, now: now) != nil {
                     MLNextDoseHero(data: data)
@@ -61,9 +92,6 @@ public struct MedsScreen: View {
                     RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
                 }
 
-                let upcoming = Analytics.openPlan(data).filter { $0.isUpcoming(at: now) }.count
-                let sealed = data.vials.filter(MLVialsCard.isUnopened).count
-                let open = data.vials.filter { !MLVialsCard.isUnopened($0) && !MLVialsCard.isFinished($0) }.count
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
                 layout {
                     tile(.plan, title: "Dose plan", detail: "\(upcoming) upcoming")
@@ -79,6 +107,7 @@ public struct MedsScreen: View {
                 }
                 .padding(5)
                 .background(LogColor.surface, in: RoundedRectangle(cornerRadius: 18))
+                #endif
             } else {
                 LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
             }
@@ -120,7 +149,13 @@ public struct MedsScreen: View {
                         }
                         else { ProgressView() }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(macOS)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    #else
                     .padding(LogMetric.gutter)
+                    #endif
                 }
                 .background(LogColor.bg)
                 .modifier(MLScrollOnLaunch(proxy: proxy, ready: store.dashboard != nil))
@@ -213,3 +248,116 @@ public struct MedsScreen: View {
         selection = .plan
     }
 }
+
+#if os(macOS)
+/// Sidebar-driven medication views on macOS (replaces iOS push-navigation tiles).
+public enum MacMedsTab: String, Sendable {
+    case overview
+    case vials
+    case insights
+
+    var title: String {
+        switch self {
+        case .overview: return "Plan & Levels"
+        case .vials: return "Vials & Mixing"
+        case .insights: return "Med Insights & History"
+        }
+    }
+}
+
+public struct MacMedsWorkspaceScreen: View {
+    @Environment(LogStore.self) private var store
+    @State private var showLogDose = TodayDebug.scrollTo == "dose"
+    @State private var reconOpen = true
+    public let tab: MacMedsTab
+
+    public init(tab: MacMedsTab) {
+        self.tab = tab
+    }
+
+    public var body: some View {
+        ScreenScaffold(tab.title) {
+            if let data = store.medicationDashboard {
+                if store.awaitingMedicationRefresh {
+                    Label("Recorded · waiting for refresh", systemImage: "checkmark.circle")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(LogColor.ink2)
+                }
+                content(for: data)
+            } else {
+                LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { showLogDose = true } label: {
+                    Label("Log Dose", systemImage: "plus")
+                }
+                .help("Log a dose")
+            }
+        }
+        .sheet(isPresented: $showLogDose) {
+            NavigationStack {
+                ScrollView {
+                    MLDoseForm(open: .constant(true))
+                        .padding(LogMetric.gutter)
+                }
+                .background(LogColor.bg.ignoresSafeArea())
+                .navigationTitle("Log a dose")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { showLogDose = false } }
+                }
+            }
+            .environment(store)
+            .macSheetSize(width: 500, height: 560)
+        }
+        .task {
+            if !store.isDemo && !store.isRefreshing { await store.refresh() }
+        }
+    }
+
+    @ViewBuilder
+    private func content(for data: Dashboard) -> some View {
+        let now = TodayDebug.now ?? Date()
+        switch tab {
+        case .overview:
+            let groups = RegimenCard.grouped(Analytics.regimenStatuses(data, now: now))
+            let due = groups.filter { $0.0.dueToday && !$0.0.loggedToday }
+            MacTwoColumn(breakpoint: 860) {
+                if due.isEmpty || !Analytics.dosesToday(data, now: now).isEmpty ||
+                    Analytics.nextPlanned(data, now: now) != nil {
+                    MLNextDoseHero(data: data)
+                }
+                ForEach(due, id: \.0) { group in
+                    RegimenCard(status: group.0, compact: true).id("regimen-\(group.0.regimen.compound ?? "")")
+                }
+                if MLDosePlanCard.shows(data) {
+                    MLDosePlanCard(data: data).id("plan")
+                }
+                if !groups.isEmpty {
+                    ForEach(groups, id: \.0) { group in
+                        RegimenCard(status: group.0, later: group.1).id("regimen-full-\(group.0.regimen.compound ?? "")")
+                    }
+                }
+            } trailing: {
+                MLLevelCard(data: data).id("level")
+                MLSitesCard(data: data).id("sites")
+            }
+        case .vials:
+            MacTwoColumn(breakpoint: 860) {
+                MLVialsCard(data: data).id("vials")
+            } trailing: {
+                MLReconForm(open: $reconOpen).id("recon")
+            }
+        case .insights:
+            MacTwoColumn(breakpoint: 860) {
+                TrMedsSectionView(m: TrMedsModel(data, now: now)).id("insights")
+            } trailing: {
+                if let synced = store.dashboard { MLDoseHistoryCard(data: synced).id("history") }
+                MLTitrationCard(data: data).id("titration")
+                if !data.protocols.isEmpty { MLProtocolCard(data: data).id("protocol") }
+            }
+        }
+    }
+}
+#endif

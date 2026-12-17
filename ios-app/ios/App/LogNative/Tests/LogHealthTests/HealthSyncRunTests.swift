@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 @testable import LogHealth
 
@@ -124,3 +125,4 @@ final class HealthSyncRunTests: XCTestCase {
         XCTAssertEqual(status.statusLine, "Synced. Nothing new in Apple Health.")
     }
 }
+#endif

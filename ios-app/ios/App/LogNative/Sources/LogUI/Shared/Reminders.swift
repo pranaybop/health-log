@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UserNotifications
 import Observation
 import LogCore
@@ -34,12 +38,14 @@ enum ReminderRouter {
 public enum ReminderProbe {
     public static let identifier = "reminders.scheduled"
 
+    #if canImport(UIKit)
     public static func install(on view: UIView) {
         #if DEBUG
         guard TodayDebug.flag("-scriptedReminders") else { return }
         ScriptedReminders.installProbe(on: view)
         #endif
     }
+    #endif
 }
 
 #if DEBUG
@@ -49,7 +55,9 @@ enum ScriptedReminders {
     static var active: Bool { TodayDebug.flag("-scriptedReminders") }
     private static let gate = NSLock()
     private static var storedStatus: UNAuthorizationStatus = .notDetermined
+    #if canImport(UIKit)
     private static weak var probe: UILabel?
+    #endif
 
     static var status: UNAuthorizationStatus {
         gate.lock()
@@ -69,6 +77,7 @@ enum ScriptedReminders {
         return ok
     }
 
+    #if canImport(UIKit)
     static func installProbe(on view: UIView) {
         if let probe {
             view.bringSubviewToFront(probe)
@@ -98,6 +107,9 @@ enum ScriptedReminders {
             DispatchQueue.main.async(execute: write)
         }
     }
+    #else
+    static func show(_ ids: [String]) {}
+    #endif
 }
 #endif
 
@@ -160,8 +172,12 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
         switch status {
-        case .authorized, .provisional, .ephemeral:
+        case .authorized, .provisional:
             return true
+        #if os(iOS)
+        case .ephemeral:
+            return true
+        #endif
         case .denied:
             return false
         case .notDetermined:
@@ -249,7 +265,13 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
         center.removePendingNotificationRequests(withIdentifiers: ours)
         let status = await center.notificationSettings().authorizationStatus
         guard isCurrent(generation) else { return }
-        guard status == .authorized || status == .provisional || status == .ephemeral else {
+        let isAuthorized: Bool
+        #if os(iOS)
+        isAuthorized = status == .authorized || status == .provisional || status == .ephemeral
+        #else
+        isAuthorized = status == .authorized || status == .provisional
+        #endif
+        guard isAuthorized else {
             setApplied(nil, generation: generation)
             return
         }
@@ -283,7 +305,13 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
     private func applyScripted(_ planned: [ReminderRequest], signature: String, generation: Int) {
         guard isCurrent(generation) else { return }
         let status = ScriptedReminders.status
-        guard status == .authorized || status == .provisional || status == .ephemeral else {
+        let isAuthorized: Bool
+        #if os(iOS)
+        isAuthorized = status == .authorized || status == .provisional || status == .ephemeral
+        #else
+        isAuthorized = status == .authorized || status == .provisional
+        #endif
+        guard isAuthorized else {
             setApplied(nil, generation: generation)
             ScriptedReminders.show([])
             return
@@ -315,7 +343,10 @@ final class ReminderModel {
 
     func refreshAuthorization() async {
         switch await ReminderScheduler.shared.authorization() {
-        case .authorized, .provisional, .ephemeral: allowed = true
+        case .authorized, .provisional: allowed = true
+        #if os(iOS)
+        case .ephemeral: allowed = true
+        #endif
         case .denied: allowed = false
         case .notDetermined: allowed = nil
         @unknown default: allowed = nil
@@ -449,8 +480,14 @@ struct ReminderSettingsView: View {
     }
 
     private func openSystemSettings() {
+        #if canImport(UIKit)
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
+        #elseif canImport(AppKit)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+        #endif
     }
 }
 

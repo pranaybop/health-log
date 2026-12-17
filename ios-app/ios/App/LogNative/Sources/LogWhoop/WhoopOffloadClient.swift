@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import CoreBluetooth
 import Whoop5Protocol
@@ -313,3 +314,4 @@ extension WhoopOffloadClient: CBPeripheralDelegate {
         }
     }
 }
+#endif

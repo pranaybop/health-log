@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import PDFKit
 import PhotosUI
 import Vision
@@ -486,14 +490,28 @@ struct LabImportSheet: View {
         busy = true
         defer { busy = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                errorMessage = "Could not load that image."
+                return
+            }
+            #if canImport(UIKit)
+            guard let image = UIImage(data: data),
                   let cgImage = image.cgImage else {
                 errorMessage = "Could not load that image."
                 return
             }
             let text = try await recognizeText(in: cgImage)
             let jpeg = image.jpegData(compressionQuality: 0.85) ?? data
+            #elseif canImport(AppKit)
+            guard let image = NSImage(data: data),
+                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                errorMessage = "Could not load that image."
+                return
+            }
+            let text = try await recognizeText(in: cgImage)
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) ?? data
+            #endif
             mediaKind = .image
             sourceData = jpeg
             sourceExtension = "jpg"

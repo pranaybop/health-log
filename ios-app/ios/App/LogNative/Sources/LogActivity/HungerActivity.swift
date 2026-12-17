@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import ActivityKit
 import LogCore
@@ -144,3 +145,4 @@ public enum HungerActivity {
         await a.update(ActivityContent(state: s, staleDate: staleDate(now)))
     }
 }
+#endif

@@ -1,4 +1,7 @@
+import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Tapping the tab you're already on, like Mail or Settings: first back to the tab's main page,
 /// then (on the next tap) back to the top of it.
@@ -8,6 +11,7 @@ public enum TabReselect {
         case none, popped, scrolled(Int)
     }
 
+    #if canImport(UIKit)
     /// Closes a pushed page if one is open, otherwise scrolls the visible lists to the top.
     @discardableResult
     public static func handle(_ root: UIViewController, animated: Bool = true) -> Action {
@@ -66,6 +70,7 @@ public enum TabReselect {
         let open = bar.sizeThatFits(CGSize(width: bar.bounds.width, height: 1000)).height
         return Math.growth(open: open, current: bar.bounds.height)
     }
+    #endif
 
     /// The decisions as plain numbers, so tests need no UIKit views: in the package tests there is
     /// no app, and the first view made waits on the simulator's system services, which can stall CI.

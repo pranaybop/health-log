@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import LogCore
 
 /// "Log a meal" in the app: describe it, let your AI estimate it (optional), check every number,
@@ -116,7 +120,11 @@ struct MealSheet: View {
 
     private func save() {
         guard !busy else { return }
+        #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #elseif canImport(AppKit)
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        #endif
         busy = true
         message = nil
         Task {
