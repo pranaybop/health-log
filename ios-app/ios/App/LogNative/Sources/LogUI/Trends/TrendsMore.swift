@@ -1,7 +1,4 @@
 import SwiftUI
-import UIKit
-import CoreTransferable
-import UniformTypeIdentifiers
 import LogCore
 
 
@@ -20,7 +17,6 @@ struct TrMoreSectionView: View {
                 }
                 .id("weekly")
             }
-            TrExportCard(dashboard: dashboard, today: m.today, proteinTarget: targets.protein).id("export")
         }
     }
 }
@@ -119,85 +115,5 @@ struct TrEarnWallCard: View {
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(c.isToday ? LogColor.link : Color.clear, lineWidth: 2).padding(-2))
             .aspectRatio(1, contentMode: .fit)
             .accessibilityLabel("\(TrendsCalc.short(c.day)): \(c.earned == true ? "earned" : missed ? "not earned" : "not marked")")
-    }
-}
-
-/// The prescriber CSV, made when it's shared.
-struct TrCSVFile: Transferable {
-    var name: String
-    var dashboard: Dashboard
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .commaSeparatedText) { file in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Data(Analytics.Trends.prescriberCSV(file.dashboard).utf8).write(to: url, options: [.atomic, .completeFileProtection])
-            return SentTransferredFile(url)
-        }
-    }
-}
-
-/// The whole payload as JSON, made when it's shared.
-struct TrJSONFile: Transferable {
-    var name: String
-    var dashboard: Dashboard
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .json) { file in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-            try Analytics.Trends.exportJSON(file.dashboard).write(to: url, options: [.atomic, .completeFileProtection])
-            return SentTransferredFile(url)
-        }
-    }
-}
-
-struct TrExportCard: View {
-    var dashboard: Dashboard
-    var today: String
-    var proteinTarget: Double?
-
-    var body: some View {
-        let csvName = "log-prescriber-\(today).csv"
-        let jsonName = "log-\(today).json"
-        return LogCard("Prescriber export") {
-            TrLead("Files stay on this phone. Save a print view as a PDF from the print sheet.")
-            VStack(spacing: 10) {
-                ShareLink(item: TrCSVFile(name: csvName, dashboard: dashboard), preview: SharePreview(csvName)) {
-                    Label("Share CSV", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                ShareLink(item: TrJSONFile(name: jsonName, dashboard: dashboard), preview: SharePreview(jsonName)) {
-                    Label("Share JSON", systemImage: "curlybraces").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    Self.printHTML(Analytics.Trends.prescriberHTML(dashboard, now: TodayDebug.now ?? Date()), job: "Log prescriber report")
-                } label: {
-                    Label("Print or save PDF", systemImage: "printer").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    Self.printHTML(Analytics.Trends.coachPackHTML(dashboard, now: TodayDebug.now ?? Date(), proteinTarget: proteinTarget), job: "Log 4-week coach pack")
-                } label: {
-                    Label("4-week coach pack", systemImage: "doc.text").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-            .controlSize(.large)
-            .tint(LogColor.accent)
-            Caption("CSV has meals, weigh-ins, doses, check-ins, side effects and measurements. JSON has everything the app loaded.")
-            Caption("The 4-week pack is a one-pager of recent weight, doses, protein hit rate, food thoughts and side effects, meant for a doctor.")
-        }
-    }
-
-    /// The system print sheet for an HTML page (it can also save a PDF).
-    @MainActor
-    static func printHTML(_ html: String, job: String) {
-        let info = UIPrintInfo(dictionary: nil)
-        info.outputType = .general
-        info.jobName = job
-        let controller = UIPrintInteractionController.shared
-        controller.printInfo = info
-        controller.printFormatter = UIMarkupTextPrintFormatter(markupText: html)
-        controller.present(animated: true, completionHandler: nil)
     }
 }
