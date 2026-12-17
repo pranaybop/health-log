@@ -176,58 +176,6 @@ struct MacAdaptiveTwoColumnLayout: Layout {
     }
 }
 
-/// Responsive 4-up row on wide macOS windows that drops cleanly to 2x2 when narrowed.
-struct MacAdaptiveFourUpLayout: Layout {
-    var fourUpBreakpoint: CGFloat = 720
-    var spacing: CGFloat = 12
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? fourUpBreakpoint
-        let cols = width >= fourUpBreakpoint ? 4 : 2
-        let rows = Int(ceil(Double(subviews.count) / Double(cols)))
-        let cellW = floor((width - spacing * CGFloat(cols - 1)) / CGFloat(cols))
-        var totalH: CGFloat = 0
-        for r in 0..<rows {
-            var rowH: CGFloat = 0
-            for c in 0..<cols {
-                let idx = r * cols + c
-                guard idx < subviews.count else { break }
-                rowH = max(rowH, subviews[idx].sizeThatFits(ProposedViewSize(width: cellW, height: nil)).height)
-            }
-            totalH += rowH
-            if r > 0 { totalH += spacing }
-        }
-        return CGSize(width: width, height: totalH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let cols = bounds.width >= fourUpBreakpoint ? 4 : 2
-        let rows = Int(ceil(Double(subviews.count) / Double(cols)))
-        let cellW = floor((bounds.width - spacing * CGFloat(cols - 1)) / CGFloat(cols))
-        var y = bounds.minY
-        for r in 0..<rows {
-            var rowH: CGFloat = 0
-            for c in 0..<cols {
-                let idx = r * cols + c
-                guard idx < subviews.count else { break }
-                rowH = max(rowH, subviews[idx].sizeThatFits(ProposedViewSize(width: cellW, height: nil)).height)
-            }
-            for c in 0..<cols {
-                let idx = r * cols + c
-                guard idx < subviews.count else { break }
-                let x = bounds.minX + CGFloat(c) * (cellW + spacing)
-                let w = (c == cols - 1) ? (bounds.maxX - x) : cellW
-                subviews[idx].place(
-                    at: CGPoint(x: x, y: y),
-                    anchor: .topLeading,
-                    proposal: ProposedViewSize(width: w, height: rowH)
-                )
-            }
-            y += rowH + spacing
-        }
-    }
-}
-
 struct MacTwoColumn<Leading: View, Trailing: View>: View {
     var breakpoint: CGFloat = 840
     @ViewBuilder var leading: () -> Leading
@@ -314,47 +262,7 @@ struct MacHoverCardModifier: ViewModifier {
     }
 }
 
-/// Compact desktop pill button used in Today's header command bar instead of full-width mobile tiles.
-struct MacQuickPillButton: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var hovered = false
-    let title: String
-    let icon: String
-    var prominent: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(prominent ? Color.white : LogColor.ink)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(prominent ? LogColor.accent : (hovered ? LogColor.surface2 : LogColor.surface))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(
-                            prominent ? Color.clear : LogColor.cardBorder.opacity(hovered ? 1 : 0.8),
-                            lineWidth: 1
-                        )
-                )
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.16 : 0.03),
-                    radius: 3,
-                    y: 1
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
-    }
-}
-
-/// Bridge so cross-tab taps inside LogUI (e.g. hero rings, Trends summary tiles) route cleanly
+/// Bridge so cross-tab taps inside LogUI (e.g. Today summary, Trends summary tiles) route cleanly
 /// to the grouped macOS sidebar destination.
 @MainActor
 public enum MacWorkspaceRouter {

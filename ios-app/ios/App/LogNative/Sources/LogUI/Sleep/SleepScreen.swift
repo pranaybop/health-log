@@ -4,8 +4,9 @@ import LogWhoop
 
 /// Sleep & Overnight Recovery detail view combining Apple Watch and WHOOP data
 /// with research-backed sleep scoring (AASM, NSF, Nedeltcheva 2010, Sleep Regularity).
-/// Opened from Today's Sleep ring or Trends → Body instead of occupying a dedicated tab.
+/// Opened from Today's Sleep summary or Trends → Body instead of occupying a dedicated tab.
 struct SleepDetailContent: View {
+    var day: String? = nil
     @Environment(LogStore.self) private var store
     @State private var showResearchNotes = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -14,11 +15,11 @@ struct SleepDetailContent: View {
         let now = TodayDebug.now ?? Date()
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if let d = store.dashboard {
-                let r = SleepCalc.report(d, now: now)
+                let r = SleepCalc.report(d, now: now, viewing: day)
                 #if os(macOS)
                 MacTwoColumn(breakpoint: 840) {
                     heroCard(r)
-                    metabolicCard(r)
+                    if isCurrent { metabolicCard(r) }
                     sevenNightCard(r)
                 } trailing: {
                     researchGrid(r)
@@ -29,7 +30,7 @@ struct SleepDetailContent: View {
                 #else
                 heroCard(r)
                 researchGrid(r)
-                metabolicCard(r)
+                if isCurrent { metabolicCard(r) }
                 if let readiness = r.readiness {
                     overnightVitalsCard(readiness)
                 }
@@ -39,6 +40,10 @@ struct SleepDetailContent: View {
                 LogCard { EmptyNote(store.errorMessage ?? "Loading sleep data…") }
             }
         }
+    }
+
+    private var isCurrent: Bool {
+        day == nil || day == LogTime.today(TodayDebug.now ?? Date())
     }
 
     // MARK: - 1. Hero Score & Stages
@@ -61,11 +66,11 @@ struct SleepDetailContent: View {
                             .font(.title2.weight(.bold))
                             .monospacedDigit()
                             .foregroundStyle(LogColor.ink)
-                        Text("Target \(Fmt.num(r.needHours, 1)) h · \(LogTime.shortDate(key: r.nightKey))")
-                            .font(.footnote)
-                            .foregroundStyle(LogColor.ink2)
                     }
-                    liveWhoopBadge
+                    Text("Target \(Fmt.num(r.needHours, 1)) h · \(LogTime.shortDate(key: r.nightKey))")
+                        .font(.footnote)
+                        .foregroundStyle(LogColor.ink2)
+                    if isCurrent { liveWhoopBadge }
                 }
                 Spacer(minLength: 0)
             }
@@ -373,14 +378,15 @@ struct SleepDetailPage: View {
     }
 }
 
-/// Modal Sleep detail sheet (opened from Today's Sleep ring).
+/// Modal Sleep detail sheet (opened from Today's Sleep summary).
 struct SleepDetailSheet: View {
+    let day: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                SleepDetailContent()
+                SleepDetailContent(day: day)
                     .padding(LogMetric.gutter)
             }
             .background(LogColor.bg.ignoresSafeArea())

@@ -18,27 +18,36 @@ struct TodayFoodCard: View {
     @Binding var message: MLMessage?
     let save: (_ calories: Int?, _ protein: Int?) async -> Bool
 
+    var showMeals: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         let t = m.targets
         let cal = m.totals?.calories
         let pro = m.totals?.proteinG
         let fiber = FiberIntake(items: m.meals.map(\.fiberG), totals: m.totals)
         if !m.isToday && m.totals == nil {
-            LogCard("Food") { EmptyNote("No food logged this day.") }
+            LogCard("Nutrition") { EmptyNote("No food logged this day.") }
         } else {
-            LogCard(m.isToday ? "Food today" : "Food") {
+            LogCard("Nutrition") {
                 if m.isToday {
                     TodayLink(editing ? "Close" : (t.isEmpty ? "Set targets" : "Edit targets")) {
-                        withAnimation(.snappy(duration: 0.25)) {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                             editing.toggle()
                             message = nil
                         }
                     }
                 }
             } content: {
-                VStack(alignment: .leading, spacing: 14) {
-                    FoodStat(label: "Calories", color: LogColor.s1, value: cal, target: t.calories, unit: "kcal",
-                             status: Self.status(kind: "calories", value: cal, target: t.calories, unit: "kcal", past: !m.isToday))
+                VStack(alignment: .leading, spacing: 10) {
+                    Button(action: showMeals) {
+                        FoodStat(label: "Calories", color: LogColor.s1, value: cal, target: t.calories, unit: "kcal",
+                                 status: Self.status(kind: "calories", value: cal, target: t.calories, unit: "kcal", past: !m.isToday))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Jump to meals")
                     FoodStat(label: "Protein", color: LogColor.s2, value: pro, target: t.protein, unit: "g",
                              status: Self.status(kind: "protein", value: pro, target: t.protein, unit: "g", past: !m.isToday))
                     FoodStat(label: "Fiber", color: LogColor.macroFiber, value: fiber.grams,
@@ -58,11 +67,9 @@ struct TodayFoodCard: View {
                         .foregroundStyle(message.ok ? LogColor.goodInk : LogColor.critInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if m.isToday {
-                    LogMealButton()
-                }
                 TodayMeals(meals: m.meals, past: !m.isToday, fromHealth: m.totals?.fromHealth == true,
                            flagMissingFiber: fiber.isPartial)
+                    .id("meals")
                 if let b = CalorieBreakdown.make(meals: m.meals, totals: m.totals) {
                     Rectangle().fill(LogColor.hairline).frame(height: 1)
                     DisclosureGroup("Calorie breakdown") {
@@ -78,7 +85,9 @@ struct TodayFoodCard: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.goodInk)
                     }
                 }
-                TodayCaption(caption(t))
+                if t.isEmpty && !editing && m.isToday {
+                    TodayCaption("Set calorie and protein targets to track progress.")
+                }
                 if m.isToday && !editing {
                     TodayTargetCoach(m: m, targets: t) { c, p in
                         message = nil
@@ -95,19 +104,6 @@ struct TodayFoodCard: View {
         let left = GoalCoach.Habits.fiberGoal - grams
         if left <= 0 { return "Goal met" }
         return "\(Fmt.mg(left)) g \(m.isToday ? "to go" : "short")"
-    }
-
-    private func caption(_ t: TodayTargets) -> String {
-        let meals: String
-        if let row = m.totals, row.fromHealth {
-            meals = "From Apple Health (MyFitnessPal and other apps)"
-        } else if let row = m.totals {
-            let n = Int(row.mealCount ?? Double(m.meals.count))
-            meals = "\(MLFmt.count(n, "meal")) logged"
-        } else {
-            meals = "Nothing logged yet today"
-        }
-        return t.isEmpty && !editing && m.isToday ? "\(meals). Set calorie and protein targets to track progress." : meals
     }
 
     static func status(kind: String, value: Double?, target: Double?, unit: String, past: Bool) -> String {
@@ -149,12 +145,20 @@ private struct FoodStat: View {
                 ShareBar(share: value / target, color: color, height: 6)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(spokenValue)
+    }
+
+    private var spokenValue: String {
+        guard let value else { return "Not logged" }
+        let goal = target.map { " of \(Fmt.mg($0))" } ?? ""
+        let qualifier = partial ? "At least " : ""
+        return "\(qualifier)\(Fmt.mg(value))\(goal) \(unit)" + (status.isEmpty ? "" : ", \(status)")
     }
 
     private var name: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
             Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(LogColor.ink)
         }
     }
@@ -162,7 +166,7 @@ private struct FoodStat: View {
     private var amount: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(value.map { Fmt.mg($0) + (partial ? "+" : "") } ?? "—")
-                .font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(LogColor.ink)
+                .font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(LogColor.ink)
             Text(target.map { " / \(Fmt.mg($0)) \(unit)" } ?? " \(unit)")
                 .font(.subheadline.monospacedDigit()).foregroundStyle(LogColor.ink2)
         }
