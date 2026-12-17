@@ -37,8 +37,9 @@ final class DemoFlowsUITests: XCTestCase {
     }
 
     func testHealthSyncPanelStaysOffOnDemoData() {
-        let app = launch("log", ["-scrollTo", "health"])
-        // The Apple Health card is always open in Data sources; there is no header button to tap.
+        let app = launch("log")
+        waitHittable(app.buttons["Account"]).tap()
+        reveal(app.buttons["settings.link.sources"], in: app).tap()
         let status = reveal(app.staticTexts["health.status"], in: app)
         XCTAssertEqual(status.label, "Apple Health sync is off in demo mode.")
 
@@ -131,11 +132,11 @@ final class DemoFlowsUITests: XCTestCase {
     func testLocalRemindersScheduleWhenPermissionIsGranted() {
         let app = launch("log", [
             "-now", "2026-11-24T23:20:00-06:00",
-            "-scrollTo", "reminders",
             "-scriptedReminders",
         ])
+        waitHittable(app.buttons["Account"]).tap()
+        reveal(app.buttons["settings.link.reminders"], in: app).tap()
         let weigh = app.switches["reminder.weigh"]
-        waitHittable(app.buttons["Reminders"]).tap()
         reveal(weigh, in: app).tap()
         var scheduled = waitProbe(app, contains: "log.weigh.2026-11-25")
         XCTAssertFalse(Set(scheduled.split(separator: " ").map(String.init)).contains("log.weigh.2026-11-24"))
@@ -158,11 +159,11 @@ final class DemoFlowsUITests: XCTestCase {
     func testLocalRemindersStayOffWhenPermissionIsDenied() {
         let app = launch("log", [
             "-now", "2026-11-24T23:20:00-06:00",
-            "-scrollTo", "reminders",
             "-scriptedReminders",
             "-reminderDenied",
         ])
-        waitHittable(app.buttons["Reminders"]).tap()
+        waitHittable(app.buttons["Account"]).tap()
+        reveal(app.buttons["settings.link.reminders"], in: app).tap()
         let shot = app.switches["reminder.shot"]
         reveal(shot, in: app).tap()
         let denied = app.staticTexts["reminders.denied"]

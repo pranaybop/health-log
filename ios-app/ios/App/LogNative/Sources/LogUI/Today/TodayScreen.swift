@@ -210,14 +210,21 @@ public struct TodayScreen: View {
             }
 
             if m.isToday {
-                TodaySectionHeader("Office & Habits")
-                TodayHabitsCard(m: m).id("habits")
-            }
-            if m.isToday, TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key) {
-                TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
-            }
-            if m.isToday, let office = store.office {
-                TodayOfficeCard(report: office, now: m.now).id("office")
+                let showHabits = LogPreferences.shared.showTodayHabits
+                let showWhoop = TodayWhoopCard.shows(dashboard: m.d, dayKey: m.key)
+                let showOffice = LogPreferences.shared.showTodayOffice && store.office != nil
+                if showHabits || showWhoop || showOffice {
+                    TodaySectionHeader("Office & Habits")
+                    if showHabits {
+                        TodayHabitsCard(m: m).id("habits")
+                    }
+                    if showWhoop {
+                        TodayWhoopCard(dashboard: m.d, dayKey: m.key).id("whoop")
+                    }
+                    if showOffice, let office = store.office {
+                        TodayOfficeCard(report: office, now: m.now).id("office")
+                    }
+                }
             }
 
             Group {
