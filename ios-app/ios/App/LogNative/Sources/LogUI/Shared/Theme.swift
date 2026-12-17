@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import os
+import LogCore
 
 public enum LogColor {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -72,28 +72,13 @@ extension Font {
 }
 
 public enum Fmt {
-    private static func formatter(_ digits: Int) -> NumberFormatter {
-        let f = NumberFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.numberStyle = .decimal
-        f.minimumFractionDigits = digits
-        f.maximumFractionDigits = digits
-        return f
-    }
-    private static let cache = OSAllocatedUnfairLock(initialState: (0...3).map(formatter))
-
     /// 2,200 · 257.2 · "—" for nil
     public static func num(_ v: Double?, _ digits: Int = 0) -> String {
-        guard let v, v.isFinite else { return "—" }
-        let idx = max(0, min(3, digits))
-        return cache.withLock { $0[idx].string(from: NSNumber(value: v)) ?? "—" }
+        LogFormat.num(v, digits)
     }
     /// +1.2 · −0.4 (true minus sign) · 0.0
     public static func signed(_ v: Double?, _ digits: Int = 1) -> String {
-        guard let v, v.isFinite else { return "—" }
-        let s = num(abs(v), digits)
-        if s == num(0, digits) { return s }
-        return v > 0 ? "+\(s)" : "−\(s)"
+        LogFormat.signed(v, digits)
     }
     /// mg without a pointless ".0": 3 → "3", 2.5 → "2.5"
     public static func mg(_ v: Double?) -> String {

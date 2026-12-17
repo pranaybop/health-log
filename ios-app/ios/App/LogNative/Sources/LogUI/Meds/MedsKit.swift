@@ -61,34 +61,7 @@ enum MLStrength {
     }
 }
 
-struct MLBadge: View {
-    enum Tone { case good, steady, watch }
-    let text: String
-    let tone: Tone
-    init(_ text: String, _ tone: Tone) { self.text = text; self.tone = tone }
-    private var ink: Color {
-        switch tone {
-        case .good: return LogColor.goodInk
-        case .watch: return LogColor.warnInk
-        case .steady: return LogColor.link
-        }
-    }
-    private var fill: Color {
-        switch tone {
-        case .good: return LogColor.goodSoft
-        case .watch: return LogColor.warnSoft
-        case .steady: return LogColor.accentSoft
-        }
-    }
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(ink)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(fill, in: Capsule())
-    }
-}
+typealias MLBadge = LogBadge
 
 /// A legend entry with a line key (solid or dashed).
 struct MLLegendLine: View {
@@ -110,10 +83,7 @@ struct MLLegendLine: View {
     }
 }
 
-/// A thin divider in the hairline color.
-struct MLHairline: View {
-    var body: some View { Rectangle().fill(LogColor.hairline).frame(height: 1) }
-}
+typealias MLHairline = LogHairline
 
 /// Scrolls to the `-scrollTo` card once the data is there (debug builds only).
 struct MLScrollOnLaunch: ViewModifier {

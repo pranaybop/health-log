@@ -42,9 +42,83 @@ extension LogCard where Accessory == EmptyView {
 /// A small caption under a card's content.
 public struct Caption: View {
     let text: String
-    public init(_ text: String) { self.text = text }
+    var color: Color = LogColor.ink2
+    public init(_ text: String, color: Color = LogColor.ink2) {
+        self.text = text
+        self.color = color
+    }
     public var body: some View {
-        Text(text).font(.footnote).foregroundStyle(LogColor.ink2).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Shared status pill tones across Today, Meds, Trends, and Labs.
+public enum LogBadgeTone: Sendable {
+    case good, watch, steady, crit, quiet
+
+    public var ink: Color {
+        switch self {
+        case .good: return LogColor.goodInk
+        case .watch: return LogColor.warnInk
+        case .steady: return LogColor.link
+        case .crit: return LogColor.critInk
+        case .quiet: return LogColor.ink2
+        }
+    }
+
+    public var soft: Color {
+        switch self {
+        case .good: return LogColor.goodSoft
+        case .watch: return LogColor.warnSoft
+        case .steady: return LogColor.accentSoft
+        case .crit: return LogColor.critSoft
+        case .quiet: return LogColor.surface2
+        }
+    }
+}
+
+/// Unified capsule status badge.
+public struct LogBadge: View {
+    public var text: String
+    public var tone: LogBadgeTone
+    public init(_ text: String, tone: LogBadgeTone) {
+        self.text = text
+        self.tone = tone
+    }
+    public init(_ text: String, _ tone: LogBadgeTone) {
+        self.text = text
+        self.tone = tone
+    }
+    public var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(tone.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tone.soft, in: Capsule())
+    }
+    public static func ink(_ tone: LogBadgeTone) -> Color { tone.ink }
+    public static func soft(_ tone: LogBadgeTone) -> Color { tone.soft }
+}
+
+/// Thin 1 pt divider in the app hairline color.
+public struct LogHairline: View {
+    public init() {}
+    public var body: some View { Rectangle().fill(LogColor.hairline).frame(height: 1) }
+}
+
+/// Key/value rows separated by hairlines.
+public struct PropList: View {
+    public var rows: [(String, String)]
+    public init(rows: [(String, String)]) { self.rows = rows }
+    public var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<rows.count, id: \.self) { i in
+                if i > 0 { LogHairline() }
+                PropRow(rows[i].0, rows[i].1)
+            }
+        }
     }
 }
 

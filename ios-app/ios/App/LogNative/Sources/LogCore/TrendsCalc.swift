@@ -1,4 +1,35 @@
 import Foundation
+import os
+
+/// Thread-safe decimal & signed number formatting shared across LogCore and LogUI.
+public enum LogFormat {
+    private static func makeFormatter(_ digits: Int) -> NumberFormatter {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.numberStyle = .decimal
+        f.minimumFractionDigits = digits
+        f.maximumFractionDigits = digits
+        f.roundingMode = .halfUp
+        return f
+    }
+
+    private static let cache = OSAllocatedUnfairLock(initialState: (0...3).map(makeFormatter))
+
+    /// 2,200 · 257.2 · "—" for nil
+    public static func num(_ v: Double?, _ digits: Int = 0) -> String {
+        guard let v, v.isFinite else { return "—" }
+        let idx = max(0, min(3, digits))
+        return cache.withLock { $0[idx].string(from: NSNumber(value: v)) ?? "—" }
+    }
+
+    /// +1.2 · −0.4 (true minus sign) · 0.0
+    public static func signed(_ v: Double?, _ digits: Int = 1) -> String {
+        guard let v, v.isFinite else { return "—" }
+        let s = num(abs(v), digits)
+        if s == num(0, digits) { return s }
+        return v > 0 ? "+\(s)" : "−\(s)"
+    }
+}
 
 extension Analytics {
     public enum Trends {}
@@ -51,28 +82,13 @@ extension Analytics.Trends {
         public var n: Int
     }
 
-    private static let numberFormatters: [NumberFormatter] = (0...3).map { digits in
-        let f = NumberFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.numberStyle = .decimal
-        f.minimumFractionDigits = digits
-        f.maximumFractionDigits = digits
-        f.roundingMode = .halfUp
-        return f
-    }
-
     public static func num(_ v: Double?, _ digits: Int = 0) -> String {
-        guard let v, v.isFinite else { return "—" }
-        return numberFormatters[max(0, min(3, digits))].string(from: NSNumber(value: v)) ?? "—"
+        LogFormat.num(v, digits)
     }
 
     /// signed: +1.2 · −0.4 (true minus) · 0.0
     public static func signed(_ v: Double?, _ digits: Int = 1) -> String {
-        guard let v, v.isFinite else { return "—" }
-        let s = num(abs(v), digits)
-        if v > 0 { return "+" + s }
-        if v < 0 { return "−" + s }
-        return s
+        LogFormat.signed(v, digits)
     }
 
     /// "s" unless n is 1.
