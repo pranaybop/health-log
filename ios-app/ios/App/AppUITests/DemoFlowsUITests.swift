@@ -36,6 +36,28 @@ final class DemoFlowsUITests: XCTestCase {
         XCTAssertTrue(app.textFields["weigh.weight"].waitForExistence(timeout: 8))
     }
 
+    func testMealCollapseSurvivesProteinSortAndRankedFoodOpensEditor() {
+        let app = launch("today", ["-now", "2026-11-24T21:30:00-06:00", "-scrollTo", "meals"])
+        let lunch = app.buttons["meals.group.lunch"]
+        let bowl = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Chicken burrito bowl")).firstMatch
+        let oats = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Oatmeal with berries")).firstMatch
+        waitHittable(lunch).tap()
+        XCTAssertTrue(lunch.label.contains("38 g protein"))
+        XCTAssertTrue(bowl.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(oats.exists)
+        waitHittable(app.buttons["Most protein"]).tap()
+        XCTAssertTrue(bowl.waitForExistence(timeout: 5))
+        XCTAssertLessThan(bowl.frame.minY, oats.frame.minY)
+        waitHittable(app.buttons["By meal"]).tap()
+        XCTAssertTrue(lunch.waitForExistence(timeout: 5))
+        XCTAssertFalse(bowl.exists)
+        waitHittable(lunch).tap()
+        XCTAssertTrue(bowl.waitForExistence(timeout: 5))
+        waitHittable(app.buttons["Most protein"]).tap()
+        waitHittable(bowl).tap()
+        XCTAssertTrue(app.navigationBars["Edit meal"].waitForExistence(timeout: 8))
+    }
+
     func testVisitCardCanBeOpenedWhenEnabled() {
         let app = launch("today", ["-now", "2026-11-24T14:30:00-06:00", "-log.prefs.showTodayOffice", "NO"])
         waitHittable(app.buttons["Account"]).tap()
