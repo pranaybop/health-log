@@ -70,18 +70,7 @@ struct TileGrid: View {
     }
 }
 
-struct TodayProps: View {
-    let rows: [(String, String)]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                if i > 0 { Rectangle().fill(LogColor.hairline).frame(height: 1) }
-                PropRow(row.0, row.1)
-            }
-        }
-    }
-}
+typealias TodayProps = PropList
 
 struct TodayLink: View {
     let title: String
@@ -102,15 +91,7 @@ struct TodayLink: View {
     }
 }
 
-struct TodayCaption: View {
-    let text: String
-    var color: Color = LogColor.ink2
-    init(_ text: String, color: Color = LogColor.ink2) { self.text = text; self.color = color }
-    var body: some View {
-        Text(text).font(.footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
+typealias TodayCaption = Caption
 
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6

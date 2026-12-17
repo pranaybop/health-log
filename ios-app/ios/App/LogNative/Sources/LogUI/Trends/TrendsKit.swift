@@ -202,39 +202,8 @@ struct TrSubHead: View {
     }
 }
 
-enum TrTone { case good, watch, steady, crit, quiet }
-
-struct TrBadge: View {
-    var text: String
-    var tone: TrTone
-    init(_ text: String, tone: TrTone) { self.text = text; self.tone = tone }
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Self.ink(tone))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Self.soft(tone), in: Capsule())
-    }
-    static func ink(_ t: TrTone) -> Color {
-        switch t {
-        case .good: return LogColor.goodInk
-        case .watch: return LogColor.warnInk
-        case .steady: return LogColor.link
-        case .crit: return LogColor.critInk
-        case .quiet: return LogColor.ink2
-        }
-    }
-    static func soft(_ t: TrTone) -> Color {
-        switch t {
-        case .good: return LogColor.goodSoft
-        case .watch: return LogColor.warnSoft
-        case .steady: return LogColor.accentSoft
-        case .crit: return LogColor.critSoft
-        case .quiet: return LogColor.surface2
-        }
-    }
-}
+typealias TrTone = LogBadgeTone
+typealias TrBadge = LogBadge
 
 struct TrWatchNote: View {
     var title: String
@@ -281,17 +250,7 @@ struct TrTile: View {
     }
 }
 
-struct TrProps: View {
-    var rows: [(String, String)]
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(0..<rows.count, id: \.self) { i in
-                if i > 0 { Divider().overlay(LogColor.hairline) }
-                PropRow(rows[i].0, rows[i].1)
-            }
-        }
-    }
-}
+typealias TrProps = PropList
 
 /// A bulleted list of receipts.
 struct TrReceipts: View {
