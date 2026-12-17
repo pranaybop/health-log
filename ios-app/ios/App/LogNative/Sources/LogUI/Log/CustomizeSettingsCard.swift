@@ -4,7 +4,7 @@ import LogCore
 /// Settings screen for customizing Today card visibility, Trends tab layout,
 /// and Apple Watch vs WHOOP sensor priority.
 struct CustomizeSettingsView: View {
-    private var prefs: LogPreferences { LogPreferences.shared }
+    @Bindable private var prefs = LogPreferences.shared
 
     var body: some View {
         Form {
@@ -37,11 +37,18 @@ struct CustomizeSettingsView: View {
                 ))
                 .tint(LogColor.accent)
 
-                Toggle("Office, home & gym", isOn: Binding(
-                    get: { prefs.showTodayOffice },
-                    set: { prefs.showTodayOffice = $0 }
-                ))
-                .tint(LogColor.accent)
+                Toggle("Office, home & gym", isOn: $prefs.showTodayOffice)
+                    .tint(LogColor.accent)
+                    .accessibilityIdentifier("settings.today.office")
+
+                NavigationLink("View visit times") {
+                    ScrollView {
+                        TodayOfficeCard(now: TodayDebug.now ?? Date()).padding()
+                    }
+                    .background(LogColor.bg)
+                    .navigationTitle("Visit times")
+                }
+                .accessibilityIdentifier("settings.link.visits")
             }
         }
         .navigationTitle("Layout & sensors")

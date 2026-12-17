@@ -157,15 +157,58 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertFalse(store.refreshFailed)
         XCTAssertFalse(store.fromCache)
 
+        let revision = store.refreshRevision
         let r2 = Task { await self.store.refresh() }
         let job2 = try await nextJob()
         XCTAssertEqual(job2.url.lastPathComponent, "log-dashboard")
         XCTAssertEqual(job2.headers["If-None-Match"], "W/\"abc123\"")
         job2.finishWithHeaders(.success((304, Data(), ["ETag": "W/\"abc123\""])))
         await r2.value
+        XCTAssertNotEqual(store.refreshRevision, revision, "An unchanged dashboard must still refresh visits")
         XCTAssertEqual(store.dashboard?.asOf, "2026-11-28T10:00:00Z")
         XCTAssertFalse(store.refreshFailed)
         XCTAssertFalse(store.fromCache)
+    }
+
+    func testVisitReportRetriesAndClearsPrivateDataOnDenial() async throws {
+        let visits = Data(#"{"visits":[{"id":"work"}],"home_visits":[{"id":"home"}],"gym_visits":[{"id":"gym"}]}"#.utf8)
+        func respond(_ status: Int, _ data: Data = Data()) async throws {
+            let load = Task { await self.store.refreshOffice() }
+            let job = try await nextJob()
+            XCTAssertEqual(job.url.lastPathComponent, "office-report")
+            job.finish(.success((status, data)))
+            await load.value
+        }
+
+        try await respond(503)
+        XCTAssertNotNil(store.officeError)
+        try await respond(200, visits)
+        XCTAssertNil(store.officeError)
+        XCTAssertEqual(store.office?.visits.first?.id, "work")
+        XCTAssertEqual(store.office?.home.first?.id, "home")
+        XCTAssertEqual(store.office?.gym.first?.id, "gym")
+        try await respond(200, Data("bad response".utf8))
+        XCTAssertNotNil(store.officeError)
+        XCTAssertNotNil(store.office)
+        for status in [401, 403] {
+            try await respond(200, visits)
+            try await respond(status)
+            XCTAssertNotNil(store.officeError)
+            XCTAssertNil(store.office)
+        }
+    }
+
+    func testOldVisitResponseCannotRestoreAccessAfterDenial() async throws {
+        let first = Task { await self.store.refreshOffice() }
+        let older = try await nextJob()
+        let second = Task { await self.store.refreshOffice() }
+        let newer = try await nextJob()
+        newer.finish(.success((403, Data())))
+        await second.value
+        older.finish(.success((200, Data(#"{"visits":[]}"#.utf8))))
+        await first.value
+        XCTAssertNil(store.office)
+        XCTAssertNotNil(store.officeError)
     }
 
     func testFailedDashboardRefreshRetainsLastSuccessfulResponse() async throws {

@@ -20,6 +20,10 @@ public final class LogStore {
     public private(set) var dashboard: Dashboard?
     /// Office visits (office-report). Nil for anyone but the owner, or until loaded.
     public private(set) var office: OfficeReport?
+    public private(set) var officeError: String?
+    @ObservationIgnored private var officeRequest = 0
+    /// The separate visit report can change even when the dashboard returns 304.
+    public private(set) var refreshRevision = 0
     /// When the shown data was produced (the payload's as_of), else when it was loaded.
     public private(set) var dataTime: Date?
     public internal(set) var isRefreshing = false
@@ -130,6 +134,7 @@ public final class LogStore {
         isRefreshing = true
         defer {
             isRefreshing = false
+            refreshRevision &+= 1
             startWearableCatchUp()
         }
         while true {
@@ -237,6 +242,8 @@ public final class LogStore {
             PasscodeStore.write(trimmed)
             reloadPendingCount()
             isOwner = true
+            office = nil
+            officeError = nil
             apply(d)
             fromCache = false
             refreshFailed = false
@@ -267,6 +274,7 @@ public final class LogStore {
         clearCache()
         dashboard = nil
         office = nil
+        officeError = nil
         dataTime = nil
         let session = SessionStore.write(result.session)
         reloadPendingCount()
@@ -366,6 +374,7 @@ public final class LogStore {
         hasAccount = false
         accountEmail = nil
         office = nil
+        officeError = nil
         dashboard = nil
         dataTime = nil
         fromCache = false
@@ -1003,23 +1012,31 @@ public final class LogStore {
         }
     }
 
-    /// Today's Office card asks for this after each refresh. Best effort: a failure keeps the
-    /// last report; a 401/403 (not the owner) hides the card. Demo data loads with the dashboard.
+    /// Only requested when viewing visits. The server checks the original log owner.
+    /// A saved sign-in can outlive the local isOwner preference after a reinstall.
     public func refreshOffice() async {
-        guard !isDemo else { return }
-        guard !isLocked, isOwner else {
-            office = nil
-            return
-        }
+        guard !isDemo, !isLocked, !Task.isCancelled else { return }
         let epoch = sessionEpoch
-        guard let cred = await credential(), epoch == sessionEpoch, !isLocked else { return }
+        officeRequest &+= 1
+        let request = officeRequest
+        func current() -> Bool {
+            epoch == sessionEpoch && request == officeRequest && !isLocked
+        }
+        officeError = nil
         do {
+            let cred = await credential()
+            guard current() else { return }
+            guard let cred else { throw LogError.unauthorized }
             let report = try await LogAPI.fetchOfficeReport(cred)
-            guard epoch == sessionEpoch, !isLocked else { return }
+            guard current() else { return }
             office = report
         } catch LogError.unauthorized, LogError.forbidden {
-            guard epoch == sessionEpoch else { return }
+            guard current() else { return }
             office = nil
-        } catch {}
+            officeError = "Visit times are private. Sign in with the account linked to the original log."
+        } catch {
+            guard current() else { return }
+            officeError = office == nil ? "Couldn’t load visit times." : "Couldn’t update visit times. Showing the last report."
+        }
     }
 }
