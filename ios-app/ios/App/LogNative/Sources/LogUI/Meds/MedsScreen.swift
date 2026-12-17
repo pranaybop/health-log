@@ -2,7 +2,7 @@ import SwiftUI
 import LogCore
 
 private enum MedsSection: String {
-    case plan, sites, vials, level, history
+    case plan, sites, vials, level, insights, history
 
     init?(target: String?) {
         guard let target else { return nil }
@@ -17,6 +17,7 @@ private enum MedsSection: String {
         case .sites: "Injection sites"
         case .vials: "Vial inventory"
         case .level: "Active level"
+        case .insights: "Med insights"
         case .history: "History & protocols"
         }
     }
@@ -27,6 +28,7 @@ private enum MedsSection: String {
         case .sites: "scope"
         case .vials: "testtube.2"
         case .level: "waveform.path.ecg"
+        case .insights: "chart.bar.xaxis"
         case .history: "clock.arrow.circlepath"
         }
     }
@@ -39,6 +41,8 @@ public struct MedsScreen: View {
     @Environment(LogStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selection: MedsSection?
+    @State private var showLogDose = TodayDebug.scrollTo == "dose"
+    @State private var reconOpen = false
 
     public init() {}
 
@@ -70,6 +74,7 @@ public struct MedsScreen: View {
                 shortcuts {
                     shortcut(.sites, title: "Sites")
                     shortcut(.level, title: "Estimates")
+                    shortcut(.insights, title: "Insights")
                     shortcut(.history, title: "History")
                 }
                 .padding(5)
@@ -77,6 +82,33 @@ public struct MedsScreen: View {
             } else {
                 LogCard { HStack(spacing: 10) { ProgressView(); EmptyNote("Loading your log…") } }
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showLogDose = true } label: {
+                    Label("Log dose", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                }
+                .accessibilityIdentifier("meds.logDose")
+            }
+        }
+        .sheet(isPresented: $showLogDose) {
+            NavigationStack {
+                ScrollView {
+                    MLDoseForm(open: .constant(true))
+                        .padding(LogMetric.gutter)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .background(LogColor.bg.ignoresSafeArea())
+                .navigationTitle("Log a dose")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { showLogDose = false } }
+                }
+                .modifier(MLKeyboardDoneOverlay())
+            }
+            .environment(store)
+            .presentationDetents([.large])
         }
         .navigationDestination(item: $selection) { section in
             ScrollViewReader { proxy in
@@ -162,8 +194,12 @@ public struct MedsScreen: View {
             }
             if !MLDosePlanCard.shows(data) && groups.isEmpty { EmptyNote("No dose plan yet.") }
         case .sites: MLSitesCard(data: data).id("sites")
-        case .vials: MLVialsCard(data: data).id("vials")
+        case .vials:
+            MLVialsCard(data: data).id("vials")
+            MLReconForm(open: $reconOpen).id("recon")
         case .level: MLLevelCard(data: data).id("level")
+        case .insights:
+            TrMedsSectionView(m: TrMedsModel(data, now: TodayDebug.now ?? Date())).id("insights")
         case .history:
             if let synced = store.dashboard { MLDoseHistoryCard(data: synced).id("history") }
             MLTitrationCard(data: data).id("titration")

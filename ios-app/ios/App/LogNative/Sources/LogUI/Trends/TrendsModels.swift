@@ -26,12 +26,21 @@ struct TrSection: Identifiable, Hashable {
     var id: String
     var label: String
     static let all = [
-        TrSection(id: "summary", label: "Summary"), TrSection(id: "biology", label: "Biology"),
-        TrSection(id: "labs", label: "Labs"), TrSection(id: "ask", label: "Ask"),
-        TrSection(id: "weight", label: "Weight"), TrSection(id: "food", label: "Food"),
-        TrSection(id: "meds", label: "Meds"), TrSection(id: "body", label: "Body"), TrSection(id: "training", label: "Training"),
-        TrSection(id: "more", label: "Explore"),
+        TrSection(id: "weight", label: "Weight"),
+        TrSection(id: "food", label: "Food"),
+        TrSection(id: "body", label: "Body"),
+        TrSection(id: "labs", label: "Labs"),
+        TrSection(id: "training", label: "Training"),
     ]
+
+    /// Maps retired section IDs (from older defaults or deep links) to the simplified 5-tab layout.
+    static func normalize(_ raw: String) -> String {
+        switch raw {
+        case "summary", "ask", "more": return "weight"
+        case "biology", "sleep": return "body"
+        default: return all.contains { $0.id == raw } ? raw : "weight"
+        }
+    }
 }
 
 struct TrTargets {
@@ -138,12 +147,8 @@ struct TrRange: Identifiable, Hashable {
     ]
 }
 
-struct TrSummaryModel {
-    var tiles: [TrendsCalc.SummaryTile]
-    var weight: TrWeightModel
-}
-
 struct TrWeightSection {
+    var tiles: [TrendsCalc.SummaryTile]
     var weight: TrWeightModel
     var stall: TrendsCalc.Stall
     var body: TrendsCalc.BodyComp
