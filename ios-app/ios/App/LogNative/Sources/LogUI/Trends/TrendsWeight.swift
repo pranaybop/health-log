@@ -1,6 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import LogCore
+
 
 
 struct TrSummaryTileView: View {
@@ -29,13 +32,18 @@ struct TrSummaryTileView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(16)
+            .padding(14)
+            #if os(macOS)
+            .macHoverCard()
+            .contentShape(RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
+            #else
             .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
                     .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
             )
             .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -46,6 +54,7 @@ struct TrSummaryTileView: View {
 struct TrWeightSectionView: View {
     var m: TrWeightSection
     var photos: [ProgressPhoto] = []
+    var prediction: MLPrediction? = nil
     var open: (String) -> Void = { _ in }
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -59,25 +68,47 @@ struct TrWeightSectionView: View {
         let oddTile = pairCount == m.tiles.count ? nil : m.tiles.last
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             if !m.tiles.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !paired.isEmpty {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
-                            ForEach(paired) { t in
-                                TrSummaryTileView(tile: t) { open(t.section) }
-                            }
+                Group {
+                    #if os(macOS)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], alignment: .leading, spacing: 12) {
+                        ForEach(m.tiles) { t in
+                            TrSummaryTileView(tile: t) { open(t.section) }
                         }
                     }
-                    if let oddTile {
-                        TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                    #else
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !paired.isEmpty {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), alignment: .leading, spacing: 10) {
+                                ForEach(paired) { t in
+                                    TrSummaryTileView(tile: t) { open(t.section) }
+                                }
+                            }
+                        }
+                        if let oddTile {
+                            TrSummaryTileView(tile: oddTile) { open(oddTile.section) }
+                        }
                     }
+                    #endif
                 }
                 .id("summary-tiles")
             }
+            #if os(macOS)
+            MacTwoColumn(breakpoint: 860) {
+                TrWeightCard(m: m.weight).id("weight")
+                TrForecastCard(prediction: prediction)
+                ProgressPhotosCard(photos: photos).id("photos")
+            } trailing: {
+                if let p = m.weight.progress { TrProgressCard(p: p, now: m.weight.now).id("progress") }
+                TrStallCard(s: m.stall).id("stall")
+                TrBodyCompCard(b: m.body, now: m.weight.now).id("body-comp")
+            }
+            #else
             TrWeightCard(m: m.weight).id("weight")
             if let p = m.weight.progress { TrProgressCard(p: p, now: m.weight.now).id("progress") }
             TrStallCard(s: m.stall).id("stall")
             TrBodyCompCard(b: m.body, now: m.weight.now).id("body-comp")
             ProgressPhotosCard(photos: photos).id("photos")
+            #endif
         }
     }
 }
@@ -215,6 +246,9 @@ struct TrWeightCard: View {
                 ForEach(ranges) { x in Text(x.label).tag(x.id).accessibilityLabel(x.a11y) }
             }
             .pickerStyle(.segmented)
+            #if os(macOS)
+            .labelsHidden()
+            #endif
             .onAppear { if !ranges.contains(where: { $0.id == rangeID }) { rangeID = "3m" } }
 
             if inRange.count >= 2 {
@@ -239,6 +273,10 @@ struct TrWeightCard: View {
                     ForEach(TrOverlay.all) { o in Text(o.id == "none" ? "Off" : o.title).tag(o.id) }
                 }
                 .pickerStyle(.menu)
+                #if os(macOS)
+                .labelsHidden()
+                .frame(maxWidth: 180, alignment: .trailing)
+                #endif
                 .tint(LogColor.link)
             }
 

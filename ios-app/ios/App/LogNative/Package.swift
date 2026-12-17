@@ -12,9 +12,10 @@ import PackageDescription
 //              LogWidgets extension, which draws it on the Lock Screen and in the Dynamic Island)
 let package = Package(
     name: "LogNative",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "LogNative", targets: ["LogCore", "LogUI", "LogHealth", "LogWhoop", "WhoopRS", "LogActivity"]),
+        .library(name: "LogMacKit", targets: ["LogCore", "LogUI", "LogHealth", "LogWhoop", "LogActivity"]),
         .library(name: "LogActivity", targets: ["LogActivity", "LogCore"]),
     ],
     dependencies: [
@@ -23,26 +24,35 @@ let package = Package(
     ],
     targets: [
         .binaryTarget(name: "WhoopFFI", path: "Frameworks/WhoopFFI.xcframework"),
-        .target(name: "WhoopRS", dependencies: ["WhoopFFI"]),
+        .target(name: "WhoopRS", dependencies: [
+            .target(name: "WhoopFFI", condition: .when(platforms: [.iOS])),
+        ]),
         .target(name: "LogCore"),
         .target(name: "LogUI", dependencies: ["LogCore", "LogHealth", "LogWhoop", "LogActivity"],
                 linkerSettings: [.linkedFramework("UserNotifications")]),
-        .target(name: "LogActivity", dependencies: ["LogCore"], linkerSettings: [.linkedFramework("ActivityKit"), .linkedFramework("AppIntents")]),
-        .target(name: "LogHealth", dependencies: ["LogCore"], linkerSettings: [.linkedFramework("HealthKit")]),
+        .target(name: "LogActivity", dependencies: ["LogCore"], linkerSettings: [
+            .linkedFramework("ActivityKit", .when(platforms: [.iOS])),
+            .linkedFramework("AppIntents"),
+        ]),
+        .target(name: "LogHealth", dependencies: ["LogCore"], linkerSettings: [
+            .linkedFramework("HealthKit", .when(platforms: [.iOS])),
+        ]),
         .target(name: "LogWhoop", dependencies: [
             "LogCore",
-            "WhoopRS",
-            .product(name: "Whoop5Protocol", package: "whoop5-protocol"),
-            .product(name: "WhoopBLE", package: "whoop-ble-swift"),
-        ], linkerSettings: [.linkedFramework("CoreBluetooth")]),
+            .target(name: "WhoopRS", condition: .when(platforms: [.iOS])),
+            .product(name: "Whoop5Protocol", package: "whoop5-protocol", condition: .when(platforms: [.iOS])),
+            .product(name: "WhoopBLE", package: "whoop-ble-swift", condition: .when(platforms: [.iOS])),
+        ], linkerSettings: [
+            .linkedFramework("CoreBluetooth", .when(platforms: [.iOS])),
+        ]),
         .testTarget(name: "LogCoreTests", dependencies: ["LogCore", "LogUI"], resources: [.copy("Fixtures")]),
         .testTarget(name: "LogHealthTests", dependencies: ["LogHealth", "LogCore"]),
         .testTarget(name: "LogWhoopTests", dependencies: [
             "LogWhoop",
-            "WhoopRS",
+            .target(name: "WhoopRS", condition: .when(platforms: [.iOS])),
             "LogCore",
-            .product(name: "Whoop5Protocol", package: "whoop5-protocol"),
-            .product(name: "WhoopBLE", package: "whoop-ble-swift"),
+            .product(name: "Whoop5Protocol", package: "whoop5-protocol", condition: .when(platforms: [.iOS])),
+            .product(name: "WhoopBLE", package: "whoop-ble-swift", condition: .when(platforms: [.iOS])),
         ]),
     ]
 )

@@ -156,6 +156,9 @@ struct AccountSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            #if os(macOS)
+            .formStyle(.grouped)
+            #endif
             .navigationTitle("Account & Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

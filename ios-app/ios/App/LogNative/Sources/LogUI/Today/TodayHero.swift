@@ -19,7 +19,12 @@ struct TodayHero: View {
         }
     }
 
+    #if os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showsDetails = true
+    #else
     @State private var showsDetails = false
+    #endif
 
     // MARK: Today
 
@@ -55,8 +60,16 @@ struct TodayHero: View {
             .background(LogColor.surface, in: RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: LogMetric.cardRadius, style: .continuous)
-                    .strokeBorder(LogColor.cardBorder.opacity(0.65), lineWidth: 0.75)
+                    .strokeBorder(LogColor.cardBorder.opacity(0.75), lineWidth: 1)
             )
+            #if os(macOS)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.045),
+                radius: colorScheme == .dark ? 8 : 6,
+                x: 0,
+                y: 2
+            )
+            #endif
             .id("progress")
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Weight journey")
@@ -199,7 +212,11 @@ struct TodayHero: View {
 private struct HeroNumber: View {
     let value: String
     let muted: Bool
+    #if os(macOS)
+    private let size: CGFloat = 46
+    #else
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
+    #endif
 
     init(value: String, muted: Bool) {
         self.value = value

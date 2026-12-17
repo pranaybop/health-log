@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import UIKit
 import LogCore
@@ -375,3 +376,4 @@ private struct WhoopSyncPanelBody: View {
         }
     }
 }
+#endif

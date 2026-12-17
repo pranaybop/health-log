@@ -1,13 +1,32 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import LogCore
 
 public enum LogColor {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+        #if canImport(UIKit)
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+        #elseif canImport(AppKit)
+        Color(NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: dark) : NSColor(hex: light) })
+        #endif
     }
     // Log 2.1: iOS grouped neutrals (near-black in dark mode), white or graphite cards, one blue
-    // accent. Green and red stay for change and status (good / crit), not decoration.
+    // accent. On macOS, use softer graphite dark canvas so the content pane blends naturally
+    // with the translucent native sidebar.
+    #if os(macOS)
+    public static let bg = dyn(0xF5F5F7, 0x161619)
+    public static let surface = dyn(0xFFFFFF, 0x202025)
+    public static let surface2 = dyn(0xEFEFF4, 0x2A2A31)
+    public static let cardBorder = dyn(0xDCDCE2, 0x33333C)
+    public static let ink = dyn(0x111114, 0xF5F5F7)
+    public static let ink2 = dyn(0x636368, 0x9898A0)
+    public static let hairline = dyn(0xE4E4EA, 0x2E2E36)
+    public static let grid = dyn(0xECECF2, 0x2B2B32)
+    #else
     public static let bg = dyn(0xF2F2F7, 0x000000)
     public static let surface = dyn(0xFFFFFF, 0x18181B)
     public static let surface2 = dyn(0xF2F2F7, 0x242428)
@@ -16,6 +35,7 @@ public enum LogColor {
     public static let ink2 = dyn(0x6C6C70, 0x98989F)
     public static let hairline = dyn(0xE5E5EA, 0x303036)
     public static let grid = dyn(0xEFEFF4, 0x2C2C2E)
+    #endif
     public static let axis = dyn(0xC7C7CC, 0x48484A)
     /// Hero ring semantic accents (Calories, Readiness, Sleep, Drug level).
     public static let ringCalories = dyn(0xE07016, 0xF59E0B)
@@ -49,18 +69,34 @@ public enum LogColor {
     public static let critSoft = dyn(0xFBE5E5, 0x331617)
 }
 
+#if canImport(UIKit)
 extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
+#elseif canImport(AppKit)
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+#endif
 
 public enum LogMetric {
+    #if os(macOS)
+    public static let gutter: CGFloat = 20
+    public static let cardPad: CGFloat = 16
+    public static let cardRadius: CGFloat = 14
+    public static let innerRadius: CGFloat = 10
+    public static let stack: CGFloat = 14
+    #else
     public static let gutter: CGFloat = 16
     public static let cardPad: CGFloat = 18
     public static let cardRadius: CGFloat = 22
     public static let innerRadius: CGFloat = 14
     public static let stack: CGFloat = 14
+    #endif
 }
 
 extension Font {
@@ -68,7 +104,11 @@ extension Font {
         .system(size: size, weight: weight, design: .rounded).monospacedDigit()
     }
     /// Card titles.
+    #if os(macOS)
+    public static let logCardTitle = Font.system(size: 15, weight: .semibold)
+    #else
     public static let logCardTitle = Font.title3.weight(.bold)
+    #endif
 }
 
 public enum Fmt {
