@@ -68,32 +68,30 @@ public enum SleepCalc {
         public var readiness: Readiness.Day?
     }
 
-    /// Build a complete research-backed sleep report for `now`.
-    public static func report(_ d: Dashboard, now: Date = Date()) -> Report {
-        let today = LogTime.today(now)
-        let night = Analytics.nightKey(d, view: today, now: now)
-        let pref = LogPreferences.shared.sensorPriority
+    /// A single night for both Today and the report. Honor the selected sensor
+    /// without computing the full seven-night score while swiping through Today.
+    public static func resolvedSleep(_ d: Dashboard, on day: String) -> (hours: Double, source: String)? {
+        let watch = d.dailyHealth.last(where: { $0.day == day })?.sleepHours
+            ?? Analytics.sleepStages(d, on: day)?.asleepMinutes.map { $0 / 60 }
+        let whoop = Analytics.metricValue(d, "whoop_sleep_hours", on: day)
+        guard let result = LogPreferences.combine(watch: watch, whoop: whoop) else { return nil }
+        return (result.value, result.source)
+    }
 
-        var dailyByDay: [String: DailyHealth] = [:]
-        for h in d.dailyHealth { dailyByDay[h.day] = h }
+    // Personal sleep need: 7.5 h AASM midpoint + up to +0.75 h strain bump on heavy output days.
+    private static func needForDay(_ d: Dashboard, _ day: String) -> Double {
+        let prev = LogTime.shift(day, -1)
+        let strain = Analytics.metricValue(d, "whoop_strain", on: prev)
+            ?? Analytics.metricValue(d, "whoop_strain", on: day)
+            ?? 0
+        let strainBump = max(0, min(0.75, (strain - 10.0) * 0.08))
+        return ((7.5 + strainBump) * 10).rounded() / 10
+    }
 
-        func resolvedSleep(_ day: String) -> (hours: Double, source: String)? {
-            let watchDirect = dailyByDay[day]?.sleepHours
-            let watch = watchDirect ?? Analytics.sleepStages(d, on: day)?.asleepMinutes.map { $0 / 60 }
-            let whoop = Analytics.metricValue(d, "whoop_sleep_hours", on: day)
-            guard let res = LogPreferences.combine(watch: watch, whoop: whoop, priority: pref) else { return nil }
-            return (res.value, res.source)
-        }
-
-        // Personal sleep need: 7.5 h AASM midpoint + up to +0.75 h strain bump on heavy output days.
-        func needForDay(_ day: String) -> Double {
-            let prev = LogTime.shift(day, -1)
-            let strain = Analytics.metricValue(d, "whoop_strain", on: prev)
-                ?? Analytics.metricValue(d, "whoop_strain", on: day)
-                ?? 0
-            let strainBump = max(0, min(0.75, (strain - 10.0) * 0.08))
-            return ((7.5 + strainBump) * 10).rounded() / 10
-        }
+    /// An explicit date keeps missing historical nights empty. The current day
+    /// can still show yesterday when the latest night has yet to sync.
+    public static func report(_ d: Dashboard, now: Date = Date(), viewing day: String? = nil) -> Report {
+        let night = Analytics.nightKey(d, view: day ?? LogTime.today(now), now: now)
 
         func efficiency(_ day: String, asleep: Double?) -> Double? {
             guard let asleep, asleep > 0,
@@ -108,8 +106,8 @@ public enum SleepCalc {
         var loggedHours: [Double] = []
         var debt = 0.0
         for day in days7 {
-            let need = needForDay(day)
-            let sl = resolvedSleep(day)
+            let need = needForDay(d, day)
+            let sl = resolvedSleep(d, on: day)
             if let h = sl?.hours {
                 loggedHours.append(h)
                 debt += max(0, need - h)
@@ -134,8 +132,8 @@ public enum SleepCalc {
             return Int(max(0, min(100, 100.0 - sd * 25.0)).rounded())
         }()
 
-        let curSleep = resolvedSleep(night)
-        let curNeed = needForDay(night)
+        let curSleep = resolvedSleep(d, on: night)
+        let curNeed = needForDay(d, night)
         let curStages = Analytics.sleepStages(d, on: night)
         let curRest = curStages?.restorative(hours: curSleep?.hours, source: curSleep?.source)
         let curEff = efficiency(night, asleep: curSleep?.hours)
