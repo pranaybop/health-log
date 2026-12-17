@@ -166,22 +166,17 @@ struct TrFoodModel {
     var breakdown: CalorieBreakdown?
     var targetDensity: Double?
 
-    /// GoalCoach is the only coach. Its weekly check-in (the saved calorie goal only clamps
-    /// the step) and its protein target from goal weight are the lines on this section.
-    /// A saved goal fills in only when the coach has nothing to say.
+    /// Use the same active goals as Today. A weekly suggestion only becomes a goal
+    /// after it is accepted and saved.
     init(_ d: Dashboard, now: Date) {
         let saved = TrendsCalc.targets(d)
-        let points = Analytics.smoothWeights(d)
-        let checkin = GoalCoach.weeklyCheckin(d, points: points, currentTarget: saved.calories, now: now)
-        let calories = checkin?.target ?? saved.calories
-        let proteinTarget = d.profile?.goalWeightLb.map { GoalCoach.proteinTarget(goalLb: $0) } ?? saved.protein
-        trends = TrendsCalc.foodTrends(d, now: now, calorieTarget: calories, proteinTarget: proteinTarget)
+        trends = TrendsCalc.foodTrends(d, now: now, calorieTarget: saved.calories, proteinTarget: saved.protein)
         maintenance = TrendsCalc.maintenance(d, now: now)
-        calorieTarget = calories
-        protein = TrendsCalc.proteinCard(d, now: now, target: proteinTarget)
+        calorieTarget = saved.calories
+        protein = TrendsCalc.proteinCard(trends)
         thoughts = TrendsCalc.thoughtsCard(d, now: now)
         breakdown = CalorieBreakdown.average(d, days: 30, now: now)
-        targetDensity = CalorieBreakdown.targetDensity(protein: proteinTarget, calories: calories)
+        targetDensity = CalorieBreakdown.targetDensity(protein: saved.protein, calories: saved.calories)
     }
 }
 

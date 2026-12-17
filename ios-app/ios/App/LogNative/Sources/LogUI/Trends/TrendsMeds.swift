@@ -143,7 +143,7 @@ struct TrShotWeekCard: View {
                 Caption("Average by day since your shot. Darker means higher within the row. Side effects use the worst one that day.")
                 TrDayGrid(header: ["Shot", "+1", "+2", "+3", "+4", "+5", "+6"], rows: grid)
                     .accessibilityLabel("Averages by day since shot")
-                TrDisclosure(title: "The week after a shot", headers: ["", "Shot day", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5", "Day 6"],
+                TrDisclosure(title: "Daily averages and sample counts", headers: ["", "Shot day", "Day 1", "Day 2", "Day 3", "Day 4", "Day 5", "Day 6"],
                              rows: table, scrolls: true)
             } else {
                 EmptyNote("Fills in as you check in, tap food thoughts and log side effects.")

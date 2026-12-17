@@ -34,25 +34,24 @@ extension Analytics.Trends {
             byDay[key]?.fiberG = fiber.completeGrams
         }
         let logged = keys.filter { byDay[$0] != nil }
-        func series(_ field: KeyPath<DailyTotal, Double?>, minimum: Bool, target: Double?, unit: String, title: String) -> FoodSeries {
+        func series(_ field: KeyPath<DailyTotal, Double?>, minimum: Bool, target: Double?, unit: String, title: String) -> FoodSeries? {
             let days = keys.map { k in Column(key: k, value: byDay[k]?[keyPath: field]) }
-            let vals = days.compactMap { $0.value }
-            let avg = Analytics.mean(vals) ?? 0
-            let daysLabel = vals.count == 1 ? "logged day" : "logged days"
-            var sub = "\(vals.count) \(daysLabel)"
+            let vals = days.compactMap(\.value)
+            guard let avg = Analytics.mean(vals) else { return nil }
+            let coverage = field == \DailyTotal.fiberG ? "complete" : "logged"
+            let daysLabel = "\(vals.count) \(coverage) day\(s(vals.count))"
+            var sub = daysLabel
             if let target {
                 let hit = vals.filter { minimum ? $0 >= target : $0 <= target }.count
-                sub = "\(hit) of \(vals.count) \(daysLabel) \(minimum ? "at or above" : "at or under") target"
+                sub = "\(hit) of \(daysLabel) \(minimum ? "at or above" : "at or under") goal"
             }
             return FoodSeries(title: title, unit: unit, days: days, average: avg, target: target, readoutSub: sub)
         }
-        let enough = logged.count >= 3
-        let hasFiber = intake.values.contains { $0.completeGrams != nil }
         return FoodTrends(
             logged: logged, rows: byDay,
-            calories: enough ? series(\.calories, minimum: false, target: calorieTarget, unit: "kcal", title: "Calories") : nil,
-            protein: enough ? series(\.proteinG, minimum: true, target: proteinTarget, unit: "g", title: "Protein") : nil,
-            fiber: hasFiber ? series(\.fiberG, minimum: true, target: GoalCoach.Habits.fiberGoal, unit: "g", title: "Fiber") : nil,
+            calories: series(\.calories, minimum: false, target: calorieTarget, unit: "kcal", title: "Calories"),
+            protein: series(\.proteinG, minimum: true, target: proteinTarget, unit: "g", title: "Protein"),
+            fiber: series(\.fiberG, minimum: true, target: GoalCoach.Habits.fiberGoal, unit: "g", title: "Fiber"),
             intake: intake
         )
     }
@@ -122,17 +121,20 @@ extension Analytics.Trends {
     }
 
     public static func proteinCard(_ d: Dashboard, now: Date, target: Double?) -> ProteinCard? {
-        let today = LogTime.today(now)
-        let rows = d.dailyTotals.filter { $0.date >= LogTime.shift(today, -29) && $0.proteinG != nil }
-        guard !rows.isEmpty else { return nil }
-        let vals = rows.compactMap { $0.proteinG }
-        let avg = Analytics.mean(vals) ?? 0
-        let last7 = rows.filter { $0.date >= LogTime.shift(today, -6) }.compactMap { $0.proteinG }
-        let avg7 = Analytics.mean(last7)
+        proteinCard(foodTrends(d, now: now, calorieTarget: nil, proteinTarget: target))
+    }
+
+    /// Use the same food days, meal fallback and goal for the chart and the tiles.
+    public static func proteinCard(_ trends: FoodTrends) -> ProteinCard? {
+        guard let protein = trends.protein else { return nil }
+        let target = protein.target
+        let vals = protein.days.compactMap(\.value)
+        let avg = protein.average
+        let avg7 = Analytics.mean(protein.days.suffix(7).compactMap(\.value))
         let hits = target.map { t in vals.filter { $0 >= t }.count }
         let tiles = [
-            Tile("Days at target", hits.map { "\($0) of \(rows.count)" } ?? "—", target.map { "\(num($0)) g or more, last 30 days" } ?? "Set a target on Today"),
-            Tile("Average", "\(num(avg)) g", "\(rows.count) logged day\(s(rows.count))"),
+            Tile("Days at target", hits.map { "\($0) of \(vals.count)" } ?? "—", target.map { "\(num($0)) g or more, last 30 days" } ?? "Set a target on Today"),
+            Tile("Average", "\(num(avg)) g", "\(vals.count) logged day\(s(vals.count))"),
             Tile("Last 7 days", avg7.map { "\(num($0)) g" } ?? "—", "average a logged day"),
             Tile("Short by", target.map { "\(num(max(0, $0 - avg))) g" } ?? "—", "average gap to target"),
         ]

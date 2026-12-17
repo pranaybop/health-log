@@ -56,45 +56,58 @@ struct TrFoodSectionView: View {
 }
 
 struct TrFoodTrendsCard: View {
+    enum Metric: String, CaseIterable {
+        case calories = "Calories"
+        case protein = "Protein"
+        case fiber = "Fiber"
+
+        var identifier: String {
+            switch self {
+            case .calories: return "trends.food.calories"
+            case .protein: return "trends.food.protein"
+            case .fiber: return "trends.food.fiber"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .calories: return LogColor.s1
+            case .protein: return LogColor.s2
+            case .fiber: return LogColor.macroFiber
+            }
+        }
+    }
+
     var f: TrendsCalc.FoodTrends
+    @State var metric: Metric = .calories
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var series: TrendsCalc.FoodSeries? {
+        switch metric {
+        case .calories: return f.calories
+        case .protein: return f.protein
+        case .fiber: return f.fiber
+        }
+    }
 
     var body: some View {
         LogCard("Daily nutrition") {
+            Text("Last 30 days").font(.footnote).foregroundStyle(LogColor.ink2)
+        } content: {
             if f.logged.isEmpty {
                 EmptyNote("No food logged in the last 30 days.")
             } else {
-                if let cal = f.calories, let pro = f.protein {
-                    sub(cal, color: LogColor.s1)
-                    sub(pro, color: LogColor.s2)
-                }
-                if let fiber = f.fiber {
-                    DisclosureGroup {
-                        TrColumnChart(columns: fiber.days, color: LogColor.macroFiber, target: fiber.target,
-                                      targetLabel: "Goal \(Fmt.mg(fiber.target)) g", height: 130,
-                                      main: "\(Fmt.mg(fiber.average)) g average", sub: fiber.readoutSub,
-                                      scrub: { c in
-                                          (c.value.map { "\(Fmt.mg($0)) g" } ?? (f.intake[c.key]?.isPartial == true ? "Partial" : "Not logged"),
-                                           TrendsCalc.short(c.key))
-                                      }, aria: "Fiber in grams, last 30 days")
-                        Caption("The average skips days with missing or partial fiber data.")
-                    } label: {
-                        HStack {
-                            TrSubHead("Fiber", key: .rect(LogColor.macroFiber))
-                            Spacer(minLength: 4)
-                            Text("\(Fmt.mg(fiber.average)) g · 30-day avg").monospacedDigit()
-                        }
-                        .font(.subheadline.weight(.semibold))
-                    }
-                    .tint(LogColor.link)
-                    .accessibilityIdentifier("trends.food.fiber")
+                picker
+                if let series {
+                    chart(series)
+                } else if metric == .fiber {
+                    EmptyNote("Log fiber for each item in a day to see an average. Enter 0 g for foods without fiber.")
                 } else {
-                    Caption("Log fiber for a full day to see your average.")
+                    EmptyNote("No \(metric.rawValue.lowercased()) logged in the last 30 days.")
                 }
-                if f.logged.count < 3 {
-                    TrTable(headers: headers, rows: rows, compact: true)
-                } else {
-                    TrDisclosure(title: "Daily totals", headers: headers, rows: rows)
-                }
+                Divider()
+                TrDisclosure(title: "Daily totals", headers: ["Day", "kcal", "Protein", "Fiber"],
+                             rows: rows, scrolls: textSize.isAccessibilitySize)
                 if f.intake.values.contains(where: { $0.isPartial }) {
                     Caption("+ means some items are missing fiber. Those days are excluded from the average.")
                 }
@@ -102,25 +115,69 @@ struct TrFoodTrendsCard: View {
         }
     }
 
-    private var headers: [String] { ["Day", "kcal", "Protein", "Fiber"] }
+    private var picker: some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            ForEach(Metric.allCases, id: \.self) { choice in
+                let selected = metric == choice
+                Button { metric = choice } label: {
+                    Text(choice.rawValue)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? Color.white : LogColor.ink)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? LogColor.accent : LogColor.surface2,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityIdentifier(choice.identifier)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Nutrition chart")
+    }
+
+    private func chart(_ s: TrendsCalc.FoodSeries) -> some View {
+        let average = metric == .fiber ? Fmt.mg(s.average) : Fmt.num(s.average)
+        let goal = s.target.map { "\(metric == .fiber ? "Goal" : "Saved goal") \(Fmt.mg($0)) \(s.unit)" }
+        let hasZero = s.days.contains { $0.value == 0 }
+        return VStack(alignment: .leading, spacing: 8) {
+            TrColumnChart(columns: s.days, color: metric.color, target: s.target, targetLabel: goal,
+                          height: 165, main: "\(average) \(s.unit) average", sub: s.readoutSub,
+                          scrub: { c in
+                              Self.readout(c, metric: metric, intake: f.intake[c.key])
+                          }, aria: "\(s.title) per day in \(s.unit), last 30 days", showZeroDots: true)
+                .id(metric)
+            if metric == .fiber {
+                Caption("Gaps are days with incomplete or missing fiber data." + (hasZero ? " A dot means 0 g." : ""))
+            } else if hasZero {
+                Caption("A dot means zero. A gap means no entry.")
+            }
+        }
+    }
+
+    /// The visual readout and VoiceOver share these values, including partial fiber totals.
+    nonisolated static func readout(_ c: TrendsCalc.Column, metric: Metric, intake: FiberIntake?) -> TrScrub {
+        let date = TrendsCalc.short(c.key)
+        if metric == .fiber, let intake, intake.isPartial, let grams = intake.grams {
+            return ("At least \(Fmt.mg(grams)) g", "\(date) · Partial fiber total")
+        }
+        guard let value = c.value else { return ("Not logged", date) }
+        switch metric {
+        case .calories: return ("\(Fmt.num(value)) kcal", date)
+        case .protein: return ("\(Fmt.mg(value)) g", date)
+        case .fiber: return ("\(Fmt.mg(value)) g", "\(date) · Complete fiber total")
+        }
+    }
 
     private var rows: [[String]] {
         f.logged.reversed().map { key in
             let intake = f.intake[key]
             let grams = intake?.grams.map { "\(Fmt.mg($0))\(intake?.isPartial == true ? "+" : "") g" } ?? "—"
-            return [TrendsCalc.short(key), TrendsCalc.num(f.rows[key]?.calories),
-                    "\(TrendsCalc.num(f.rows[key]?.proteinG)) g", grams]
-        }
-    }
-
-    func sub(_ s: TrendsCalc.FoodSeries, color: Color) -> some View {
-        let unit = s.unit
-        return VStack(alignment: .leading, spacing: 6) {
-            TrSubHead(s.title, key: .rect(color))
-            TrColumnChart(columns: s.days, color: color, target: s.target, targetLabel: s.target.map { "Target \(TrendsCalc.num($0))" },
-                          height: 140, main: "\(TrendsCalc.num(s.average)) \(unit) average", sub: s.readoutSub,
-                          scrub: { c in (c.value.map { "\(TrendsCalc.num($0)) \(unit)" } ?? "Not logged", TrendsCalc.short(c.key)) },
-                          aria: "\(s.title), last 30 days")
+            let protein = f.rows[key]?.proteinG.map { "\(Fmt.mg($0)) g" } ?? "—"
+            return [TrendsCalc.short(key), TrendsCalc.num(f.rows[key]?.calories), protein, grams]
         }
     }
 }

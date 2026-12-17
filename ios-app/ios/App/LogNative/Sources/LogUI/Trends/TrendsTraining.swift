@@ -24,57 +24,54 @@ private struct TrTrainingContent: View {
         VStack(alignment: .leading, spacing: LogMetric.stack) {
             #if os(macOS)
             let sessions = recentSessions
-            if m.steps == nil && m.workouts.isEmpty && scope == nil {
-                LogCard("Training") {
-                    EmptyNote("No steps or workouts imported yet. Connect Apple Health to see training trends.")
-                }
-            } else {
+            if let scope, m.steps != nil || !sessions.isEmpty {
                 MacTwoColumn(breakpoint: 860) {
-                    if let s = m.steps {
-                        LogCard("Steps") {
-                            TrColumnChart(columns: s.days, color: LogColor.s4, height: 150,
-                                          fmtY: { $0 >= 1000 ? "\(TrendsCalc.num($0 / 1000))K" : TrendsCalc.num($0) },
-                                          main: "\(TrendsCalc.num(s.average)) a day", sub: "Average over \(s.count) days with data",
-                                          scrub: { c in (c.value.map { "\(TrendsCalc.num($0)) steps" } ?? "No data", TrendsCalc.short(c.key)) },
-                                          aria: "Steps, last 30 days")
-                            Caption("From Apple Health imports, last 30 days.")
-                        }
-                        .id("steps")
-                    }
-                    if !sessions.isEmpty { TrWorkoutsCard(sessions: sessions).id("workouts") }
+                    activity
                 } trailing: {
-                    if let scope {
-                        TrStrengthCard(scope: scope, workouts: m.workouts, hevy: $hevy)
-                    } else if m.steps == nil && sessions.isEmpty {
-                        LogCard("Training") {
-                            EmptyNote("No steps or workouts imported yet. Connect Apple Health to see training trends.")
-                        }
-                    }
+                    TrStrengthCard(scope: scope, workouts: m.workouts, hevy: $hevy)
                 }
+            } else if let scope {
+                TrStrengthCard(scope: scope, workouts: m.workouts, hevy: $hevy)
+            } else if m.steps != nil || !sessions.isEmpty {
+                activity
+            } else {
+                noActivity
             }
             #else
-            if m.steps == nil && m.workouts.isEmpty {
-                LogCard("Training") {
-                    EmptyNote("No steps or workouts imported yet. Connect Apple Health to see training trends.")
-                }
-            }
-            if let s = m.steps {
-                LogCard("Steps") {
-                    TrColumnChart(columns: s.days, color: LogColor.s4, height: 150,
-                                  fmtY: { $0 >= 1000 ? "\(TrendsCalc.num($0 / 1000))K" : TrendsCalc.num($0) },
-                                  main: "\(TrendsCalc.num(s.average)) a day", sub: "Average over \(s.count) days with data",
-                                  scrub: { c in (c.value.map { "\(TrendsCalc.num($0)) steps" } ?? "No data", TrendsCalc.short(c.key)) },
-                                  aria: "Steps, last 30 days")
-                    Caption("From Apple Health imports, last 30 days.")
-                }
-                .id("steps")
-            }
+            if m.steps == nil && m.workouts.isEmpty { noActivity }
+            steps
             if let scope {
                 TrStrengthCard(scope: scope, workouts: m.workouts, hevy: $hevy)
             }
             let sessions = recentSessions
             if !sessions.isEmpty { TrWorkoutsCard(sessions: sessions).id("workouts") }
             #endif
+        }
+    }
+
+    private var noActivity: some View {
+        LogCard("Training") {
+            EmptyNote("No steps or workouts imported yet. Connect Apple Health to see training trends.")
+        }
+    }
+
+    @ViewBuilder private var activity: some View {
+        steps
+        let sessions = recentSessions
+        if !sessions.isEmpty { TrWorkoutsCard(sessions: sessions).id("workouts") }
+    }
+
+    @ViewBuilder private var steps: some View {
+        if let s = m.steps {
+            LogCard("Steps") {
+                TrColumnChart(columns: s.days, color: LogColor.s4, height: 150,
+                              fmtY: { $0 >= 1000 ? "\(TrendsCalc.num($0 / 1000))K" : TrendsCalc.num($0) },
+                              main: "\(TrendsCalc.num(s.average)) a day", sub: "Average over \(s.count) days with data",
+                              scrub: { c in (c.value.map { "\(TrendsCalc.num($0)) steps" } ?? "No data", TrendsCalc.short(c.key)) },
+                              aria: "Steps, last 30 days")
+                Caption("From Apple Health imports, last 30 days.")
+            }
+            .id("steps")
         }
     }
 
