@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UniformTypeIdentifiers
 import LogCore
 
 /// Trends → Labs: longitudinal bloodwork & clinical biomarkers with offline LOINC/UCUM
@@ -11,6 +12,9 @@ struct TrLabsSectionView: View {
     @State private var selectedFilter: String = "all"
     @State private var searchText: String = ""
     @State private var importMode: LabImportMode?
+    @State private var showPDFPicker = false
+    @State private var pendingPickedFile: PickedDocumentFile?
+    @State private var pdfPickerError: String?
     @State private var selectedSeries: LabSeries?
     @State private var viewingSource: LabReading?
     @State private var deletingDoc: LabSourceDocument?
@@ -70,6 +74,32 @@ struct TrLabsSectionView: View {
         .sheet(isPresented: $showOpenBotShare) {
             LabOpenBotShareSheet(labStore: labStore)
         }
+        .sheet(isPresented: $showPDFPicker, onDismiss: {
+            guard let file = pendingPickedFile else { return }
+            pendingPickedFile = nil
+            DispatchQueue.main.async {
+                importMode = .pickedFile(file)
+            }
+        }) {
+            DocumentPickerSheet(contentTypes: [.pdf, .commaSeparatedText, .plainText]) { result in
+                switch result {
+                case .success(let file):
+                    pdfPickerError = nil
+                    if showPDFPicker {
+                        pendingPickedFile = file
+                        showPDFPicker = false
+                    } else {
+                        importMode = .pickedFile(file)
+                    }
+                case .failure(let err):
+                    pdfPickerError = "Could not read that file: \(err.localizedDescription)"
+                    showPDFPicker = false
+                case .none:
+                    showPDFPicker = false
+                }
+            }
+            .ignoresSafeArea()
+        }
         .sheet(item: $importMode) { mode in
             LabImportSheet(initialMode: mode, labStore: labStore)
         }
@@ -106,7 +136,10 @@ struct TrLabsSectionView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { importMode = .pdf } label: {
+                Button {
+                    pdfPickerError = nil
+                    showPDFPicker = true
+                } label: {
                     Label("PDF", systemImage: "doc.badge.plus")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
@@ -147,6 +180,11 @@ struct TrLabsSectionView: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .accessibilityIdentifier("labs.openbot.share")
+            }
+            if let pdfPickerError {
+                Text(pdfPickerError)
+                    .font(.footnote)
+                    .foregroundStyle(LogColor.critInk)
             }
             Caption("Stored privately on this iPhone under your signed-in account. Offline LOINC codes and UCUM unit conversions keep trends consistent across labs.")
         }
