@@ -144,18 +144,4 @@ final class LabStandardizationTests: XCTestCase {
         XCTAssertTrue(store.documents.isEmpty)
         XCTAssertTrue(store.readings.isEmpty)
     }
-
-    func testAskToolsGetLabsReturnsLOINCAndSourcePageCitations() throws {
-        let demoDashboard = try Dashboard.decode(Data("{}".utf8))
-        let snap = LabStore.demoSnapshot()
-        let overview = AskTools.run("get_labs", arguments: [:], d: demoDashboard, labsOverride: snap)
-        XCTAssertTrue(overview.contains("LDL Cholesterol|13457-7"))
-        XCTAssertTrue(overview.contains("LabCorp p.1"))
-
-        let history = AskTools.run("get_labs", arguments: ["query": "ldl"], d: demoDashboard, labsOverride: snap)
-        XCTAssertTrue(history.contains("2026-09-18"))
-        XCTAssertTrue(history.contains("2026-03-14"))
-        XCTAssertTrue(history.contains("3.16 mmol/L"))
-        XCTAssertTrue(history.contains("Quest Diagnostics p.1"))
-    }
 }

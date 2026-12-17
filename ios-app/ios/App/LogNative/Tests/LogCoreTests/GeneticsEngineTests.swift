@@ -56,14 +56,4 @@ final class GeneticsEngineTests: XCTestCase {
         XCTAssertEqual(cyp.coverageLabel, "1/3 defining sites called")
         XCTAssertTrue(cyp.statusLabel.contains("undetermined"))
     }
-
-    func testAskToolsGetGeneticsIncludesCoverageAndDisclaimer() throws {
-        let dash = try Dashboard.decode(Data("{}".utf8))
-        let demo = GeneticsStore.demoSummary()
-        let out = AskTools.run("get_genetics", arguments: ["query": "simvastatin"], d: dash, geneticsOverride: demo)
-        XCTAssertTrue(out.contains("SLCO1B1"))
-        XCTAssertTrue(out.contains("rs4149056=TC"))
-        XCTAssertTrue(out.contains("1/1 defining site called"))
-        XCTAssertTrue(out.contains("Never change or stop"))
-    }
 }

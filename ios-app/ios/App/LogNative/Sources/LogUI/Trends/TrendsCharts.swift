@@ -380,62 +380,6 @@ struct TrColumnChart: View {
     }
 }
 
-// MARK: - Scatter
-
-struct TrScatter: View {
-    var pairs: [TrendsCalc.Pair]
-    var main: String
-    var sub: String
-    var scrub: (TrendsCalc.Pair) -> TrScrub
-    var aria: String = "Scatter"
-    @State var selected: Double? = nil
-
-    var body: some View {
-        let xs = TrNiceScale(pairs.map(\.x).min() ?? 0, pairs.map(\.x).max() ?? 1, count: 4)
-        let ys = TrNiceScale(pairs.map(\.y).min() ?? 0, pairs.map(\.y).max() ?? 1, count: 4)
-        let picked: TrendsCalc.Pair? = selected.flatMap { x in pairs.min { abs($0.x - x) < abs($1.x - x) } }
-        let live: TrScrub? = picked.map(scrub)
-        VStack(alignment: .leading, spacing: 8) {
-            TrReadout(main: live?.main ?? main, sub: live?.sub ?? sub, live: live != nil)
-            Chart {
-                ForEach(pairs) { p in
-                    PointMark(x: .value("Across", p.x), y: .value("Up", p.y))
-                        .foregroundStyle(LogColor.s1.opacity(picked == nil ? 0.85 : 0.4))
-                        .symbolSize(70)
-                }
-                if let p = picked {
-                    PointMark(x: .value("Across", p.x), y: .value("Up", p.y))
-                        .foregroundStyle(LogColor.s1)
-                        .symbolSize(150)
-                }
-            }
-            .chartLegend(.hidden)
-            .chartXScale(domain: xs.lo...xs.hi)
-            .chartYScale(domain: ys.lo...ys.hi)
-            .chartXAxis {
-                AxisMarks(values: xs.visibleTicks) { value in
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(Self.tick(v)).font(.caption2).foregroundStyle(LogColor.ink2) }
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: ys.visibleTicks) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(LogColor.grid)
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(Self.tick(v)).font(.caption2).foregroundStyle(LogColor.ink2) }
-                    }
-                }
-            }
-            .chartXSelection(value: $selected)
-            .frame(height: 220)
-            .accessibilityLabel(aria)
-        }
-    }
-
-    static func tick(_ v: Double) -> String { TrendsCalc.num(v, v.truncatingRemainder(dividingBy: 1) != 0 ? 1 : 0) }
-}
-
 // MARK: - TrSparkline
 
 struct TrSparkline: View {

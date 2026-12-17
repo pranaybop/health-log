@@ -18,7 +18,6 @@ struct TrMedsSectionView: View {
             DisclosureGroup(isExpanded: $showMore) {
                 VStack(alignment: .leading, spacing: LogMetric.stack) {
                     if let a = m.appetite { TrAppetiteCard(a: a).id("appetite") }
-                    if let reta = m.reta { TrRetaCard(r: reta).id("reta-vs-tirz") }
                     TrCyclesCard(recaps: m.recaps).id("cycles")
                     TrFeelCard(f: m.feel).id("feel")
                     LogCard("Wear-off") {
@@ -194,36 +193,6 @@ struct TrAppetiteCard: View {
                 Text(sub).font(.caption2).foregroundStyle(LogColor.ink2)
             }
             .gridColumnAlignment(.trailing)
-        }
-    }
-}
-
-struct TrRetaCard: View {
-    var r: TrendsCalc.RetaVsTirz
-
-    var body: some View {
-        typealias W = TrendsCalc.WindowStats
-        let lines: [(String, KeyPath<W, Double?>, (Double) -> String)] = [
-            ("Weight change", \W.delta, { "\(TrendsCalc.signed($0)) lb" }),
-            ("Food noise", \W.noise, { "\(TrendsCalc.num($0, 1)) /10" }),
-            ("Energy", \W.energy, { "\(TrendsCalc.num($0, 1)) /10" }),
-            ("Side effects", \W.effectAvg, { "\(TrendsCalc.num($0, 1)) /10" }),
-            ("Resting heart rate", \W.rhr, { "\(TrendsCalc.num($0)) bpm" }),
-            ("HRV", \W.hrv, { "\(TrendsCalc.num($0)) ms" }),
-            ("Burned a day", \W.burn, { "\(TrendsCalc.num($0)) kcal" }),
-            ("Sleep", \W.sleep, { "\(TrendsCalc.num($0, 1)) h" }),
-        ]
-        let rows: [[String]] = lines.map { line in
-            let a = r.tirz[keyPath: line.1].map(line.2) ?? "—"
-            var b = ""
-            if let reta = r.reta { b = reta[keyPath: line.1].map(line.2) ?? "—" }
-            return [line.0, a, b]
-        }
-        let column = LogTime.switchStart != nil ? LogTime.switchName : "Retatrutide"
-        return LogCard("\(column) vs \(LogTime.journeyName.lowercased())") {
-            TrLead(r.lead)
-            TrTable(headers: ["", LogTime.journeyName, r.reta == nil ? "" : column], rows: rows)
-            Caption("Averages over each window; calories burned is the Apple Watch's middle full day. Dashes mean that measure wasn’t logged in the window. The \(column.lowercased()) column fills in over the first two weeks. This is a comparison, not advice.")
         }
     }
 }

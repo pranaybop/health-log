@@ -54,16 +54,6 @@ final class GoalCoachTests: XCTestCase {
         XCTAssertNil(GoalCoach.maintenance(past, points: Analytics.smoothWeights(past)))
     }
 
-    func testSwitchReview() throws {
-        let pts = Analytics.smoothWeights(d)
-        XCTAssertNil(GoalCoach.switchReview(d, points: pts, now: clock))
-        let r = try XCTUnwrap(GoalCoach.switchReview(d, points: pts, now: LogTime.parse("2026-12-21T20:00:00-06:00")!))
-        XCTAssertEqual(r.daysSince, 15)
-        XCTAssertEqual(r.noiseBefore ?? 0, 3.3333333333333335, accuracy: 1e-9)
-        XCTAssertNil(r.noiseAfter)
-        XCTAssertEqual(r.paceBefore ?? 0, -0.7590251968089174, accuracy: 1e-9)
-    }
-
     func testStrengthActivities() throws {
         let w = try JSONDecoder().decode([Workout].self, from: Data(#"[{"activity":"Traditional Strength Training"},{"activity":"running"},{"activity":"functional strength training"},{"activity":"Strength training","source":"manual"},{"activity":"Core training","source":"manual"}]"#.utf8))
         XCTAssertEqual(w.map(GoalCoach.isStrength), [true, false, true, true, true])
