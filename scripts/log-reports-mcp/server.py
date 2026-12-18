@@ -155,8 +155,10 @@ def resolve_and_standardize_lab(name, value, raw_unit):
         return {"resolved": False, "rejectedAsCategory": True, "rawName": name,
                 "value": value, "unit": unit_in, "note": "Broad panel header; not a single biomarker."}
     analyte = None
+    # Name normalization removes the hyphen that distinguishes an exact LOINC code.
+    code = name.strip()
     for item in LAB_ANALYTES:
-        if norm == normalize_lab_name(item["name"]) or norm == item["loinc"].lower() or norm in item["aliases"]:
+        if code == item["loinc"] or norm == normalize_lab_name(item["name"]) or norm in item["aliases"]:
             analyte = item
             break
     if analyte is None:
