@@ -44,6 +44,22 @@ class LogReportsMcpTests(unittest.TestCase):
         self.assertFalse(cat["resolved"])
         self.assertTrue(cat["rejectedAsCategory"])
 
+    def test_standardizes_catalog_loinc_codes_like_names(self):
+        for item in self.srv.LAB_ANALYTES:
+            with self.subTest(loinc=item["loinc"]):
+                args = {"value": 1, "unit": item["unit"]}
+                by_name = self.srv.calculate("log_labs_standardize", {**args, "name": item["name"]})
+                self.assertEqual(by_name["loinc"], item["loinc"])
+                for code in (item["loinc"], f" {item['loinc']} "):
+                    by_code = self.srv.calculate("log_labs_standardize", {**args, "name": code})
+                    self.assertEqual(by_code, by_name)
+
+    def test_rejects_malformed_or_unknown_loinc_codes(self):
+        for name in ("13457.7", "13457 7", "134577", "13457-0"):
+            with self.subTest(name=name):
+                result = self.srv.calculate("log_labs_standardize", {"name": name, "value": 1, "unit": "mg/dL"})
+                self.assertFalse(result["resolved"])
+
     def test_summarizes_labs_packet_with_deltas_and_page_citations(self):
         packet = {
             "format": "log.labs.v1",
