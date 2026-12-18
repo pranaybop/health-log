@@ -3,11 +3,9 @@
 # Install it with Sideloadly or AltStore, which sign it with your Apple ID.
 # No secrets or certificates are used or needed here.
 #
-# Quick path: a pull request, or a push to cursor/**, native/**, or claude/**, builds the
-# .ipa only. Pull requests also lint changed Swift lines. The simulator suite (package
-# tests, Debug build, UI tests, screenshots) is the simulator job below, and it runs only
-# on a push to main or a manual workflow_dispatch.
-# Fork pull requests build the .ipa on GitHub-hosted macos-15. On a public repo those runs
+# PRs run package tests, a Debug simulator build and the base screenshots. Main and
+# manual runs also run UI tests and capture every screenshot. Feature pushes build only the .ipa.
+# Fork pull requests stay on GitHub-hosted macos-15. On a public repo those runs
 # use this file from the PR head, so the self-hosted runner stays limited to trusted refs
 # (see pick-runner.yml).
 name: iPhone app (.ipa)
@@ -41,9 +39,14 @@ concurrency:
 jobs:
   pick-runner:
     name: Pick runner
-    # A push to cursor/**, native/**, or claude/** already builds the .ipa. Skip the
-    # pull_request run for those same-repo branches so the Mac mini does not build twice.
-    # Fork pull requests still run, on macos-15.
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      ios_runner: ${{ vars.IOS_RUNNER }}
+
+  build:
+    needs: [pick-runner]
+    # These same-repo branches already package on push. Skip only the duplicate
+    # device build so the pull request can still run the simulator checks.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository || (
@@ -51,12 +54,6 @@ jobs:
         !startsWith(github.head_ref, 'native/') &&
         !startsWith(github.head_ref, 'claude/')
       )
-    uses: ./.github/workflows/pick-runner.yml
-    with:
-      ios_runner: ${{ vars.IOS_RUNNER }}
-
-  build:
-    needs: [pick-runner]
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs_on) }}
     # Applies on the mini and on macos-15, so a stuck device build cannot run forever.
     timeout-minutes: 30
@@ -67,8 +64,6 @@ jobs:
         with:
           fetch-depth: 2
 
-      # Pull requests used to lint inside the simulator workflow. That workflow no longer
-      # runs on a pull request, so the same check stays on this quick path.
       - name: Check changed Swift lines for unsafe casts, tries and unwraps
         if: github.event_name == 'pull_request'
         env:
@@ -86,7 +81,7 @@ jobs:
           python3 ios-app/ci/lint-changes.py "$BASE_SHA"
 
       # Liquid Glass needs the iOS 26 SDK: use the newest Xcode 26 on GitHub-hosted runners.
-      # The mini already has Xcode 27.2 selected, so skip sudo xcode-select there.
+      # Keep the mini's selected Xcode.
       - name: Pick Xcode
         run: |
           echo "RUNNER_NAME=$RUNNER_NAME RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"
@@ -164,7 +159,6 @@ jobs:
       - name: Clean up the self-hosted runner
         if: always() && runner.environment == 'self-hosted'
         run: |
-          xcrun simctl shutdown booted || true
           if [ -n "$GITHUB_WORKSPACE" ]; then
             rm -f "$GITHUB_WORKSPACE"/*.ipa
           fi
@@ -173,14 +167,15 @@ jobs:
             rm -f "$RUNNER_TEMP"/*.log "$RUNNER_TEMP"/*.png "$RUNNER_TEMP"/*.jpg
           fi
 
-  # Package tests, a Debug simulator build, UI tests, and screenshots, on made-up data.
-  # After the .ipa, so the installable app is ready before the longer suite. Only a push to
-  # main or a manual run starts it. Runs even if the device build failed, but not when the
-  # run is cancelled (a newer push replaced it): always() would keep it running on the mini.
+  # Wait for packaging when present. !cancelled() allows a skipped or failed device
+  # build, while still stopping the simulator when a newer run supersedes this one.
   simulator:
     needs: [pick-runner, build]
-    if: ${{ !cancelled() && needs.pick-runner.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    if: >-
+      ${{ !cancelled() && needs.pick-runner.result == 'success' &&
+          (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     uses: ./.github/workflows/ios-check.yml
     with:
       runs_on: ${{ needs.pick-runner.outputs.runs_on }}
-      shots: all
+      shots: ${{ github.event_name == 'pull_request' && 'quick' || 'all' }}
