@@ -1,11 +1,15 @@
 import importlib.util
 import json
 import pathlib
+import re
 import unittest
 
 
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
 def load_server():
-    path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "log-reports-mcp" / "server.py"
+    path = ROOT / "scripts" / "log-reports-mcp" / "server.py"
     spec = importlib.util.spec_from_file_location("log_reports_server", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -15,6 +19,27 @@ def load_server():
 class LogReportsMcpTests(unittest.TestCase):
     def setUp(self):
         self.srv = load_server()
+
+    def test_report_lab_codes_and_units_match_swift(self):
+        path = ROOT / "ios-app/ios/App/LogNative/Sources/LogCore/LabCatalog.swift"
+        source = path.read_text(encoding="utf-8")
+        # Read one literal initializer at a time, allowing names like "Lipoprotein (a)".
+        entries = re.findall(r'^\s*LabAnalyte\s*\(((?:[^()"]|"[^"]*")*)\)', source, re.MULTILINE)
+        self.assertTrue(entries, "No literal LabAnalyte entries found in LabCatalog.swift")
+        swift = {}
+        for entry in entries:
+            fields = dict(re.findall(r'\b(id|loinc|canonicalUnit)\s*:\s*"([^"]+)"', entry))
+            self.assertNotIn(fields["id"], swift)
+            swift[fields["id"]] = (fields.get("loinc"), fields.get("canonicalUnit"))
+
+        # The report server intentionally mirrors only a subset of the app catalog.
+        reports = self.srv.LAB_ANALYTES
+        self.assertTrue(reports)
+        self.assertEqual(len({item["id"] for item in reports}), len(reports))
+        for item in reports:
+            with self.subTest(analyte=item["id"]):
+                self.assertIn(item["id"], swift)
+                self.assertEqual((item["loinc"], item["unit"]), swift[item["id"]])
 
     def test_lists_all_five_read_only_tools(self):
         resp = self.srv.respond({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
