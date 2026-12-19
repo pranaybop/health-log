@@ -181,9 +181,17 @@ final class MedsTests: XCTestCase {
         let dd = try Dashboard.decode(Data(json.utf8))
         XCTAssertEqual(Analytics.firstRetaDose(dd)?.doseMg, 1.4)
         XCTAssertEqual(Analytics.retaSwitchAt(dd), LogTime.parse("2026-12-06T19:52:00Z"))
+        let savedJourneyStart = LogTime.tirzStart
+        let savedJourneyName = LogTime.journeyName
+        let savedFoodHour = LogTime.foodDayStartHour
+        let savedZone = LogTime.zone
         let savedStart = LogTime.switchStart
         let savedName = LogTime.switchName
         defer {
+            LogTime.use(zone: savedZone)
+            LogTime.use(foodDayStartHour: savedFoodHour)
+            LogTime.tirzStart = savedJourneyStart
+            LogTime.journeyName = savedJourneyName
             LogTime.switchStart = savedStart
             LogTime.switchName = savedName
         }
