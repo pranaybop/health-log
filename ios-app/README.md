@@ -100,7 +100,9 @@ Each build is **version** (from `VERSION`) plus **build** (the workflow's run nu
 
 ## Get an .ipa without Xcode
 
-Every push that changes `ios-app/` runs the **iPhone app (.ipa)** workflow (or run it by hand from the Actions tab). It builds on your Mac mini (or GitHub's Mac runners) an unsigned `Log-<version>-<build>.ipa` and keeps it for 30 days under the run's **Artifacts** (sign in to GitHub to download; it arrives zipped).
+For changes to `ios-app/` or the iOS workflows, **iPhone app (.ipa)** builds an unsigned `Log-<version>-<build>.ipa` on pushes to `main`, `cursor/**`, `native/**` and `claude/**`, and on pull requests to `main`. A pull request from one of those same-repo feature branches skips the duplicate package. Download the zipped build from **Artifacts** within 30 days.
+
+Pull requests run the LogNative tests, a Debug simulator build and the demo screenshots in `ios/screenshots/base.txt`. Pushes to `main` and manual runs also run UI tests and capture every screenshot list. Fork pull requests use a GitHub-hosted Mac.
 
 To put it on your iPhone, use a sideloading tool on a Mac or PC, which signs it with your Apple ID:
 

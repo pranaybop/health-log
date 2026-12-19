@@ -12,8 +12,7 @@
 #      They're printed into the log as base64 JPEG lines (IMGDATA <name> ...), so they can be read
 #      without downloading artifacts.
 #
-# Called only by ios-ipa.yml, on a push to main or a manual workflow_dispatch.
-# Pull requests do not call this workflow.
+# Called by ios-ipa.yml for pull requests (quick), main pushes and manual runs (all).
 name: iPhone app checks
 
 on:
@@ -24,7 +23,7 @@ on:
         type: string
         default: '"macos-15"'
       # "all": every list in ios-app/ios/screenshots (about 75 shots, ~20 min).
-      # "quick": only base.txt (one shot per tab). The .ipa workflow passes all.
+      # "quick": only base.txt, without UI tests.
       shots:
         type: string
         default: all
@@ -45,7 +44,7 @@ jobs:
       - name: Pick Xcode
         run: |
           echo "RUNNER_NAME=$RUNNER_NAME RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"
-          # The mini already has Xcode 27.2 selected. sudo xcode-select is the hosted path.
+          # Keep the mini's selected Xcode. Only hosted runners switch versions.
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             xcodebuild -version
           else
@@ -57,7 +56,7 @@ jobs:
       # CI uses its own simulator, "CI iPhone", on the newest iOS runtime. Local runs (package
       # tests, screenshots) use the regular iPhone simulators, so the two never boot, reinstall or
       # shut down each other's device on the shared Mac mini.
-      - name: Pick a simulator
+      - name: Pick and boot the CI simulator
         run: |
           RUNTIME=$(xcrun simctl list runtimes available -j | python3 -c '
           import json, re, sys
@@ -89,6 +88,10 @@ jobs:
             echo "Simulator: CI iPhone ($UDID) on $RUNTIME"
           fi
           echo "UDID=$UDID" >> "$GITHUB_ENV"
+          # If Xcode boots the device for tests it can shut it down afterwards,
+          # letting the runtime unmount during the Debug build. Keep it booted
+          # until the job's own cleanup step.
+          xcrun simctl bootstatus "$UDID" -b
 
       - name: Package tests (LogNative)
         id: package
@@ -154,7 +157,6 @@ jobs:
         run: |
           set -e
           APP="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
-          xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
           xcrun simctl install "$UDID" "$APP"
